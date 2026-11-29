@@ -6,6 +6,10 @@
 - Paylaşılan bilgisayarda başka bir kullanıcının oturum çerezini alması engellendi: süreç
   sahibi denetimi `X-Forwarded-For` başlığıyla atlatılabiliyordu. Sunucu artık bu başlığa
   bakmıyor; denetim emin olamadığında reddediyor ve Linux'ta da çalışıyor.
+- Tarayıcıda açılan herhangi bir web sitesi, uygulamanın adresine özel bir yol isteyerek
+  Windows'un ağ paylaşımına bağlanmasını ve parola özetini (NTLMv2) göndermesini
+  sağlayabiliyordu. Arayüz dosyaları artık açılışta bir kez listeleniyor; istekteki yol
+  dosya sisteminde hiç aranmıyor.
 
 ## 0.15.0 — 2026-11-28
 

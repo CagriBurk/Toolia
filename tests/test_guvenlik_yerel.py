@@ -165,3 +165,60 @@ def test_id_version_and_zip_name_tampering(local, tmp_path):
     disposition = r.headers["content-disposition"]
     # Yol bileşenleri atılır, ad her zaman .zip ile biter ("kotu.bat.zip" çalıştırılabilir değil)
     assert disposition.endswith('.zip"') and ".." not in disposition and "\\" not in disposition
+
+
+@pytest.fixture
+def fake_dist(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html><p>ana sayfa", encoding="utf-8")
+    (dist / "tema.js").write_text("// tema", encoding="utf-8")
+    (dist / "assets" / "a.js").write_text("// varlık", encoding="utf-8")
+    (tmp_path / "gizli.txt").write_text("gizli", encoding="utf-8")
+    monkeypatch.setattr(app_module, "WEB_DIST", dist)
+    return dist
+
+
+@pytest.mark.parametrize("path", [
+    "/%5c%5cevil%5cpay%5ca.png",  # \evil\pay\a.png
+    "///evil/pay/a.png",          # //evil/pay/a.png
+    "/%2f%2fevil%2fpay%2fa.png",
+    "/assets/%5c%5cevil%5cpay%5ca.js",
+    r"/\\evil\pay\a.png",
+])
+def test_spa_never_touches_untrusted_paths(settings, fake_dist, monkeypatch, path):
+    """Oturumsuz SPA ucu, istekteki yolla dosya sistemine dokunmaz: Windows'ta UNC yolu SMB
+    bağlantısı açıp NTLMv2 özetini sızdırıyordu (GUVENLIK_DENETIM_RAPORU.md, G-03)."""
+    import pathlib
+
+    app = app_module.create_app(settings, start_background=False)
+    touched = []
+
+    def spy(name, real):
+        # Kaydedip durur: test başarısız olsa da gerçek SMB/LLMNR isteği çıkmasın.
+        def wrapper(target, *a, **k):
+            if "evil" in str(target):
+                touched.append((name, str(target)))
+                raise FileNotFoundError(str(target))
+            return real(target, *a, **k)
+        return wrapper
+
+    for name in ("resolve", "is_file", "exists", "stat", "is_dir"):
+        monkeypatch.setattr(pathlib.Path, name, spy(name, getattr(pathlib.Path, name)))
+    monkeypatch.setattr(os.path, "realpath", spy("realpath", os.path.realpath))
+    monkeypatch.setattr(os, "stat", spy("os.stat", os.stat))
+    with TestClient(app, client=("127.0.0.1", 5000)) as c:
+        r = c.get(path)
+    assert not touched, touched
+    assert r.status_code in (200, 404), r.status_code
+
+
+def test_spa_serves_only_known_static_files(settings, fake_dist):
+    app = app_module.create_app(settings, start_background=False)
+    with TestClient(app, client=("127.0.0.1", 5000)) as c:
+        assert c.get("/tema.js").text == "// tema"
+        assert c.get("/assets/a.js").text == "// varlık"
+        for path in ("/", "/pdf/birlestir", "/%2e%2e/gizli.txt", "/..%5cgizli.txt",
+                     "/a%00b", "/C:/Windows/win.ini"):
+            r = c.get(path)
+            assert r.status_code == 200 and "ana sayfa" in r.text, (path, r.status_code)

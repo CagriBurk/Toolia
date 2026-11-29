@@ -315,19 +315,38 @@ def _set_cookie(resp, token: str) -> None:
     resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
 
 
+def _static_files(dist: Path) -> dict[str, Path]:
+    """Arayüz klasöründeki (assets dışı: simgeler, tema.js) dosyalar, açılışta bir kez.
+
+    İstekteki yol yalnız bu sözlükte aranır; güvenilmeyen yolla dosya sistemine hiç dokunulmaz.
+    Önceden `dist / path` kullanılıyordu: Windows'ta `/%5c%5csunucu%5cpay%5ca` (ya da
+    `///sunucu/pay/a`) onu UNC yoluna çeviriyor, `resolve()`/`is_file()` daha klasör denetiminden
+    önce SMB bağlantısı açıp kullanıcının NTLMv2 özetini sızdırıyordu. Bu uç oturum istemez:
+    herhangi bir web sitesi `<img src="http://127.0.0.1:8790/...">` ile tetikleyebiliyordu
+    (GUVENLIK_DENETIM_RAPORU.md, G-03). /assets'i Starlette sunar (mutlak yolları reddeder)."""
+    if not dist.is_dir():
+        return {}
+    files = {}
+    for p in dist.rglob("*"):
+        rel = p.relative_to(dist)
+        if rel.parts[0] != "assets" and p.is_file() and not p.is_symlink():
+            files[rel.as_posix()] = p
+    return files
+
+
 def _mount_ui(app: FastAPI, dist: Path, sessions: Sessions, *, lan_mode: bool) -> None:
     index = dist / "index.html"
     if (dist / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+    static = _static_files(dist)
 
     # Tek sayfalık uygulama: /api dışındaki her yol index.html'e düşer.
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str, request: Request, t: str = ""):
         if path.startswith("api/"):
             return JSONResponse({"detail": "Bulunamadı"}, status_code=404)
-        candidate = (dist / path).resolve()
-        if path and candidate.is_file() and candidate.is_relative_to(dist.resolve()):
-            return FileResponse(candidate)
+        if file := static.get(path):
+            return FileResponse(file)
         if lan_mode and not _trusted(request, sessions):
             host = request.client.host if request.client else "?"
             device_token = sessions.pair(t, host) if t else None

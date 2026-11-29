@@ -296,3 +296,13 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     (2) MiKTeX, belgenin istediği eksik paketleri CTAN aynalarından indirir
     (`--enable-installer`); belgenin içeriği gönderilmez ama başkasından gelen bir .tex
     kullanıcının MiKTeX'ine paket kurdurabilir. Edge'in Microsoft trafiği gibi belgelendi.
+- **Kapsamlı denetim (2026-11-29, `GUVENLIK_DENETIM_RAPORU.md`), `guvenlik-denetimi` dalı:**
+  - **G-02:** süreç sahibi denetiminin `X-Forwarded-For` ile atlatılması kapatıldı (bkz. adım 8).
+  - **G-03, oturumsuz UNC sızıntısı:** SPA ucu (`GET /{path}`, oturum istemez) `dist / path`
+    ile dosya arıyordu; Windows'ta `/%5c%5csunucu%5cpay%5ca` ya da `///sunucu/pay/a` UNC yolu
+    oluyor, `resolve()`/`is_file()` daha klasör denetiminden önce SMB bağlantısı açıp NTLMv2
+    özetini sızdırıyordu. Herhangi bir web sitesi `<img>` ile tetikleyebiliyordu. Arayüz
+    dosyaları artık açılışta bir sözlüğe toplanıyor, istekteki yol yalnız orada aranıyor
+    (`%00` de artık 500 vermiyor). `/assets`'i Starlette sunuyor; mutlak yolları kendisi
+    reddediyor, testte doğrulandı. Not: geliştirmede `web/public`'e yeni dosya eklenirse
+    sunucu yeniden başlatılmalı.
