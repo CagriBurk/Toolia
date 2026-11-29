@@ -169,6 +169,28 @@ describe("JobPanel Devam et menüsü", () => {
     expect(navigateMock).toHaveBeenCalledWith("resimden", { dosya: ["i1", "i2"] });
   });
 
+  it("çoklu PDF çıktısında Tümüyle devam et yalnızca Sıkıştır ve Birleştir sunar", () => {
+    const pdfs = [
+      makeFile({ id: "p1", name: "bolum-1.pdf", kind: "pdf" }),
+      makeFile({ id: "p2", name: "bolum-2.pdf", kind: "pdf" }),
+    ];
+    render(<JobPanel job={makeJob({ files: pdfs })} />);
+
+    const bulkTrigger = host.querySelector<HTMLButtonElement>(".output-bulk-actions .continue-trigger")!;
+    expect(bulkTrigger.textContent).toContain("Tümüyle devam et");
+    act(() => bulkTrigger.click());
+
+    const items = [...host.querySelectorAll<HTMLButtonElement>(".output-bulk-actions [role='menuitem']")];
+    expect(items.map((el) => el.textContent)).toEqual(["Sıkıştır", "Birleştir"]);
+
+    act(() => items[0].click());
+    expect(navigateMock).toHaveBeenCalledWith("sikistir", { dosya: ["p1", "p2"] });
+
+    act(() => bulkTrigger.click());
+    act(() => host.querySelectorAll<HTMLButtonElement>(".output-bulk-actions [role='menuitem']")[1].click());
+    expect(navigateMock).toHaveBeenCalledWith("birlestir", { dosya: ["p1", "p2"] });
+  });
+
   it("klavye (ok tuşları, Home, End, Esc) ve dışa tıklamayla düzgün çalışır", async () => {
     const pdf = makeFile({ id: "pdf-2", name: "not.pdf", kind: "pdf" });
     render(<JobPanel job={makeJob({ files: [pdf] })} />);

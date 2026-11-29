@@ -45,7 +45,6 @@ const PDF_CONTINUE: ContinueOption[] = [
 const PDF_BULK_CONTINUE: ContinueOption[] = [
   { route: "sikistir", label: "Sıkıştır" },
   { route: "birlestir", label: "Birleştir" },
-  { route: "donustur", label: "Biçim dönüştür" },
 ];
 
 const IMAGE_CONTINUE: ContinueOption[] = [
