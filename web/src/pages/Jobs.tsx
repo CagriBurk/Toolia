@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, formatSize, type FileMeta, type Job } from "../api";
-import { fileTypeTone } from "../components/FilePicker";
+import FileBadge from "../components/FileBadge";
 import Icon from "../components/Icon";
 import Modal from "../components/Modal";
 import { splitName } from "../filename";
@@ -69,12 +69,6 @@ function JobTile({ type }: { type: string }) {
       <Icon icon={tool?.icon ?? Wrench} size={19} strokeWidth={1.9} />
     </span>
   );
-}
-
-/** Dosya türü rozetindeki kısa ad: uzantı (en çok 4 harf). */
-function typeLabel(f: FileMeta): string {
-  const ext = f.name.includes(".") ? f.name.split(".").pop()! : f.kind;
-  return ext.slice(0, 4).toLocaleUpperCase("tr");
 }
 
 const time = (seconds: number) =>
@@ -147,24 +141,40 @@ export default function Jobs() {
   const [deleting, setDeleting] = useState<FileMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [loadSeq] = useState(() => ({ n: 0 }));
+
   const load = useCallback(async () => {
+    const seq = ++loadSeq.n;
     try {
       const [j, f, s] = await Promise.all([api.jobs(30), api.files(), api.settings()]);
+      if (seq !== loadSeq.n) return;
       setJobs(j);
       setFiles(f);
       setRetention(s.values.retention_hours);
       setLocal(s.desktop);
       setError(null);
     } catch (err) {
+      if (seq !== loadSeq.n) return;
       setError(errorMessage(err));
     }
-  }, []);
+  }, [loadSeq]);
 
   useEffect(() => {
     void load();
-    const t = window.setInterval(load, 4000);
-    return () => window.clearInterval(t);
-  }, [load]);
+    const tick = () => {
+      if (!document.hidden) void load();
+    };
+    const onVisibility = () => {
+      if (!document.hidden) void load();
+    };
+    const timer = window.setInterval(tick, 4000);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      loadSeq.n++;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load, loadSeq]);
 
   const act = async (fn: () => Promise<unknown>, okText?: string) => {
     try {
@@ -306,9 +316,7 @@ export default function Jobs() {
                   <tr key={f.id}>
                     <td>
                       <div className="file-cell">
-                        <span className={`ftype ${fileTypeTone(f.name, f.kind)}`} aria-hidden="true">
-                          {typeLabel(f)}
-                        </span>
+                        <FileBadge file={f} />
                         {renaming === f.id ? (
                           <RenameField
                             file={f}

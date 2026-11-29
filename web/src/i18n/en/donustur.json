@@ -61,5 +61,20 @@
   "Her dosya ayrı bir PDF olur.": "Each file becomes a separate PDF.",
   "Word, Excel, PowerPoint, ODT, RTF, HTML ya da TXT dosyalarını bırak": "Drop Word, Excel, PowerPoint, ODT, RTF, HTML or TXT files",
   "Bozuk ya da parolalı bir dosya diğerlerini durdurmaz; uyarı olarak bildirilir. Bilgisayarda olmayan fontlar da uyarılır.": "A corrupt or password-protected file doesn't stop the others; it is reported as a warning. Fonts that aren't installed on this computer are also reported.",
-  "PDF'e dönüştür": "Convert to PDF"
+  "PDF'e dönüştür": "Convert to PDF",
+
+  "Bu dosya biçimi ({ext}) tarayıcıda canlı önizlenemez; dönüştürme sunucuda yapılır.": "Live preview isn't available in the browser for {ext}; conversion runs on the server.",
+  "Önizleme oluşturulamadı; dönüştürme sunucuda normal çalışır.": "Preview couldn't be generated; conversion still runs normally on the server.",
+  "Canlı önizleme": "Live preview",
+  "Hesaplanıyor…": "Estimating…",
+  "%{p} daha küçük": "{p}% smaller",
+  "%{p} daha büyük": "{p}% larger",
+  "Yaklaşık aynı boyut": "About the same size",
+  "Önizleme görünümü": "Preview mode",
+  "Yan yana": "Side by side",
+  "Orijinal": "Original",
+  "Orijinal resim": "Original image",
+  "Dönüştürülmüş önizleme": "Converted preview",
+  "Yaklaşık {fmt}": "Approx. {fmt}",
+  "Yaklaşık boyut: tarayıcı kodlayıcısı ile sunucu arasında küçük fark olabilir.": "Approximate size: there may be a small difference between the browser encoder and the server."
 }

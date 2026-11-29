@@ -5,6 +5,7 @@ import InstallLibreOffice from "../components/InstallLibreOffice";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
+import QualityPreview from "../components/QualityPreview";
 import SortableList from "../components/SortableList";
 import { useFiles, useJob, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
@@ -150,6 +151,7 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
   const allImages = files.length > 0 && files.every((f) => f.kind === "image");
   const allOfficeLike = files.length > 0 && files.every((f) => f.kind === "office" || f.kind === "html" || f.kind === "text");
   const singlePdf = files.length === 1 && files[0].kind === "pdf" ? files[0] : null;
+  const singleImage = files.length === 1 && files[0].kind === "image" ? files[0] : null;
   const multiPdf = files.length > 1 && files.every((f) => f.kind === "pdf");
 
   const targets = universalTargets(files);
@@ -365,6 +367,14 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
                       </div>
                     )}
                   </div>
+                )}
+                {singleImage && (target === ".jpg" || target === ".webp") && (
+                  <QualityPreview
+                    file={singleImage}
+                    target={target}
+                    quality={quality}
+                    background={alpha ? background : undefined}
+                  />
                 )}
 
                 {/* Resim → PDF seçenekleri */}
