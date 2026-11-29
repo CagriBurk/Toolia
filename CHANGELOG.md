@@ -1,5 +1,12 @@
 # Değişiklikler
 
+## Yayımlanmamış
+
+### Güvenlik
+- Paylaşılan bilgisayarda başka bir kullanıcının oturum çerezini alması engellendi: süreç
+  sahibi denetimi `X-Forwarded-For` başlığıyla atlatılabiliyordu. Sunucu artık bu başlığa
+  bakmıyor; denetim emin olamadığında reddediyor ve Linux'ta da çalışıyor.
+
 ## 0.15.0 — 2026-11-28
 
 LaTeX → PDF: Overleaf projelerini bilgisayarında, süre sınırına takılmadan derle.

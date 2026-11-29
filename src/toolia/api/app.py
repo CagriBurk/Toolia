@@ -291,13 +291,14 @@ def _is_local(request: Request) -> bool:
     return host in lan.LOOPBACK_HOSTS
 
 
-OTHER_USER_MESSAGE = ("Toolia bu bilgisayardaki başka bir Windows kullanıcısı için çalışıyor; "
+OTHER_USER_MESSAGE = ("Toolia bu bilgisayardaki başka bir kullanıcı hesabı için çalışıyor; "
                       "onun dosyalarına erişilemez.")
 
 
 def _same_windows_user(request: Request) -> bool:
-    """Loopback'ten gelen istek bu Windows kullanıcısının bir sürecinden mi? Paylaşılan
-    bilgisayarda başka bir kullanıcı oturum çerezini alamaz (GUVENLIK_PLANI.md, adım 8)."""
+    """Loopback'ten gelen istek bu kullanıcı hesabının (Windows, Linux) bir sürecinden mi?
+    Paylaşılan bilgisayarda başka bir kullanıcı oturum çerezini alamaz (GUVENLIK_PLANI.md,
+    adım 8)."""
     client = request.client
     if not client or client.host not in lan.LOOPBACK_HOSTS:
         return True  # yerel ağdan gelen istek: telefon modu kuralları geçerli

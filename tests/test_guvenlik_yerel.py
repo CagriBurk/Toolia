@@ -5,13 +5,18 @@
    site; port sayılmaz). Artık Origin, Host başlığıyla birebir (şema + sunucu + port) aynı olmalı.
 2. Paylaşılan Windows bilgisayarında başka bir kullanıcı 127.0.0.1:8790'dan oturum çerezini
    alabilirdi. Artık bağlantının istemci ucundaki sürecin sahibi denetlenir.
+3. Bu denetim `X-Forwarded-For: 127.0.0.1` ile atlatılıyordu (GUVENLIK_DENETIM_RAPORU.md, G-02):
+   uvicorn istemciyi `("127.0.0.1", 0)` yapıyor, tabloda bulunmayan bağlantıya izin veriliyordu.
+   Artık sunucu vekil başlıklarına bakmaz, denetim kapalı başarısızdır.
 """
 
 from __future__ import annotations
 
 import os
 import socket
+import sys
 
+import httpx
 import psutil
 import pytest
 from fastapi.testclient import TestClient
@@ -62,7 +67,7 @@ def test_other_windows_user_gets_no_session(settings, monkeypatch):
     app = app_module.create_app(settings, start_background=False)
     with TestClient(app, client=("127.0.0.1", 5000)) as c:
         r = c.get("/api/session")
-        assert r.status_code == 403 and "başka bir Windows kullanıcısı" in r.json()["detail"]
+        assert r.status_code == 403 and "başka bir kullanıcı hesabı" in r.json()["detail"]
         assert c.get("/").status_code == 403
         assert "pa_oturum" not in c.cookies
         assert c.get("/api/files").status_code == 403
@@ -77,7 +82,11 @@ def test_lan_device_is_not_subject_to_the_windows_user_check(settings, monkeypat
         c.get("/api/session")
 
 
-@pytest.mark.skipif(os.name != "nt", reason="süreç sahibi denetimi yalnız Windows'ta")
+CHECKED = os.name == "nt" or sys.platform.startswith("linux")
+
+
+@pytest.mark.gercek_soket
+@pytest.mark.skipif(not CHECKED, reason="süreç sahibi denetimi yalnız Windows ve Linux'ta")
 def test_real_loopback_peer_owner(monkeypatch):
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
@@ -98,11 +107,45 @@ def test_real_loopback_peer_owner(monkeypatch):
         monkeypatch.setattr(psutil, "Process", Other)
         assert native.loopback_peer_is_same_user(ip, port) is False
         monkeypatch.setattr(psutil, "Process", real)
-        assert native.loopback_peer_is_same_user(ip, 1) is True  # tabloda yok (gerçek soket değil)
+        # Kapalı başarısız: tabloda olmayan bağlantı ve port 0 (sahte X-Forwarded-For) reddedilir
+        assert native.loopback_peer_is_same_user(ip, 1) is False
+        assert native.loopback_peer_is_same_user(ip, 0) is False
     finally:
         conn.close()
         cli.close()
         srv.close()
+
+
+@pytest.mark.gercek_soket
+@pytest.mark.skipif(not CHECKED, reason="süreç sahibi denetimi yalnız Windows ve Linux'ta")
+@pytest.mark.parametrize("forwarded", ["127.0.0.1", "127.0.0.1:1", "1.2.3.4"])
+def test_forwarded_header_cannot_spoof_the_peer(tmp_path, monkeypatch, forwarded):
+    """Gerçek uvicorn sunucusu: `X-Forwarded-For` istemci adresini değiştirmez. Önceden
+    `127.0.0.1` ile port 0'a düşüp denetim atlanıyor, `1.2.3.4` ile hiç yapılmıyordu."""
+    from toolia import desktop
+
+    seen = []
+    real = native.loopback_peer_is_same_user
+
+    def recording(ip, port):
+        seen.append((ip, port))
+        return real(ip, port)
+
+    monkeypatch.setattr(native, "loopback_peer_is_same_user", recording)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = desktop._Server(Settings(data_dir=tmp_path / "veri", port=port), lock=False)
+    assert server.server.config.proxy_headers is False
+    assert server.start(timeout=60), "sunucu açılmadı"
+    try:
+        r = httpx.get(f"{server.url}/api/session", headers={"X-Forwarded-For": forwarded},
+                      timeout=10)
+        assert r.status_code == 200, r.text  # bu kullanıcının gerçek bağlantısı
+        assert "server" not in r.headers
+        assert seen and all(ip == "127.0.0.1" and p > 1 for ip, p in seen), seen
+    finally:
+        server.stop()
 
 
 def test_id_version_and_zip_name_tampering(local, tmp_path):

@@ -13,6 +13,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from toolia import engines
@@ -186,11 +187,18 @@ def loopback_peer_is_same_user(ip: str, port: int) -> bool:
     Sunucu loopback'te dinler; aynı bilgisayardaki BAŞKA bir Windows kullanıcısı (paylaşılan ya
     da uzak masaüstü bilgisayarı) da 127.0.0.1:8790'a bağlanıp oturum çerezini alabilirdi
     (GUVENLIK_PLANI.md, adım 8). Bağlantının istemci ucu tabloda aranır; sahibi bu kullanıcı
-    değilse ya da okunamıyorsa (başka kullanıcının süreci: erişim reddedilir) False.
-    Bağlantı tabloda yoksa (gerçek soket değil: testler) True. Windows dışında her zaman True.
+    değilse ya da okunamıyorsa (başka kullanıcının süreci: erişim reddedilir; Linux'ta pid
+    görünmez) False.
+
+    Kapalı başarısız: port 0 ya da tabloda olmayan bağlantı da reddedilir. Eskiden tabloda yoksa
+    True dönüyordu (testler gerçek soket açmıyor); uvicorn'un `X-Forwarded-For` başlığıyla
+    istemciyi `("127.0.0.1", 0)` yapması bu kapıyı açıyordu (GUVENLIK_DENETIM_RAPORU.md, G-02).
+    Testler bunu conftest'teki fikstürle taklit eder. Windows ve Linux dışında (denenmedi) True.
     """
-    if os.name != "nt":
+    if os.name != "nt" and not sys.platform.startswith("linux"):
         return True
+    if port <= 0:
+        return False
     import psutil
 
     try:
@@ -199,7 +207,7 @@ def loopback_peer_is_same_user(ip: str, port: int) -> bool:
         return False
     owners = {c.pid for c in conns if c.laddr and c.laddr.ip == ip and c.laddr.port == port}
     if not owners:
-        return True
+        return False
     try:
         me = psutil.Process().username()
         return all(pid and psutil.Process(pid).username() == me for pid in owners)

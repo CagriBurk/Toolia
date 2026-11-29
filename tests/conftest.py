@@ -7,6 +7,24 @@ import pytest
 from toolia.settings import Settings
 
 
+def pytest_configure(config) -> None:
+    config.addinivalue_line(
+        "markers", "gercek_soket: süreç sahibi denetimi taklit edilmez (gerçek soket açan test)")
+
+
+@pytest.fixture(autouse=True)
+def _loopback_peer(request, monkeypatch):
+    """TestClient gerçek soket açmaz: `client=("127.0.0.1", 5000)` bağlantı tablosunda yoktur ve
+    üretimde (kapalı başarısız) reddedilir. Testlerde bu bilgisayarın kullanıcısı sayılır; port 0
+    (sahte `X-Forwarded-For` sonucu) yine reddedilir. Gerçek denetim: `gercek_soket` işaretli
+    testler (test_guvenlik_yerel.py)."""
+    if "gercek_soket" in request.keywords:
+        return
+    from toolia import native
+
+    monkeypatch.setattr(native, "loopback_peer_is_same_user", lambda ip, port: port > 0)
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     # TestClient "testserver" Host başlığıyla istek atar.

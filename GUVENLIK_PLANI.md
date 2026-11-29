@@ -243,6 +243,13 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
   istemci ucundaki sürecin sahibi denetlenir (`native.loopback_peer_is_same_user`, ~2,5 ms);
   başka kullanıcının süreci (sahibi okunamaz) reddedilir. Gerçek soketle ve e2e'de (Edge) denendi.
   (3) Dosya kimliği, sürüm (`v=`) ve ZIP adı oynama denemeleri testlendi; açık bulunmadı.
+  **Sonradan kapatılan atlatma (2026-11-29, GUVENLIK_DENETIM_RAPORU.md G-02):** uvicorn
+  varsayılanı `proxy_headers=True` idi; loopback'ten gelen `X-Forwarded-For: 127.0.0.1`
+  istemciyi `("127.0.0.1", 0)` yapıyor, bağlantı tabloda bulunamayınca denetim izin veriyordu
+  (`1.2.3.4` ile hiç yapılmıyordu). Artık `proxy_headers=False`, denetim kapalı başarısız
+  (port 0 ya da tabloda olmayan bağlantı reddedilir) ve Linux'ta da çalışır (başka kullanıcının
+  soketinin pid'i görünmez). Testler gerçek soket açmadığı için conftest'te taklit edilir;
+  gerçek uvicorn sunucusuna sahte başlık gönderen test `test_guvenlik_yerel.py`'de.
 - **Adım 9, yapılan:** `paket/derle.py` zip'in yanına `<zip>.sha256` (sha256sum biçimi) yazar;
   CI artifact'ına da eklenir. README kurulum adımında doğrulama (`Get-FileHash`) anlatılıyor.
   Sürüm yayımlarken `.sha256` dosyası da Release'e yüklenmeli.

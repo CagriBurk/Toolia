@@ -296,7 +296,12 @@ class _Server:
         # Kapanışta açık bağlantı (ör. bir işin canlı durum akışı) süresiz beklenmez: süre dolunca
         # uvicorn onları keser, lifespan kapanışı (temizlik iş parçacığı, iş kuyruğu) yine çalışır.
         # Yoksa yeniden başlatmada eski sunucu yarı açık kalırdı (stop() 15 sn bekleyip bırakır).
+        # proxy_headers=False: önümüzde vekil sunucu yok. Açıkken (uvicorn varsayılanı)
+        # loopback'ten gelen herkes `X-Forwarded-For` ile istemci adresini değiştirebiliyordu;
+        # aynı bilgisayardaki başka bir kullanıcı süreç sahibi denetimini atlayıp oturum çerezini
+        # alıyordu (GUVENLIK_DENETIM_RAPORU.md, G-02).
         self.server = uvicorn.Server(uvicorn.Config(self.app, host=host, port=settings.port,
+                                                    proxy_headers=False, server_header=False,
                                                     log_level="warning", log_config=None,
                                                     timeout_graceful_shutdown=5))
         self.thread = threading.Thread(target=self.server.run, daemon=True, name="sunucu")
