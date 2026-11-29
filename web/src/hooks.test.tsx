@@ -9,14 +9,16 @@ import type { Job } from "./api";
 let push: ((j: Job) => void) | null = null;
 let lose: (() => void) | null = null;
 const stopWatch = vi.fn();
+const watchJobMock = vi.fn((_id: string, onUpdate: (j: Job) => void, onLost?: () => void) => {
+  push = onUpdate;
+  lose = onLost ?? null;
+  return stopWatch;
+});
+const submitJobMock = vi.fn(async (_payload: Record<string, unknown>) => job("calisiyor"));
 vi.mock("./api", async (orig) => ({
   ...(await orig<typeof import("./api")>()),
-  api: { submitJob: vi.fn(async () => job("calisiyor")) },
-  watchJob: (_id: string, onUpdate: (j: Job) => void, onLost?: () => void) => {
-    push = onUpdate;
-    lose = onLost ?? null;
-    return stopWatch;
-  },
+  api: { submitJob: submitJobMock },
+  watchJob: watchJobMock,
 }));
 
 const { clearFinishedJobs, useJob, useJobActivity } = await import("./hooks");
@@ -47,6 +49,9 @@ describe("üst çubuk iş rozeti", () => {
   afterEach(() => {
     clearFinishedJobs();
     stopWatch.mockClear();
+    watchJobMock.mockClear();
+    submitJobMock.mockClear();
+    submitJobMock.mockImplementation(async () => job("calisiyor"));
   });
 
   it("ekranında biten iş rozette kalmaz", async () => {
@@ -90,5 +95,74 @@ describe("üst çubuk iş rozeti", () => {
     act(() => push!(job("hata")));
     unScreen();
     expect(stopWatch).toHaveBeenCalled();
+  });
+});
+
+describe("useJob çift tıklama koruması", () => {
+  afterEach(() => {
+    clearFinishedJobs();
+    stopWatch.mockClear();
+    watchJobMock.mockClear();
+    submitJobMock.mockClear();
+    submitJobMock.mockImplementation(async () => job("calisiyor"));
+  });
+
+  it("submitJob sürerken ikinci start çağrısını yoksayar, tek POST ve tek izleyici açar", async () => {
+    let resolveSubmit!: (j: Job) => void;
+    submitJobMock.mockImplementationOnce(
+      () =>
+        new Promise<Job>((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+
+    const unScreen = mount(<Screen />);
+    let firstPromise!: Promise<Job | null>;
+    let secondResult: Job | null | undefined;
+
+    await act(async () => {
+      firstPromise = starter!.start({ type: "compress" });
+      secondResult = await starter!.start({ type: "compress" });
+    });
+
+    expect(secondResult).toBeNull();
+    expect(submitJobMock).toHaveBeenCalledTimes(1);
+    expect(starter!.running).toBe(true);
+
+    await act(async () => {
+      resolveSubmit(job("calisiyor"));
+      await firstPromise;
+    });
+
+    expect(watchJobMock).toHaveBeenCalledTimes(1);
+    expect(stopWatch).not.toHaveBeenCalled();
+    expect(starter!.running).toBe(true);
+
+    // İş bittiğinde ve ekrandan ayrıldığında tek izleyici temiz kapanır (stop.current sızıntısı yok).
+    act(() => push!(job("bitti")));
+    expect(starter!.running).toBe(false);
+    unScreen();
+    expect(stopWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("submitJob hata verirse running sıfırlanır ve yeniden gönderim yapılabilir", async () => {
+    submitJobMock.mockRejectedValueOnce(new Error("Sunucu hatası"));
+    const unScreen = mount(<Screen />);
+
+    const failed = await act(async () => starter!.start({ type: "compress" }));
+    expect(failed).toBeNull();
+    expect(starter!.running).toBe(false);
+    expect(starter!.error).toBe("Sunucu hatası");
+    expect(watchJobMock).not.toHaveBeenCalled();
+
+    const ok = await act(async () => starter!.start({ type: "compress" }));
+    expect(ok?.id).toBe("j1");
+    expect(starter!.running).toBe(true);
+    expect(submitJobMock).toHaveBeenCalledTimes(2);
+    expect(watchJobMock).toHaveBeenCalledTimes(1);
+
+    act(() => starter!.reset());
+    expect(stopWatch).toHaveBeenCalledTimes(1);
+    unScreen();
   });
 });

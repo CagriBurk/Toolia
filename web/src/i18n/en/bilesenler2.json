@@ -10,5 +10,14 @@
   "Kapat": "Close",
   "Önizleme": "Preview",
   "Çizilemedi": "Could not render",
-  "PDF, resim, Office ya da Markdown — Toolia uygun aracı otomatik açar.": "PDF, image, Office or Markdown: Toolia opens the right tool automatically."
+  "PDF, resim, Office ya da Markdown — Toolia uygun aracı otomatik açar.": "PDF, image, Office or Markdown: Toolia opens the right tool automatically.",
+  "Dosya hazırlanıyor, uygun araç açılacak.": "Preparing file, the right tool will open shortly.",
+
+  "İşlem ilerlemesi": "Processing progress",
+  "Devam et": "Continue",
+  "Tümüyle devam et": "Continue with all",
+  "Sayfa numarası": "Page numbers",
+  "Biçim dönüştür": "Convert format",
+  "Güvenlik": "Security",
+  "Sayfa düzeni": "Page layout"
 }

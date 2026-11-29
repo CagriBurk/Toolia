@@ -16,7 +16,7 @@ import {
   WandSparkles,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import { fixAiNote, FORMULA_FIX_HINT, formulaFixMessage } from "../aiNote";
 import { api, errorMessage, type EnginesResponse, type FileMeta, type MdPreview } from "../api";
 import DropZone from "../components/DropZone";
@@ -26,6 +26,7 @@ import PageHeader from "../components/PageHeader";
 import PreviewFrame from "../components/PreviewFrame";
 import SnippetMenu, { type InsertableSnippet, type SnippetSource } from "../components/SnippetMenu";
 import { useJob, useKeepAlive, useUpload } from "../hooks";
+import { filesFromClipboard, isImageFile } from "../incoming";
 import { drafts, draftKey, formatDraftTime, type Draft } from "../drafts";
 import { createSequencer } from "../mdpreview";
 import { idsFrom, LEAVE_MESSAGE, useLeaveGuard, type Route } from "../router";
@@ -127,11 +128,11 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
       if (!draftOffer) drafts.remove(key);
       return;
     }
-    const t = window.setTimeout(
-      () => drafts.set(key, { text, at: Date.now(), name: mdFile?.name ?? `${preview?.title ?? "belge"}.md` }),
+    const timerId = window.setTimeout(
+      () => drafts.set(key, { text, at: Date.now(), name: mdFile?.name ?? `${preview?.title ?? t("belge")}.md` }),
       600,
     );
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timerId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, dirty, key]);
 
@@ -210,7 +211,7 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
   };
 
   const set = <K extends keyof Options>(key: K, value: Options[K] | null) => setOpts((o) => ({ ...o, [key]: value }));
-  const noteName = mdFile?.name ?? `${preview?.title ?? "belge"}.md`;
+  const noteName = mdFile?.name ?? `${preview?.title ?? t("belge")}.md`;
 
   /** Düzenlenmiş notu .md olarak indirir (UTF-8); indirilen hâl kaydedilmiş sayılır. */
   const downloadNote = () => {
@@ -242,6 +243,35 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
       }
     }
     setText(fullNext);
+  };
+
+  /** Metin alanına panodan resim yapıştırıldığında ek olarak yükler ve imlece `![[<ad>]]` ekler. */
+  const onEditorPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = filesFromClipboard(e.clipboardData).filter(isImageFile);
+    if (!images.length || text === null) return;
+    e.preventDefault();
+    const el = editorRef.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const metas = await upload(images);
+    const uploadedImages = metas.filter((m) => m.kind === "image");
+    if (!uploadedImages.length) return;
+    setAttachments((prev) => {
+      const names = new Set(uploadedImages.map((u) => u.name));
+      return [...prev.filter((x) => !names.has(x.name)), ...uploadedImages];
+    });
+    const snippet = uploadedImages.map((m) => `![[${m.name}]]`).join("\n");
+    const curEl = editorRef.current;
+    const current = curEl?.value ?? text;
+    const safeStart = curEl ? curEl.selectionStart : Math.min(start, current.length);
+    const safeEnd = curEl ? curEl.selectionEnd : Math.min(end, current.length);
+    const next = `${current.slice(0, safeStart)}${snippet}${current.slice(safeEnd)}`;
+    applyEditorEdit(snippet, safeStart, safeEnd, next);
+    toast.ok(
+      uploadedImages.length === 1
+        ? t("\"{ad}\" eklendi.", { ad: uploadedImages[0].name })
+        : t("{n} resim eklendi.", { n: uploadedImages.length }),
+    );
   };
 
   const onFixFormulas = () => {
@@ -488,6 +518,11 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
               </div>
             )}
           </div>
+          {uploadError && (
+            <div className="banner error" role="alert">
+              {uploadError}
+            </div>
+          )}
           <JobPanel job={job.job} error={job.error} />
 
           <div className={`md-layout${showEditor ? "" : " solo"}`}>
@@ -535,6 +570,7 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
                   spellCheck={false}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
+                  onPaste={(e) => void onEditorPaste(e)}
                   aria-label={t("Markdown metni")}
                 />
               )}

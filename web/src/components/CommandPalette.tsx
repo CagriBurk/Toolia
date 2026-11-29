@@ -238,7 +238,7 @@ function CommandPaletteDialog({
           aria-controls={listId}
           aria-activedescendant={activeIndex >= 0 ? items[activeIndex].id : undefined}
         />
-        <button type="button" className="kbd-button" aria-label="Kapat (Esc)" onClick={onClose}>
+        <button type="button" className="kbd-button" aria-label={t("Kapat (Esc)")} onClick={onClose}>
           Esc
         </button>
       </div>

@@ -1,6 +1,7 @@
 import {
   Ban,
   Check,
+  ChevronDown,
   ChevronRight,
   CircleAlert,
   Clock,
@@ -10,13 +11,198 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
-import { api, formatSize, type Job } from "../api";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { api, formatSize, type FileMeta, type Job } from "../api";
 import { navigate, useRoute } from "../router";
 import { t } from "../i18n";
 import { toolForRoute } from "../tools";
 import { fileType, fileTypeTone } from "./FilePicker";
 import Icon from "./Icon";
+
+interface ContinueOption {
+  route: string;
+  label: string;
+}
+
+const PDF_CONTINUE: ContinueOption[] = [
+  { route: "sikistir", label: "Sıkıştır" },
+  { route: "filigran", label: "Filigran" },
+  { route: "sayfa-no", label: "Sayfa numarası" },
+  { route: "donustur", label: "Biçim dönüştür" },
+  { route: "guvenlik", label: "Güvenlik" },
+  { route: "yazdirma", label: "Sayfa düzeni" },
+];
+
+const PDF_BULK_CONTINUE: ContinueOption[] = [
+  { route: "sikistir", label: "Sıkıştır" },
+  { route: "birlestir", label: "Birleştir" },
+  { route: "donustur", label: "Biçim dönüştür" },
+];
+
+const IMAGE_CONTINUE: ContinueOption[] = [
+  { route: "resimden", label: "PDF'e çevir" },
+  { route: "donustur", label: "Başka biçime dönüştür" },
+];
+
+function continueOptionsFor(files: FileMeta[], bulk: boolean): ContinueOption[] {
+  if (!files.length) return [];
+  if (files.every((f) => f.kind === "pdf")) return bulk ? PDF_BULK_CONTINUE : PDF_CONTINUE;
+  if (files.every((f) => f.kind === "image")) return IMAGE_CONTINUE;
+  return [];
+}
+
+/** Biten çıktıyı başka bir araca tek tıkla aktaran kompakt açılır menü (`ToolMenu` / `SnippetMenu` kalıbı). */
+function ContinueMenu({ files, bulk = false }: { files: FileMeta[]; bulk?: boolean }) {
+  const options = continueOptionsFor(files, bulk);
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const inside = (n: EventTarget | null) => n instanceof Node && !!wrap.current?.contains(n);
+    const onPointerDown = (e: PointerEvent) => {
+      if (!inside(e.target)) setOpen(false);
+    };
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const w = wrap.current;
+      const p = panel.current;
+      if (!w || !p) return;
+      const left = w.getBoundingClientRect().left;
+      const max = document.documentElement.clientWidth - 16 - p.offsetWidth;
+      p.style.left = `${Math.max(16, Math.min(left, max)) - left}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
+
+  if (!options.length) return null;
+
+  const items = () => Array.from(panel.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+
+  const openAndFocus = (edge: "first" | "last") => {
+    setOpen(true);
+    requestAnimationFrame(() => {
+      const all = items();
+      (edge === "first" ? all[0] : all[all.length - 1])?.focus();
+    });
+  };
+
+  const onPanelKeyDown = (e: KeyboardEvent) => {
+    const all = items();
+    if (!all.length) return;
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to =
+      e.key === "ArrowDown"
+        ? (i + 1) % all.length
+        : e.key === "ArrowUp"
+          ? i <= 0
+            ? all.length - 1
+            : i - 1
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? all.length - 1
+              : null;
+    if (to === null) return;
+    e.preventDefault();
+    all[to]?.focus();
+  };
+
+  const onBlur = (e: FocusEvent) => {
+    const next = e.relatedTarget;
+    if (next instanceof Node && wrap.current?.contains(next)) return;
+    if (next) setOpen(false);
+  };
+
+  const choose = (route: string) => {
+    setOpen(false);
+    const ids = files.map((f) => f.id);
+    navigate(route, { dosya: ids.length === 1 ? ids[0] : ids });
+  };
+
+  return (
+    <div className="continue-menu" ref={wrap}>
+      <button
+        ref={button}
+        type="button"
+        className={bulk ? "continue-trigger" : "link-button continue-trigger"}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        onBlur={onBlur}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            if (open) items()[0]?.focus();
+            else openAndFocus("first");
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            if (open) items().at(-1)?.focus();
+            else openAndFocus("last");
+          }
+        }}
+      >
+        {bulk ? t("Tümüyle devam et") : t("Devam et")}
+        <Icon icon={ChevronDown} size={15} className={open ? "flip" : undefined} />
+      </button>
+      {open && (
+        <div
+          ref={panel}
+          id={panelId}
+          role="menu"
+          className="continue-panel"
+          onKeyDown={onPanelKeyDown}
+          onBlur={onBlur}
+        >
+          {options.map((opt) => {
+            const tool = toolForRoute(opt.route);
+            return (
+              <button
+                key={opt.route}
+                type="button"
+                role="menuitem"
+                className="continue-row"
+                onClick={() => choose(opt.route)}
+              >
+                {tool && <Icon icon={tool.icon} size={16} />}
+                <span>{t(opt.label)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const STATUS: Record<Job["status"], string> = {
   bekliyor: "Sırada",
@@ -75,7 +261,7 @@ export default function JobPanel({ job, error, zipName, summary }: Props) {
   const running = job.status === "bekliyor" || job.status === "calisiyor";
 
   return (
-    <section className={`job-panel status-${job.status}`} aria-live="polite">
+    <section className={`job-panel status-${job.status}`}>
       <div className="job-head">
         <span className="tile job-icon">
           {job.status === "bitti" ? (
@@ -86,7 +272,7 @@ export default function JobPanel({ job, error, zipName, summary }: Props) {
             <Icon icon={STATUS_ICON[job.status]} size={20} strokeWidth={2} className={job.status === "calisiyor" ? "spin" : undefined} />
           )}
         </span>
-        <div className="job-panel-text">
+        <div className="job-panel-text" aria-live="polite">
           <strong>{t(STATUS[job.status])}</strong>
           {running && <span className="muted">{job.message}</span>}
           {job.status === "bitti" && summary && <span className="muted">{summary}</span>}
@@ -103,7 +289,14 @@ export default function JobPanel({ job, error, zipName, summary }: Props) {
         )}
       </div>
       {running && (
-        <div className="progress" role="progressbar" aria-valuenow={Math.round(job.progress * 100)}>
+        <div
+          className="progress"
+          role="progressbar"
+          aria-label={t("İşlem ilerlemesi")}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.max(0, Math.min(100, Math.round(job.progress * 100)))}
+        >
           <div style={{ width: `${Math.max(4, job.progress * 100)}%` }} />
         </div>
       )}
@@ -159,6 +352,7 @@ export default function JobPanel({ job, error, zipName, summary }: Props) {
                       </button>
                     </>
                   )}
+                  <ContinueMenu files={[f]} />
                   <a className="button primary output-download" href={api.downloadUrl(f.id)}>
                     <Icon icon={Download} size={17} />
                     {t("İndir")}
@@ -168,10 +362,13 @@ export default function JobPanel({ job, error, zipName, summary }: Props) {
             ))}
           </ul>
           {job.files.length > 1 && (
-            <a className="button block" href={api.zipUrl(job.files.map((f) => f.id), zipName)}>
-              <Icon icon={FileArchive} />
-              {t("Hepsini ZIP olarak indir")}
-            </a>
+            <div className="output-bulk-actions">
+              <a className="button block" href={api.zipUrl(job.files.map((f) => f.id), zipName)}>
+                <Icon icon={FileArchive} />
+                {t("Hepsini ZIP olarak indir")}
+              </a>
+              <ContinueMenu files={job.files} bulk />
+            </div>
           )}
         </>
       )}

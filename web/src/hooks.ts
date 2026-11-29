@@ -83,6 +83,8 @@ export function useJobActivity(): JobActivity {
 export function useJob() {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const stop = useRef<(() => void) | null>(null);
   const latest = useRef<Job | null>(null);
   const away = useRef(false);
@@ -98,7 +100,11 @@ export function useJob() {
   }, []);
 
   const start = useCallback(async (payload: Record<string, unknown>) => {
+    if (submittingRef.current) return null;
+    submittingRef.current = true;
+    setSubmitting(true);
     stop.current?.();
+    stop.current = null;
     untrackJob(latest.current);
     latest.current = null;
     setError(null);
@@ -115,20 +121,24 @@ export function useJob() {
       stop.current = watchJob(j.id, onUpdate, () => untrackJob(j));
       return j;
     } catch (e) {
-      setError(errorMessage(e));
+      if (!away.current) setError(errorMessage(e));
       return null;
+    } finally {
+      submittingRef.current = false;
+      if (!away.current) setSubmitting(false);
     }
   }, []);
 
   const reset = useCallback(() => {
     stop.current?.();
+    stop.current = null;
     untrackJob(latest.current);
     latest.current = null;
     setJob(null);
     setError(null);
   }, []);
 
-  const running = isRunning(job);
+  const running = submitting || isRunning(job);
   return { job, start, reset, running, error };
 }
 
@@ -140,6 +150,7 @@ export function useFiles(ids: string[]) {
 
   useEffect(() => {
     let alive = true;
+    setError(null);
     if (!key) {
       setFiles([]);
       return;
