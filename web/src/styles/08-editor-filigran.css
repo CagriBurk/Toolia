@@ -115,6 +115,13 @@ input[type="color"]:disabled {
   padding: 7px 7px 5px;
   border-radius: 12px;
   white-space: normal;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px;
+}
+
+.editor-thumb.on,
+.editor-thumb:focus-visible {
+  content-visibility: visible;
 }
 
 .editor-thumb .thumb-box {
