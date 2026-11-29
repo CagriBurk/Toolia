@@ -84,35 +84,45 @@ export default function PageCanvas(props: Props) {
     let alive = true;
     let pageObj: { cleanup?: () => void } | null = null;
     const canvas = canvasRef.current;
-    void doc.getPage(pageIndex + 1).then((page) => {
-      if (!alive) return;
-      pageObj = page;
-      const base = page.getViewport({ scale: 1 });
-      setSize({ w: base.width, h: base.height });
-      props.onPageSize?.(base.width, base.height);
-      const ratio = window.devicePixelRatio || 1;
-      let renderScale = scale * ratio;
+    void doc
+      .getPage(pageIndex + 1)
+      .then((page) => {
+        if (!alive) {
+          try {
+            page.cleanup?.();
+          } catch {
+            /* yoksay */
+          }
+          return;
+        }
+        pageObj = page;
+        const base = page.getViewport({ scale: 1 });
+        setSize({ w: base.width, h: base.height });
+        props.onPageSize?.(base.width, base.height);
+        const ratio = window.devicePixelRatio || 1;
+        let renderScale = scale * ratio;
 
-      // A0 OOM Koruması: MAX_CANVAS_SIDE ve MAX_CANVAS_PIXELS
-      if (base.width * renderScale > MAX_CANVAS_SIDE) {
-        renderScale = MAX_CANVAS_SIDE / base.width;
-      }
-      if (base.height * renderScale > MAX_CANVAS_SIDE) {
-        renderScale = MAX_CANVAS_SIDE / base.height;
-      }
-      const totalPixels = base.width * renderScale * (base.height * renderScale);
-      if (totalPixels > MAX_CANVAS_PIXELS) {
-        const factor = Math.sqrt(MAX_CANVAS_PIXELS / totalPixels);
-        renderScale *= factor;
-      }
+        // A0 OOM Koruması: MAX_CANVAS_SIDE ve MAX_CANVAS_PIXELS
+        if (base.width * renderScale > MAX_CANVAS_SIDE) {
+          renderScale = MAX_CANVAS_SIDE / base.width;
+        }
+        if (base.height * renderScale > MAX_CANVAS_SIDE) {
+          renderScale = MAX_CANVAS_SIDE / base.height;
+        }
+        const totalPixels = base.width * renderScale * (base.height * renderScale);
+        if (totalPixels > MAX_CANVAS_PIXELS) {
+          const factor = Math.sqrt(MAX_CANVAS_PIXELS / totalPixels);
+          renderScale *= factor;
+        }
 
-      const viewport = page.getViewport({ scale: renderScale });
-      if (!canvas) return;
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      task = page.render({ canvas, viewport });
-      task.promise.catch(() => undefined);
-    });
+        const viewport = page.getViewport({ scale: renderScale });
+        if (!canvas) return;
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        task = page.render({ canvas, viewport });
+        task.promise.catch(() => undefined);
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
       task?.cancel();
