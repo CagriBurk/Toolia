@@ -412,3 +412,8 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
   - **D-01 (kısmen, 2026-11-30):** `update.check` yalnız `RELEASES_PAGE/…` bağlantısını kullanıyor;
     TOML yazıcısı U+007F'yi kaçırıyor (önceden ayar dosyası okunamaz oluyordu); kilitteki port
     `type(p) is int` ve 1–65535; KaTeX `maxSize: 20, maxExpand: 1000`. Eski kodla üç test kırmızı.
+  - **M-06 (kısmen, 2026-11-30):** kaldırma `%TEMP%\toolia-kaldir.cmd` yerine sabit PowerShell
+    komutu + `$env:TOOLIA_KALDIR` (`Remove-Item -LiteralPath`); gerçek PowerShell testinde
+    `%USERNAME%` ve `’` içeren klasör siliniyor, komşusu kalıyor. GitHub Actions dört eylemi
+    `git ls-remote` ile çözülen commit SHA'larına sabitlendi; kural testi sabitlenmemiş `uses:`
+    satırını yakalıyor (eski ci.yml ile kırmızı).

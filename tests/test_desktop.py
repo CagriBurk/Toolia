@@ -325,15 +325,36 @@ def test_uninstall_keeps_or_removes_data(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     monkeypatch.delenv("TOOLIA_CONFIG", raising=False)
     spawned = []
-    monkeypatch.setattr(kurulum, "spawn_detached", lambda args, **kw: spawned.append(args))
-    monkeypatch.setattr(kurulum.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(kurulum, "spawn_detached",
+                        lambda args, **kw: spawned.append((args, kw.get("env") or {})))
     assert data.is_relative_to(tmp_path)
     assert kurulum.uninstall(target, assume_yes=True, remove_data=False, data_dir=data) == 0
     assert data.exists() and calls == ["kisayol", "kayit"]
-    script = Path(spawned[0][-1]).read_text(encoding="mbcs")
-    assert f'rmdir /s /q "{target}"' in script
+    args, env = spawned[0]
+    if os.name == "nt":  # sabit betik, yol ortam değişkeninde (M-06)
+        assert args[-1] == kurulum.REMOVE_LATER_SCRIPT and str(target) not in " ".join(args)
+        assert env["TOOLIA_KALDIR"] == str(target)
+    else:
+        assert args[-1] == str(target)
     assert kurulum.uninstall(target, assume_yes=True, remove_data=True, data_dir=data) == 0
     assert not data.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell")
+def test_remove_later_script_takes_the_path_literally(tmp_path):
+    """M-06: eski .cmd betiğinde yoldaki %DEĞİŞKEN% çift tırnakta da genişliyordu."""
+    neighbour = tmp_path / "komsu"
+    neighbour.mkdir()
+    target = tmp_path / "Toolia %USERNAME% ’; ni pwned; ’"
+    (target / "python").mkdir(parents=True)
+    (target / "python" / "python.exe").write_bytes(b"MZ")
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    env["TOOLIA_KALDIR"] = str(target)
+    subprocess.run([engines.windows_program(engines.POWERSHELL), "-NoProfile", "-NonInteractive",
+                    "-Command", kurulum.REMOVE_LATER_SCRIPT], env=env, cwd=tmp_path,
+                   check=True, capture_output=True, timeout=60)
+    assert not target.exists() and neighbour.is_dir()
+    assert not (tmp_path / "pwned").exists()
 
 
 def test_uninstall_refuses_while_app_runs(tmp_path, monkeypatch):

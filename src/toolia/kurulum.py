@@ -22,7 +22,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -538,6 +537,11 @@ def install(source: Path, target: Path, *, launch: bool = True, shortcuts: bool 
     return 0
 
 
+# Kurulum klasörünü, onu kullanan Python çıktıktan sonra siler; yol $env:TOOLIA_KALDIR'da.
+REMOVE_LATER_SCRIPT = ("Start-Sleep -Seconds 2; Remove-Item -LiteralPath $env:TOOLIA_KALDIR "
+                       "-Recurse -Force -ErrorAction SilentlyContinue")
+
+
 def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | None = None,
               data_dir: Path | None = None) -> int:
     """`data_dir` verilmezse ayarlardaki veri klasörü (kullanıcıya sorulur)."""
@@ -563,14 +567,15 @@ def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | Non
         _say("Veriler silindi.")
     else:
         _say(f"Veriler korundu: {data_dir}")
-    # Çalışan Python kurulum klasöründe: klasörü, bu süreç çıktıktan sonra ayrı bir kabuk siler.
+    # Çalışan Python kurulum klasöründe: klasörü, bu süreç çıktıktan sonra ayrı bir süreç siler.
     if os.name == "nt":
-        script = Path(tempfile.gettempdir()) / "toolia-kaldir.cmd"
-        script.write_text(
-            "@echo off\r\n"
-            f"timeout /t 2 /nobreak >nul\r\nrmdir /s /q \"{target}\"\r\n"
-            "del \"%~f0\"\r\n", encoding="mbcs")
-        spawn_detached([engines.windows_program(engines.CMD), "/c", str(script)])
+        # Sabit betik, yol ortam değişkeniyle (K2). Önceden %TEMP%'te sabit adlı bir .cmd
+        # yazılıyordu: yoldaki %DEĞİŞKEN% çift tırnakta da genişliyor, Türkçe dışı karakterler
+        # (mbcs) bozuluyordu (GUVENLIK_DENETIM_RAPORU.md, M-06).
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env["TOOLIA_KALDIR"] = str(target)
+        spawn_detached([engines.windows_program(engines.POWERSHELL), "-NoProfile",
+                        "-NonInteractive", "-Command", REMOVE_LATER_SCRIPT], env=env)
     else:
         spawn_detached(["sh", "-c", 'sleep 1; rm -rf -- "$1"', "toolia-kaldir", str(target)])
     _say(f"{APP_NAME} kaldırıldı.")

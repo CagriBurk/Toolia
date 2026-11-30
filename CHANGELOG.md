@@ -3,6 +3,9 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Kaldırma, kurulum klasörünü artık sabit bir PowerShell komutuyla siliyor; klasör yolunda `%`
+  ya da Türkçe dışı karakter olunca eski betik yanlış yolu deneyebiliyordu. CI'daki GitHub
+  eylemleri değişmez sürümlere sabitlendi.
 - Küçük sağlamlaştırmalar: güncelleme denetimi yalnız Toolia'nın kendi sürüm sayfasına bağlantı
   veriyor; ayarlarda denetim karakteri olunca ayar dosyası bozulmuyor; formüllerde boyut ve
   makro genişletme sınırı var.

@@ -257,3 +257,18 @@ def test_k7_every_api_route_is_classified():
     assert not gone, f"Artık olmayan uçlar ROUTES'tan çıkarılmalı: {gone}"
     wrong = sorted(k for k, cls in ROUTES.items() if cls == "yerel" and not routes[k])
     assert not wrong, f"'yerel' sayılan ama yerel denetimi olmayan uçlar: {wrong}"
+
+
+# --- K11: dağıtım zinciri -----------------------------------------------------------------------
+
+def test_k11_github_actions_are_pinned_to_commits():
+    """Değişken etiket (`@v4`) eylemin sahibi ya da ele geçireni tarafından başka koda
+    taşınabilir; CI sırlarına ve pakete ulaşır (GUVENLIK_DENETIM_RAPORU.md, M-06)."""
+    bad = []
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        for i, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1):
+            m = re.search(r"uses:\s*([^\s#]+)", line)
+            if m and not m.group(1).startswith("./") and not re.search(r"@[0-9a-f]{40}$",
+                                                                     m.group(1)):
+                bad.append(f"{wf.name}:{i} {m.group(1)}")
+    assert not bad, f"SHA'ya sabitlenmemiş eylemler: {bad} (GUVENLIK_KURALLARI.md, K11)"

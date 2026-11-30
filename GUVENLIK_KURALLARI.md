@@ -153,8 +153,11 @@ engel).
 
 - Bağımlılık `uv.lock` ve `web/package-lock.json` ile sabittir; yeni bağımlılık gerekçeyle ve
   bakımı süren bir paketle eklenir. CI `pip-audit` ve `npm audit` çalıştırır.
+- GitHub Actions eylemleri 40 karakterlik commit SHA'sına sabitlenir, etiket yorumda durur
+  (`uses: actions/checkout@<sha>  # v4`).
 - Gömülü Python güvenlik desteği süren bir sürümdür; indirilen her şey sabit SHA-256 ile
   doğrulanır (bilinen borç G-13).
+- **Denetim:** `test_guvenlik_kurallari.py::test_k11_github_actions_are_pinned_to_commits`.
 
 ### K12. Kanıtla düzelt, testle kilitle
 
@@ -220,8 +223,11 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   denetlenmesi; `FileStore.delete` içinde sahip denetimi.
 - **M-02 (kalan):** LaTeX ve `proc.run_lines`'ta sınırsız okuma/kuyruk; OCR, `pdf2docx` ve iş
   kuyruğu üst sınırları.
-- **M-04–M-06:** CLI'de yerinde LaTeX derlemesi, PDF aktif içerik temizliği, CSV formül
-  enjeksiyonu, kaldırma betiği, GitHub Actions'ın SHA'ya sabitlenmemesi.
+- **M-04, M-05:** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir), PDF aktif
+  içerik temizliği (`/Launch`, `/URI`, ekler), CSV formül enjeksiyonu (karar Çağrı'da: hücre
+  değişir).
+- **M-06 (kalan):** geliştirici kurulumundaki masaüstü kısayolu `%*` geçiren `baslat.bat`'ı
+  hedefliyor.
 - **D-01 (kalan):** hata iletilerinde host yolu, `<a id="__sonuc">` DOM clobbering, taslakların
   `localStorage`'da düz metin durması.
 - **Yalıtım katmanı yok:** motorlar kullanıcı hesabının tüm yetkisiyle çalışıyor. Uzun vadeli
