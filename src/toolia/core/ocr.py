@@ -129,6 +129,7 @@ def _env(tools: Sequence[str | None]) -> dict[str, str]:
     dirs = [str(Path(t).parent) for t in tools if t]
     env["PATH"] = os.pathsep.join([*dirs, env.get("PATH", "")])
     env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONSAFEPATH"] = "1"  # OCRmyPDF'in açtığı Python alt süreçleri için de (G-07)
     return env
 
 
@@ -152,12 +153,16 @@ def ocr(src: Path, output: Path, *, mode: Mode = "skip", langs: Sequence[str] = 
             with pikepdf.open(src, password=password or "") as pdf:
                 pdf.save(work, encryption=False)
         result_pdf = Path(tmp) / "cikti.pdf"
-        args = {"input": str(work), "output": str(result_pdf), "mode": mode,
+        # Tam yol: alt süreç geçici klasörde çalışır, komut satırından gelen göreli yol bozulmasın.
+        args = {"input": str(work.absolute()), "output": str(result_pdf), "mode": mode,
                 "langs": list(langs), "page_timeout": PAGE_TIMEOUT_S}
         # spawn: süreç kayıtlı (sunucu kapanırken öldürülür) ve bloktan nasıl çıkılırsa
         # çıkılsın ağacıyla (tesseract alt süreçleri dahil) öldürülür.
-        with proc.spawn([sys.executable, "-m", "toolia.core._ocr_run", json.dumps(args)],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        # -P ve cwd=tmp: `python -m` çalışma klasörünü modül yolunun başına koyar; komut satırı
+        # İndirilenler'de çalışırken oraya bırakılmış `ocrmypdf.py` / `PIL.py` yüklenirdi
+        # (GUVENLIK_DENETIM_RAPORU.md, G-07). -I değil: PYTHONIOENCODING'i de yok sayardı.
+        with proc.spawn([sys.executable, "-P", "-m", "toolia.core._ocr_run", json.dumps(args)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=tmp,
                         env=_env([tesseract, ghostscript])) as child:
             code, error, log, skipped = _follow(child, page_count, report, should_cancel)
         if code != 0 or not result_pdf.is_file():

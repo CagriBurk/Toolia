@@ -22,6 +22,13 @@
 - biblatex'in kaynak listesi (`.bcf`) artık biber gibi XML olarak okunuyor; okunamazsa
   kaynakça oluşturulmuyor. Eski denetim, kaynağın XML'in farklı biçimlerine saklandığı
   durumları görmüyordu.
+- HTML → PDF'te belgenin betikle açtığı yeni pencere (`window.open`) çevrimdışı denetimin
+  dışında kalıyordu ve başka bir bilgisayara bağlanabiliyordu; denetim artık bütün pencereleri
+  kapsıyor.
+- OCR, komut satırının çalıştığı klasöre bırakılmış Python dosyalarını yükleyebiliyordu (ör.
+  İndirilenler'de `toolia ocr` çalıştırınca). Artık yüklemiyor.
+- LuaLaTeX ağ erişimi (`--nosocket`) kapalı çalışıyor; biber'in çıktı klasörü ve günlük dosyası
+  sabit. Boşlukla, noktayla başlayan ya da `...tex` gibi ana dosya adları reddediliyor.
 
 ## 0.15.0 — 2026-11-28
 

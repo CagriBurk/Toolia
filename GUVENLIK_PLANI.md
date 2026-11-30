@@ -341,3 +341,17 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     MiKTeX/TeX Live'ın içinden olur. TeX Live'da `openin_any=p` ile kısılabilir (L-05); MiKTeX
     için ağ erişimi kapalı bir AppContainer ya da açık bir belge uyarısı gerekiyor. Karar
     kullanıcıda.
+  - **Ucuz sertleştirmeler:**
+    - **G-05:** başsız tarayıcıda denetim `page.route` yerine `context.route`: eski kodla
+      `window.open('file://192.0.2.1/...')` Edge'den gerçekten SMB bağlantısı açtı (testte
+      görüldü); artık açmıyor.
+    - **G-07:** OCR alt süreci `python -P -m ...`, `cwd=` geçici klasör, `PYTHONSAFEPATH=1`.
+      Windows paketinde `._pth` zaten çalışma klasörünü eklemiyordu; geliştirme kurulumu ve
+      Linux paketi açıktı.
+    - **L-04 (kısmen):** lualatex `--nosocket` ile (MiKTeX LuaTeX 1.25.7'de denendi).
+      **Yapılmayan:** LuaTeX sürüm denetimi (< 1.17 CVE-2023-32700 ile `-no-shell-escape`
+      atlatılır; < 1.18 `lfs`/`os.rename` `openout_any` denetimsiz). `engines.detect_latex`'e
+      eklenip eski sürümde lualatex engellenebilir.
+    - **L-06:** biber `--output-directory=.` ve `--logfile=<ad>.blg`; `_check_part` baştaki
+      boşluğu ve `NUL .tex` biçimini reddediyor; ana dosya boşluk/nokta ile başlayamaz, kökü
+      `..` olamaz.

@@ -95,7 +95,10 @@ def _check_part(part: str) -> bool:
         return False
     if part != part.rstrip(". "):  # Windows sondaki nokta/boşluğu atar: başka dosyaya yazılır
         return False
-    return part.split(".", 1)[0].upper() not in _WIN_RESERVED
+    if part != part.lstrip():  # TeX baştaki boşluğu atlar: " &fmt.tex" seçenek olurdu (L-06)
+        return False
+    # "NUL .tex": Windows aygıt adından sonraki boşluğu da atar (M-04)
+    return part.split(".", 1)[0].rstrip(" ").upper() not in _WIN_RESERVED
 
 
 def extract_project(archive: Path, dest: Path, display_name: str | None = None,
@@ -577,6 +580,10 @@ class _Runner:
             args.append("--enable-installer")
             if exe.stem.lower() != "lualatex":  # MiKTeX'in lualatex'i bu seçeneği tanımıyor
                 args.append("-max-print-line=1000")
+        if exe.stem.lower() == "lualatex":
+            # luasocket kapalı. Güncel LuaTeX'te kabuk kapalıyken zaten kapalı; eski sürümlerde
+            # (< 1.17, CVE-2023-32668) belge ağa çıkabiliyordu (GUVENLIK_DENETIM_RAPORU.md, L-04).
+            args.append("--nosocket")
         return self.run(exe, [*args, main.name], exe.stem)
 
 
@@ -764,9 +771,14 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
     şekilleri PDF'e çevirmek için."""
     report = on_progress or (lambda _f, _m: None)
     tex = Path(tex)
-    if main.name.startswith(_UNSAFE_MAIN_START) or "%" in main.name:
+    # Baştaki boşluk: TeX onu atlayıp `&`/`*`/`\` işler. `...tex` adının kökü `..` olur ve
+    # biber/bibtex/makeindex'e öyle geçerdi (GUVENLIK_DENETIM_RAPORU.md, L-06).
+    if (main.name.lstrip().startswith(_UNSAFE_MAIN_START) or "%" in main.name
+            or main.name != main.name.strip() or main.name.startswith(".")
+            or main.stem in ("", ".", "..")):
         raise TooliaError(f"Ana dosyanın adı '{main.name}' TeX'te seçenek gibi okunur; dosyayı "
-                          "yeniden adlandır ('-', '&', '*' ile başlamasın, '%' içermesin).")
+                          "yeniden adlandır ('-', '&', '*', '.' ya da boşlukla başlamasın, '%' "
+                          "içermesin).")
     chosen = pick_engine(_read(main), _engine_sources(main)) if engine == "auto" else engine
     if chosen not in ENGINES:
         raise TooliaError(f"Bilinmeyen LaTeX motoru: {engine}")
@@ -1065,8 +1077,10 @@ def _run_biber(runner: _Runner, main: Path, state: _AuxState) -> bool:
         return False
     stem = main.stem
     # --noconf: projedeki biber.conf çıktı yolunu değiştirebiliyordu (K2). --output-file komut
-    # satırında: .bcf'teki seçenekler de onu geçersiz kılamasın.
-    code, _ = runner.run(biber, ["--noconf", f"--output-file={stem}.bbl", "--", stem],
+    # satırında: .bcf'teki seçenekler de onu geçersiz kılamasın. Çıktı klasörü ve günlük de
+    # komut satırında sabit (L-06).
+    code, _ = runner.run(biber, ["--noconf", "--output-directory=.", f"--output-file={stem}.bbl",
+                                 f"--logfile={stem}.blg", "--", stem],
                          "biber (ilk çalıştırmada birkaç dakika sürebilir)",
                          env=_biber_env(runner))
     if code != 0:

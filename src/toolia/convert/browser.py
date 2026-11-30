@@ -5,7 +5,8 @@
    DNS ön yükleme, tarayıcının kendi arka plan istekleri) oraya gider ve düşer. WebSocket
    `page.route`'a takılmadığı için asıl koruması budur. (`page.route_web_socket` kullanılmaz:
    Playwright'ın eşzamanlı API'sinde sayfa açılışını kilitliyor.)
-2. `page.route` her isteği denetler: yalnızca `allow_file`'ın izin verdiği yerel dosyalar açılır.
+2. `context.route` her isteği (açılır pencereler dahil) denetler: yalnızca `allow_file`'ın izin
+   verdiği yerel dosyalar açılır.
    Bir belge `<iframe src="file:///...">` ile diskteki başka bir dosyayı PDF'e gömemez.
    Sunucu adlı `file://SUNUCU/...` adresleri hiç yerel sayılmaz: tarayıcı onları UNC yolu
    olarak açar ve SMB bağlantısı proxy'den geçmez (`file_url_path`).
@@ -203,7 +204,10 @@ def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[
         blocked.append(url)
         r.abort()
 
-    page.route("**/*", route)
+    # Bağlamın tamamına: `window.open(...)` ya da `<a target=_blank>` ile açılan yeni sayfanın
+    # kendi `page.route`'u yoktu; `file://sunucu/...` isteği denetimsiz çıkıp SMB ile
+    # bağlanabiliyordu (GUVENLIK_DENETIM_RAPORU.md, G-05).
+    context.route("**/*", route)
     return page
 
 

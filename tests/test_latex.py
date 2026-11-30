@@ -688,7 +688,8 @@ def _zip_raw(path: Path, entries: list[tuple[str, bytes]], **kw) -> Path:
 
 
 @pytest.mark.parametrize("bad", ["sub/a.tex:gizli", "NUL", "sub/con.tex", "a?.tex", "a<b.tex",
-                                 "klasor./a.tex", "a.tex ", "sub/../../x.tex", "C:x.tex"])
+                                 "klasor./a.tex", "a.tex ", "sub/../../x.tex", "C:x.tex",
+                                 " &fmt.tex", "sub/ a.tex", "NUL .tex", "sub/com1 .aux"])
 def test_y2_zip_rejects_ads_reserved_and_forbidden_names(tmp_path: Path, bad: str):
     z = _zip_raw(tmp_path / "p.zip", [("main.tex", b"x"), (bad, b"gizli")])
     dest = tmp_path / "proje"
@@ -805,7 +806,8 @@ def test_y3_stale_pdf_is_not_returned_after_fatal_error(tmp_path: Path, tex: Pat
 
 
 @pytest.mark.parametrize("name", ["-output-directory=x.tex", "&pdflatex.tex", "*a.tex",
-                                  "yuzde%d.tex"])
+                                  "yuzde%d.tex", " &pdflatex.tex", "...tex", ".gizli.tex",
+                                  "  -x.tex"])
 def test_y4_option_like_main_names_are_rejected(tmp_path: Path, name: str):
     # Ad, dosya okunmadan önce denetlenir (Windows `*` içeren adı zaten yazamaz).
     with pytest.raises(TooliaError, match="seçenek gibi"):
@@ -938,3 +940,32 @@ def test_o7_install_engine_worker_refuses_device(settings: Settings, tmp_path: P
             workers.install_engine(None, settings, req, lambda *_: None, tmp_path, "is")
     finally:
         access._owner.reset(token)
+
+
+@pytest.mark.parametrize(("engine", "nosocket"), [("lualatex", True), ("pdflatex", False),
+                                                  ("xelatex", False)])
+@pytest.mark.parametrize("miktex", [True, False])
+def test_l04_lualatex_runs_without_sockets(tmp_path: Path, monkeypatch, engine, nosocket, miktex):
+    """L-04: lualatex `--nosocket` olmadan çalışıyordu; eski LuaTeX'te belge ağa çıkabilir."""
+    monkeypatch.setattr(latex.engines, "is_miktex", lambda _t: miktex)
+    runner = latex._Runner(tmp_path / "bin" / "pdflatex.exe", tmp_path, lambda f, m: None)
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(args)
+                        or (0, ""))
+    runner.tex(tmp_path / "bin" / f"{engine}.exe", tmp_path / "main.tex")
+    assert ("--nosocket" in seen[0]) is nosocket
+    assert "-no-shell-escape" in seen[0] and seen[0][-1] == "main.tex"
+
+
+def test_l06_biber_output_paths_are_fixed(tmp_path: Path, monkeypatch):
+    """L-06: biber'in çıktı klasörü ve günlüğü de komut satırında sabit."""
+    _write(tmp_path, {"main.bcf": '<bcf:controlfile xmlns:bcf="https://sourceforge.net/'
+                                  'projects/biblatex"/>'})
+    runner = latex._Runner(tmp_path / "bin" / "pdflatex.exe", tmp_path, lambda f, m: None)
+    monkeypatch.setattr(runner, "tool", lambda name: tmp_path / "bin" / f"{name}.exe")
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(args)
+                        or (0, ""))
+    latex._run_biber(runner, tmp_path / "main.tex", latex._AuxState())
+    assert seen == [["--noconf", "--output-directory=.", "--output-file=main.bbl",
+                     "--logfile=main.blg", "--", "main"]]
