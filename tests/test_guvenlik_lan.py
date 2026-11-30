@@ -9,6 +9,8 @@ değerini sınırlar:
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -211,3 +213,29 @@ def test_latex_worker_refuses_device_even_without_route_check(settings, tmp_path
             workers.tex_to_pdf(store, settings, req, lambda *_: None, tmp_path, "is")
     finally:
         access._owner.reset(token)
+
+
+# --- şablonlar (G-11) -------------------------------------------------------------------------
+
+def test_device_sees_only_its_own_snippets(lan_app):
+    """G-11: şablon klasörü ortaktı; eşleşmiş cihaz bu bilgisayarın şablonlarını okuyup silebiliyor,
+    host yolunu görüyordu. Artık her cihazın kendi klasörü var."""
+    pc = _pc(lan_app)
+    assert pc.post("/api/md/snippets", json={"name": "Gizli", "body": "bilgisayarın notu"}
+                   ).status_code == 200
+    phone, phone2 = _phone(lan_app), _phone(lan_app, PHONE2)
+    listing = phone.get("/api/md/snippets").json()
+    assert listing == {"folder": "", "items": []}  # host şablonu ve yolu görünmez
+    assert phone.delete("/api/md/snippets/Gizli").status_code != 200
+    assert phone.put("/api/md/snippets/Gizli", json={"body": "ezildi"}).status_code != 200
+    assert phone.post("/api/md/snippets", json={"name": "Telefon", "body": "x"}).status_code == 200
+    assert [i["name"] for i in phone.get("/api/md/snippets").json()["items"]] == ["Telefon"]
+    assert phone2.get("/api/md/snippets").json()["items"] == []  # cihazlar birbirini görmez
+    host = pc.get("/api/md/snippets").json()
+    assert [i["name"] for i in host["items"]] == ["Gizli"] and host["folder"]
+    gizli = next(Path(host["folder"]).glob("*.md")).read_text(encoding="utf-8")
+    assert "bilgisayarın notu" in gizli
+    # Bağlantılar kesilince cihaz şablonları silinir
+    assert pc.delete("/api/lan/devices").status_code == 200
+    assert not (Path(host["folder"]) / "_cihazlar").exists()
+    assert [i["name"] for i in pc.get("/api/md/snippets").json()["items"]] == ["Gizli"]

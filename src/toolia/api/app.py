@@ -264,7 +264,9 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     def revoke_devices(request: Request) -> dict:
         if not _is_local(request):
             raise TooliaError("Bağlantıları yalnızca sunucunun çalıştığı bilgisayar kesebilir.")
-        return {"revoked": sessions.revoke_devices()}
+        revoked = sessions.revoke_devices()
+        routes_snippets.forget_devices(settings.data_dir)  # cihazların şablonları (G-11)
+        return {"revoked": revoked}
 
     app.include_router(routes_files.router)
     app.include_router(routes_jobs.router)

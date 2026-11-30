@@ -379,3 +379,7 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
   - **G-08 (2026-11-30):** `compress._ghostscript` girdiyi `-f <tam yol>`, çıktıyı geçici
     klasörde `-sOutputFile=gs.pdf` (cwd) ile veriyor. Eski kodla `@belge.pdf`, `-dNOSAFER.pdf` ve
     `%` içeren klasörde derleme başarısızdı (testte); yenisinde üçü de sıkıştırılıyor.
+  - **G-11 (2026-11-30):** şablon uçları cihaz için `sablonlar/_cihazlar/<sha256(kimlik)[:16]>`
+    klasöründe çalışıyor, host yolu cihaza `""` dönüyor; `DELETE /api/lan/devices` cihaz
+    şablonlarını siliyor. Eski kodla telefon bilgisayarın şablonunu ve klasör yolunu gördü
+    (testte).

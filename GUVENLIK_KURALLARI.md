@@ -120,7 +120,8 @@ engel).
     (`access.can_see`); cihaza host yolu, kullanıcı adı ve kasa yolu gösterilmez.
 - Oturum ve köken denetimi `SessionGuard`'dadır. Kimlik doğrulamadan önce dosya sistemine ya da
   motora dokunulmaz. Gövde sınırı `RequestLimits`'tedir.
-- **Neden:** oturumsuz uç UNC sızdırdı (G-03); şablonlarda sahip yalıtımı yok (G-11).
+- **Neden:** oturumsuz uç UNC sızdırdı (G-03); şablon klasörü ortaktı, telefon bilgisayarın
+  şablonlarını okuyup silebiliyordu (G-11).
 - **Denetim:** `test_guvenlik_kurallari.py::test_k7_every_api_route_is_classified`,
   `tests/test_guvenlik_lan.py`.
 
@@ -206,7 +207,6 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
 - **L-04 (kalan):** LuaTeX sürüm denetimi yok (< 1.17 kabuk yasağını atlatır).
 - **G-06:** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor; `--html` CSP'siz.
-- **G-11:** şablonlarda (`/api/md/snippets`) sahip yalıtımı yok.
 - **G-12:** LibreOffice profilinde ölü vekil yok.
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
 - **M-01–M-06, D-01:** bellek ve disk tüketme sınırları, ara katman sırası, PDF aktif içerik

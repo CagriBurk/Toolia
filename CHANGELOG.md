@@ -3,6 +3,8 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Telefon modunda eşleşmiş bir cihaz bilgisayardaki Markdown şablonlarını görebiliyor,
+  silip değiştirebiliyordu. Artık her cihazın kendi şablonları var; bağlantılar kesilince silinir.
 - Güçlü sıkıştırmada Ghostscript, `@` ya da `-` ile başlayan dosya adını seçenek sanabiliyordu;
   yolda `%` olunca çıktı bozuluyordu. Dosya artık her zaman dosya olarak veriliyor.
 - LaTeX derlemesi artık kullanıcının ortam değişkenlerini (ör. API anahtarları) TeX'e

@@ -1,7 +1,7 @@
 """Kim neyi görür (GUVENLIK_PLANI.md, adım 5).
 
 Bu bilgisayar her şeyi görür. Telefon modunda eşleşmiş bir cihaz yalnızca kendi yüklediği
-dosyaları, onlardan üretilen çıktıları, kendi imzalarını ve kendi işlerini görür; Obsidian
+dosyaları, onlardan üretilen çıktıları, kendi imzalarını, şablonlarını ve işlerini görür; Obsidian
 kasası ona kapalıdır. Böylece Wi-Fi'de ele geçirilen bir cihaz oturumu bu bilgisayardaki
 belgeleri açamaz.
 

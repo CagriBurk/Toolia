@@ -213,7 +213,7 @@ ROUTES = {
     "POST /api/pick-folder": "yerel",
     "POST /api/files/{file_id}/reveal": "yerel",
     "POST /api/client-error": "lan",
-    # BİLİNEN BORÇ G-11: şablonlarda sahip yalıtımı yok; telefon hepsini okuyup silebilir.
+    # Şablonlar: cihaz kendi klasöründe (routes_snippets._store, G-11).
     "GET /api/md/snippets": "lan",
     "POST /api/md/snippets": "lan",
     "PUT /api/md/snippets/{name}": "lan",
