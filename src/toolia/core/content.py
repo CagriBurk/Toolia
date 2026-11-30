@@ -49,6 +49,8 @@ Opacity = Annotated[float, Field(ge=0, le=1)]
 # Resim, kutusunda bu çözünürlükten fazlasıyla gömülmez (4000 px fotoğraf → küçük imza).
 IMAGE_DPI = 300
 MAX_OPS = 5000
+MAX_STRETCH_PIXELS = 25_000_000  # gerdirilen resmin en çok piksel sayısı (~100 MB RGBA)
+MAX_STRETCH_SIDE = 12_000
 
 
 def _rgb(color: str) -> tuple[float, float, float]:
@@ -280,9 +282,13 @@ class _Images:
             work = img.copy()
             work.thumbnail((size, size), Image.Resampling.LANCZOS)
         if stretch:  # oran korunmuyor: önce kutuya gerilir, sonra döner
-            ratio = box.width / box.height
+            ratio = box.width / max(box.height, 1e-3)
             w = max(work.width, round(work.height * ratio))
-            work = work.resize((w, max(1, round(w / ratio))), Image.Resampling.LANCZOS)
+            h = max(1, round(w / ratio))
+            # Aşırı oranlı kutu (40.000 × 0,5) 80 milyon × 1.000 piksel ayırtıyordu (M-01).
+            fit = min(1.0, (MAX_STRETCH_PIXELS / (w * h)) ** 0.5, MAX_STRETCH_SIDE / max(w, h))
+            w, h = max(1, round(w * fit)), max(1, round(h * fit))
+            work = work.resize((w, h), Image.Resampling.LANCZOS)
         if opacity < 1:
             work = work.convert("RGBA")
             alpha = work.getchannel("A").point(lambda a: round(a * opacity))

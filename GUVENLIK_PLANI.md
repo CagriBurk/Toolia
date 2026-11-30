@@ -393,3 +393,8 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     testinde eski CSP ile notun `<img src="/api/files?kanit=1">`'i sunucuya ulaştı, yenisinde
     CSP'de durdu; notun kendi resmi yükleniyor. Kalan: ham HTML temizliği (`nh3`, yeni bağımlılık)
     ve `allow-same-origin`'in kaldırılması (arayüz); karar Çağrı'da.
+  - **M-01 (kısmen, 2026-11-30):** küçük resimde yükseklik sınırı (2.400 px); ZIP'te kimlik
+    tekilleştirme, 1.000 dosya / 4 GB sınırı ve `space_problem`; imzada uzantı izin listesi ve
+    okurken 20 MB sınırı; gerdirilen resimde 25 milyon piksel / 12.000 px kenar sınırı. Testler
+    büyük ayırmayı yapmadan durduran casuslarla yazıldı; eski kodla dördü de kırmızı (makine
+    kilitlenmeden). Kalan: parçalı yükleme ve telefon cihazı kotası.

@@ -3,6 +3,9 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Bilgisayarın belleğini ya da diskini doldurmaya yarayan istekler sınırlandı: çok uzun bir
+  sayfanın küçük resmi, aynı dosyanın yüzlerce kez istendiği ZIP, büyük imza yüklemesi ve aşırı
+  oranlı bir kutuya gerdirilen resim (özellikle telefon modunda önemli).
 - Markdown önizlemesinde not, resim etiketiyle uygulamanın başka uçlarına istek
   attırabiliyordu; resimler artık yalnız notun kendi resimlerinden yükleniyor. `toolia md --html`
   çıktısı da artık betik çalıştırmayan bir güvenlik politikasıyla yazılıyor.

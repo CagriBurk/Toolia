@@ -213,8 +213,11 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   (`<meta http-equiv=refresh>` çerçeveyi uygulamanın bir ucuna yönlendirebilir). Çözüm `nh3`
   ile temizlik ve `postMessage`'lı çerçeve; yeni bağımlılık ve arayüz değişikliği, karar Çağrı'da.
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
-- **M-01–M-06, D-01:** bellek ve disk tüketme sınırları, ara katman sırası, PDF aktif içerik
-  temizliği, CSV formül enjeksiyonu, kaldırma betiği, GitHub Actions'ın SHA'ya sabitlenmemesi.
+- **M-01 (kalan):** parçalı (chunked) yüklemede disk alanı ön denetimi yok; telefon cihazı için
+  dosya/imza kotası yok.
+- **M-02–M-06, D-01:** çekirdek bellek ve disk tüketme sınırları, ara katman sırası, PDF aktif
+  içerik temizliği, CSV formül enjeksiyonu, kaldırma betiği, GitHub Actions'ın SHA'ya
+  sabitlenmemesi.
 - **Yalıtım katmanı yok:** motorlar kullanıcı hesabının tüm yetkisiyle çalışıyor. Uzun vadeli
   hedef: ağsız ve dosya erişimi kısıtlı süreç (Windows AppContainer, Linux bubblewrap).
 

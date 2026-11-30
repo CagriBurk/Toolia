@@ -89,3 +89,119 @@ def test_large_but_honest_files_are_not_rejected(tmp_path, small_limits):
     # Zip olmayan eski biçim (.doc) ve bozuk dosya: denetim karışmaz
     (tmp_path / "eski.doc").write_bytes(b"\xd0\xcf\x11\xe0" + b"\0" * 100)
     office.check_not_zip_bomb(tmp_path / "eski.doc", "eski.doc")
+
+
+# --- M-01: API'de bellek ve disk tüketme ---------------------------------------------------------
+# Casuslar büyük ayırmayı yapmadan kaydedip durdurur: eski kodla da makine kilitlenmez.
+
+
+def _client(settings):
+    from fastapi.testclient import TestClient
+
+    from toolia.api import app as app_module
+
+    c = TestClient(app_module.create_app(settings, start_background=False))
+    assert c.get("/api/session").status_code == 200
+    return c
+
+
+def _upload(c, name: str, data: bytes) -> str:
+    r = c.post("/api/files", files=[("files", (name, data))])
+    assert r.status_code == 200, r.text
+    return r.json()[0]["id"]
+
+
+def test_m01_thumbnail_height_is_bounded(settings, tmp_path, monkeypatch):
+    """1 × 14.400 pt sayfa yalnız genişliğe göre ölçeklenince ~15 GB'lık resim isteniyordu."""
+    import pymupdf
+
+    from toolia.api import routes_files
+
+    doc = pymupdf.open()
+    doc.new_page(width=1, height=14400)
+    data = doc.tobytes()
+    asked = []
+    real = pymupdf.Page.get_pixmap
+
+    def spy(page, *a, matrix=None, **kw):
+        w, h = page.rect.width * matrix.a, page.rect.height * matrix.d
+        asked.append((w, h))
+        if w * h > 50_000_000:
+            raise AssertionError(f"çok büyük küçük resim istendi: {w:.0f} × {h:.0f}")
+        return real(page, *a, matrix=matrix, **kw)
+
+    monkeypatch.setattr(pymupdf.Page, "get_pixmap", spy)
+    with _client(settings) as c:
+        fid = _upload(c, "uzun.pdf", data)
+        r = c.get(f"/api/files/{fid}/thumb/0?w=600")
+    assert r.status_code == 200
+    assert asked and asked[0][1] <= routes_files.THUMB_MAX_HEIGHT + 1
+
+
+def test_m01_zip_dedupes_and_limits(settings, tmp_path, monkeypatch):
+    """Aynı kimlik 1.200 kez verilince ZIP 1,2 TB'a kadar diske yazılıyordu."""
+    import io
+    import zipfile as zf
+
+    from toolia.api import routes_files
+
+    with _client(settings) as c:
+        a = _upload(c, "a.txt", b"a" * 1000)
+        b = _upload(c, "b.txt", b"b" * 1000)
+        r = c.get(f"/api/zip?ids={','.join([a] * 500)}")
+        assert r.status_code == 200
+        assert zf.ZipFile(io.BytesIO(r.content)).namelist() == ["a.txt"]
+        monkeypatch.setattr(routes_files, "ZIP_MAX_FILES", 1)
+        assert c.get(f"/api/zip?ids={a},{b}").status_code == 400
+        monkeypatch.setattr(routes_files, "ZIP_MAX_FILES", 1000)
+        monkeypatch.setattr(routes_files, "ZIP_MAX_BYTES", 1500)
+        r = c.get(f"/api/zip?ids={a},{b}")
+        assert r.status_code == 400 and "çok büyük" in r.json()["detail"]
+
+
+def test_m01_signature_upload_is_bounded_while_reading(settings, monkeypatch):
+    """İmza gövdesi önce tamamen diske yazılıp sonra ölçülüyordu; ad NTFS akışına gidebiliyordu."""
+    from toolia.api import routes_content
+
+    monkeypatch.setattr(routes_content, "MAX_SIGNATURE_MB", 1)
+    prepared = []
+    monkeypatch.setattr(routes_content, "prepare_signature",
+                        lambda src, out: prepared.append(src.name) or out)
+    with _client(settings) as c:
+        for bad in ("imza.png:akis", "imza.exe", "imza"):
+            r = c.post("/api/signatures", files={"file": (bad, b"x")})
+            assert r.status_code == 400, (bad, r.status_code)
+        assert prepared == []  # resim çözücüsüne hiç gitmedi, diske yazılmadı
+        r = c.post("/api/signatures", files={"file": ("buyuk.png", b"0" * (2 * 1024 * 1024))})
+        assert r.status_code == 400 and "çok büyük" in r.json()["detail"], r.text
+        assert prepared == []
+
+
+def test_m01_stretched_image_pixels_are_bounded(tmp_path, monkeypatch):
+    """Aşırı oranlı kutuya gerilen resim 80 milyon × 1.000 piksel ayırtıyordu."""
+    from PIL import Image
+
+    from tests.fixtures import make_fixtures as fx
+    from toolia.core import content
+
+    asked = []
+    real = Image.Image.resize
+
+    def spy(img, size, *a, **kw):
+        asked.append(size)
+        if size[0] * size[1] > content.MAX_STRETCH_PIXELS:
+            raise AssertionError(f"çok büyük gerdirme: {size}")
+        return real(img, size, *a, **kw)
+
+    monkeypatch.setattr(Image.Image, "resize", spy)
+    src = fx.numbered(tmp_path / "n.pdf", 1)
+    img = fx.photo_jpeg(tmp_path / "foto.jpg")
+    from pydantic import TypeAdapter
+
+    ops = TypeAdapter(list[content.Op]).validate_python([
+        {"type": "image", "page": 0, "rect": [-20000, 0, 20000, 0.5], "asset": "foto",
+         "keep_aspect": False},
+        {"type": "image", "page": 0, "rect": [10, 10, 20, 10.5], "asset": "foto",
+         "keep_aspect": False}])
+    content.apply_ops(src, tmp_path / "o.pdf", ops, assets={"foto": img})
+    assert asked and all(w * h <= content.MAX_STRETCH_PIXELS for w, h in asked)
