@@ -239,3 +239,68 @@ def test_device_sees_only_its_own_snippets(lan_app):
     assert pc.delete("/api/lan/devices").status_code == 200
     assert not (Path(host["folder"]) / "_cihazlar").exists()
     assert [i["name"] for i in pc.get("/api/md/snippets").json()["items"]] == ["Gizli"]
+
+
+# --- M-03: ara katman sırası, cihaza giden bilgi, günlük ---------------------------------------
+
+def test_unauthenticated_request_learns_nothing_about_disk(lan_app, monkeypatch):
+    """Boyut sınırı en dıştaydı: oturumsuz istemci 507 yanıtından sürücüyü ve boş alanı,
+    güvenlik başlıkları olmadan öğreniyordu. Artık önce oturum."""
+    from toolia.api import limits
+
+    monkeypatch.setattr(limits, "free_bytes", lambda _p: 0)  # her yükleme "yer yok" olurdu
+    with TestClient(lan_app, client=SNIFFER) as stranger:
+        r = stranger.post("/api/files", files=[("files", ("a.pdf", b"%PDF-1.4"))])
+    assert r.status_code == 403, r.status_code
+    assert "MB" not in r.text and "sürücü" not in r.text
+    assert r.headers.get("x-content-type-options") == "nosniff"
+
+
+def _strings(value):
+    """Yanıttaki bütün metin değerleri (iç içe sözlük ve listeler dahil)."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _strings(v)
+
+
+def test_device_does_not_see_host_paths_or_trigger_host_work(lan_app, monkeypatch, tmp_path):
+    from toolia import update
+
+    checks = []
+    monkeypatch.setattr(update, "check", lambda v: checks.append(v) or {"latest": v})
+    pc, phone = _pc(lan_app), _phone(lan_app)
+    host = str(tmp_path)
+    eng = phone.get("/api/engines").json()
+    assert not any(host in v for v in _strings(eng)), eng
+    assert eng["data_dir"] == "" and eng["vault_path"] is None
+    assert all(e["path"] is None for e in eng["engines"])
+    settings = phone.get("/api/settings").json()
+    assert settings["values"]["vault_path"] == "" and settings["config_file"] == ""
+    assert not any(host in v for v in _strings(settings)), settings
+    assert phone.get("/api/update").status_code == 400 and checks == []
+    assert pc.get("/api/update").status_code == 200 and len(checks) == 1
+    assert pc.get("/api/engines").json()["data_dir"].startswith(host)  # bilgisayar görür
+    assert pc.get("/api/settings").json()["values"]["vault_path"]
+
+
+def test_client_error_log_is_single_line_and_rate_limited(lan_app, monkeypatch, caplog):
+    from toolia.api import routes_settings
+
+    monkeypatch.setattr(routes_settings, "_client_error_times", __import__("collections").deque())
+    phone = _phone(lan_app)
+    forged = "hata" + chr(10) + "2026-01-01 ERROR sahte kayıt"
+    with caplog.at_level("ERROR", logger="toolia.arayuz"):
+        for _ in range(routes_settings.CLIENT_ERRORS_PER_MINUTE + 10):
+            assert phone.post("/api/client-error", json={
+                "message": forged, "where": "a" + chr(13) + "b",
+                "stack": "x" + chr(10) + "y"}).status_code == 200
+    records = [r for r in caplog.records if r.name == "toolia.arayuz"]
+    assert len(records) == routes_settings.CLIENT_ERRORS_PER_MINUTE
+    first = records[0].getMessage().split(chr(10))
+    assert "sahte kayıt" in first[0]  # ileti tek satırda kaldı
+    assert all(line.startswith("    | ") for line in first[1:])

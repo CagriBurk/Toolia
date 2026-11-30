@@ -398,3 +398,9 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     okurken 20 MB sınırı; gerdirilen resimde 25 milyon piksel / 12.000 px kenar sınırı. Testler
     büyük ayırmayı yapmadan durduran casuslarla yazıldı; eski kodla dördü de kırmızı (makine
     kilitlenmeden). Kalan: parçalı yükleme ve telefon cihazı kotası.
+  - **M-03 (kısmen, 2026-11-30):** `RequestLimits` artık `SessionGuard`'ın içinde (oturumsuz
+    istemci 507'den sürücü/boş alan öğrenemiyor); cihaz için `/api/engines` ve `/api/settings`
+    host yolu döndürmüyor, `?refresh=true` yok sayılıyor, `/api/update` hata veriyor
+    (`access.is_device`); `/api/client-error` dakikada 30 kayıt, ileti tek satır, yığın
+    girintili. Eski kodla üç test de kırmızı. Kalan: PreviewAssets sahip/kilit/anahtar, Origin'siz
+    değiştiren istek ve Sec-Fetch-Site, SSE'de oturumun yeniden denetimi, FileStore.delete.

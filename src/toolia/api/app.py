@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from toolia import __version__, engines, lan, native, paths
+from toolia import __version__, access, engines, lan, native, paths
 from toolia.api import (
     routes_content,
     routes_files,
@@ -151,13 +151,15 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     app = FastAPI(title="Toolia", version=__version__, docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)
     # Sıra önemli: dıştaki (son eklenen) önce çalışır. Başlıklar her yanıtta, önce Host, sonra
-    # oturum.
+    # oturum, sonra boyut. Boyut sınırı oturumun içinde: önceden en dıştaydı ve oturumsuz bir
+    # istemci sahte büyük Content-Length ile 507 yanıtından sürücü harfini ve boş alanı,
+    # güvenlik başlıkları olmadan öğrenebiliyordu (GUVENLIK_DENETIM_RAPORU.md, M-03). Gövde yine
+    # okunmadan reddedilir: oturum denetimi gövdeye dokunmaz.
+    app.add_middleware(RequestLimits, request_mb=settings.max_request_mb,
+                       data_dir=settings.data_dir)
     app.add_middleware(SessionGuard, sessions=sessions, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(SecurityHeaders, csp=app_csp(katex_script_hash()))
-    # En dışta: sınırı aşan ya da diske sığmayacak yükleme gövdesi hiç okunmadan reddedilir.
-    app.add_middleware(RequestLimits, request_mb=settings.max_request_mb,
-                       data_dir=settings.data_dir)
     app.state.settings = settings
     app.state.store = store
     app.state.jobs = jobs
@@ -217,25 +219,41 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
 
     @app.get("/api/engines")
     def get_engines(refresh: bool = False) -> dict:
+        # Telefon modundaki cihaz: motorları yeniden yoklatamaz (alt süreç başlatır) ve bu
+        # bilgisayarın klasör yollarını (kullanıcı adı dahil) görmez (GUVENLIK_DENETIM_RAPORU.md,
+        # M-03).
+        local = not access.is_device()
+        found = [e.to_dict() for e in engine_cache.get(refresh and local)]
+        if not local:
+            for e in found:
+                e["path"] = None
+
+        def host(value) -> str | None:
+            return str(value) if value and local else None
+
         return {
-            "engines": [e.to_dict() for e in engine_cache.get(refresh)],
+            "engines": found,
             "libraries": engines.python_libraries(),
-            "data_dir": str(settings.data_dir),
-            "config_file": str(settings.config_file) if settings.config_file else None,
-            "vault_path": str(settings.vault_path) if settings.vault_path else None,
+            "data_dir": host(settings.data_dir) or "",
+            "config_file": host(settings.config_file),
+            "vault_path": host(settings.vault_path),
             "retention_hours": settings.retention_hours,
-            "log_file": str(settings.logs_dir / "toolia.log"),
+            "log_file": host(settings.logs_dir / "toolia.log") or "",
             "version": __version__,
             "installed": paths.install_root() is not None,
             "windows": engines.on_windows(),
-            "install_dir": str(paths.install_root()) if paths.install_root() else None,
+            "install_dir": host(paths.install_root()),
         }
 
     @app.get("/api/update")
     def check_update() -> dict:
-        """Yalnızca kullanıcı isteyince: GitHub'daki son sürümle karşılaştırır (dosya gitmez)."""
+        """Yalnızca kullanıcı isteyince: GitHub'daki son sürümle karşılaştırır (dosya gitmez).
+        Yalnız bu bilgisayardan: telefondaki cihaz bilgisayara dış istek attıramaz (M-03)."""
         from toolia import update
 
+        if access.is_device():
+            raise TooliaError("Güncellemeyi yalnızca uygulamanın çalıştığı bilgisayar "
+                              "denetleyebilir.")
         return update.check(__version__)
 
     @app.get("/api/lan")

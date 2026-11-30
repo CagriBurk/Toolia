@@ -3,6 +3,9 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Telefon modunda eşleşmiş cihaz artık bilgisayarın klasör yollarını (kullanıcı adı dahil)
+  görmüyor, motorları yeniden yoklatamıyor ve bilgisayara güncelleme denetimi yaptıramıyor.
+  Oturumu olmayan bir istemci disk doluluğunu öğrenemiyor; arayüz hata günlüğü taşırılamıyor.
 - Bilgisayarın belleğini ya da diskini doldurmaya yarayan istekler sınırlandı: çok uzun bir
   sayfanın küçük resmi, aynı dosyanın yüzlerce kez istendiği ZIP, büyük imza yüklemesi ve aşırı
   oranlı bir kutuya gerdirilen resim (özellikle telefon modunda önemli).

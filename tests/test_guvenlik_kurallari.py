@@ -177,8 +177,8 @@ def test_k9_only_listed_modules_touch_the_network():
 ROUTES = {
     "GET /api/health": "lan",  # oturumsuz; yalnız uygulama adı ve sürüm
     "GET /api/session": "lan",  # telefon eşleşmesi kendi kurallarıyla
-    "GET /api/engines": "lan",  # BİLİNEN BORÇ M-03: host yollarını telefona gösteriyor
-    "GET /api/update": "lan",  # BİLİNEN BORÇ M-03: telefondan GitHub isteği
+    "GET /api/engines": "lan",  # cihaza yol yok, yeniden yoklama yok (M-03)
+    "GET /api/update": "lan",  # cihaz için hata (access.is_device; M-03)
     "GET /api/lan": "yerel",
     "DELETE /api/lan/devices": "yerel",
     "GET /{path:path}": "lan",  # arayüz dosyaları; telefon eşleşmesi burada
@@ -207,7 +207,7 @@ ROUTES = {
     "GET /api/jobs/{job_id}/events": "lan",
     "POST /api/md/preview": "lan",
     "GET /api/md/asset/{token}": "lan",
-    "GET /api/settings": "lan",  # BİLİNEN BORÇ M-03: host yollarını telefona gösteriyor
+    "GET /api/settings": "lan",  # cihaza yol yok (M-03)
     "PUT /api/settings": "yerel",
     "POST /api/restart": "yerel",
     "POST /api/pick-folder": "yerel",
