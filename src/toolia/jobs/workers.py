@@ -98,7 +98,7 @@ def run(manager, req, report: Report, job_id: str) -> WorkResult:
         "install_engine": install_engine,
         "tex_to_pdf": tex_to_pdf,
     }[req.type]
-    with tempfile.TemporaryDirectory(prefix="pa-is-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="pa-is-", ignore_cleanup_errors=True) as tmp:
         try:
             return fn(manager.store, manager.settings, req, report, Path(tmp), job_id)
         except TooliaError as e:
@@ -182,10 +182,10 @@ def split(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
 
 def images_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     metas, paths = zip(*(_require(store, f, "image") for f in req.files), strict=True)
-    report(0.2, "Resimler yerleştiriliyor")
     out = tmp / "resimler.pdf"
     images.images_to_pdf(list(paths), out, page_size=req.page_size,
-                         orientation=req.orientation, margin_mm=req.margin_mm)
+                         orientation=req.orientation, margin_mm=req.margin_mm,
+                         on_progress=report)
     name = _out_name(req.name, _stem(metas[0]) if len(metas) == 1 else "resimler")
     return WorkResult([store.add_file(out, name, job_id=job_id)])
 
