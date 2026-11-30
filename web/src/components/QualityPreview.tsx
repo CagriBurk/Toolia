@@ -16,7 +16,7 @@ export interface QualityPreviewProps {
   quality: number;
   /** JPG için saydam alan dolgu rengi (ör. "#ffffff"). */
   background?: string;
-  /** İleride yeniden boyutlandırma için uzun kenar üst sınırı (px). */
+  /** Yeniden boyutlandırma için uzun kenar üst sınırı (px). */
   maxSide?: number;
 }
 
@@ -210,6 +210,10 @@ export default function QualityPreview({ file, target, quality, background, maxS
     activeEstimate.maxSide !== maxSide;
   const delta = activeEstimate ? sizeDelta(file.size, activeEstimate.size) : null;
   const targetLabel = target === ".webp" ? "WEBP" : "JPG";
+  const resized =
+    currentLoaded != null &&
+    activeEstimate != null &&
+    (activeEstimate.width !== currentLoaded.width || activeEstimate.height !== currentLoaded.height);
 
   return (
     <div className="quality-preview" aria-live="polite">
@@ -221,6 +225,11 @@ export default function QualityPreview({ file, target, quality, background, maxS
             <span className="qp-arrow" aria-hidden="true">→</span>
             <strong>{activeEstimate ? `~${formatSize(activeEstimate.size)}` : t("Hesaplanıyor…")}</strong>
           </span>
+          {resized && (
+            <span className="qp-dims muted small">
+              {currentLoaded.width}×{currentLoaded.height} → {activeEstimate.width}×{activeEstimate.height} px
+            </span>
+          )}
           {delta && (
             <span
               className={`chip small${
@@ -265,7 +274,9 @@ export default function QualityPreview({ file, target, quality, background, maxS
             </div>
             <figcaption>
               <span>{t("Orijinal")}</span>
-              <span className="muted">{formatSize(file.size)}</span>
+              <span className="muted">
+                {currentLoaded ? `${currentLoaded.width}×${currentLoaded.height} · ${formatSize(file.size)}` : formatSize(file.size)}
+              </span>
             </figcaption>
           </figure>
         )}
@@ -281,7 +292,7 @@ export default function QualityPreview({ file, target, quality, background, maxS
             <figcaption>
               <span>{t("Yaklaşık {fmt}", { fmt: targetLabel })}</span>
               <span className="muted">
-                {activeEstimate ? `~${formatSize(activeEstimate.size)}` : "…"}
+                {activeEstimate ? `${activeEstimate.width}×${activeEstimate.height} · ~${formatSize(activeEstimate.size)}` : "…"}
               </span>
             </figcaption>
           </figure>

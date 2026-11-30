@@ -233,6 +233,7 @@ class ConvertRequest(_Base):
     target: str = Field(pattern=r"^\.[a-z]{3,4}$")
     quality: int = Field(default=90, ge=1, le=100)  # JPG / WEBP
     background: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")  # saydam → JPG
+    max_side: int | None = Field(default=None, ge=64, le=16000)
 
     @model_validator(mode="after")
     def _check(self) -> ConvertRequest:
