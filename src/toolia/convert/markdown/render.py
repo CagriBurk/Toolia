@@ -183,8 +183,12 @@ class MarkdownPrinter:
         html_path.write_text(build_html(parsed, opts, csp=print_csp(nonce), nonce=nonce),
                              encoding="utf-8")
         if html_out:
-            Path(html_out).write_text(build_html(parsed, opts, katex_dir=(
-                ASSETS / "katex").as_uri()), encoding="utf-8")
+            # Baskıyla aynı politika: tarayıcıda açılınca notun <script>'i çalışmasın, ağa
+            # çıkılmasın (önceden CSP'siz yazılıyordu; GUVENLIK_DENETIM_RAPORU.md, G-06).
+            html_nonce = secrets.token_urlsafe(16)
+            Path(html_out).write_text(build_html(
+                parsed, opts, katex_dir=(ASSETS / "katex").as_uri(),
+                csp=print_csp(html_nonce), nonce=html_nonce), encoding="utf-8")
 
         blocked: list[str] = []
         page = new_offline_page(self._ob.browser,

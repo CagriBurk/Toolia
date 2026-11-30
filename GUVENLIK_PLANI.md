@@ -388,3 +388,8 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     edip sakladı; FTP vekili ve raporun önerdiği Writer/Web `Content/Update/Link` bu sürümde yok
     (LibreOffice yok sayıyor), eklenmedi. Kanıt testi yok: bağlantı ayarları zaten istek
     çıkarmadığından derinlemesine savunma.
+  - **G-06 (kısmen, 2026-11-30):** önizleme CSP'sinde `img-src` artık `<köken>/api/md/asset/`
+    (önceden `'self'`); `toolia md --html` çıktısı `print_csp` ve nonce ile. Gerçek sunucu + Edge
+    testinde eski CSP ile notun `<img src="/api/files?kanit=1">`'i sunucuya ulaştı, yenisinde
+    CSP'de durdu; notun kendi resmi yükleniyor. Kalan: ham HTML temizliği (`nh3`, yeni bağımlılık)
+    ve `allow-same-origin`'in kaldırılması (arayüz); karar Çağrı'da.

@@ -243,12 +243,15 @@ body.yatay { max-width: 297mm; }
 """
 
 
-def preview_csp(nonce: str, katex_url: str) -> str:
+def preview_csp(nonce: str, katex_url: str, asset_url: str) -> str:
     """Önizleme için içerik güvenlik politikası: yalnızca bizim betiklerimiz (nonce) ve KaTeX
-    dosyaları çalışır. Notun içindeki <script>, onclick=... gibi şeyler çalışmaz, ağa çıkılmaz."""
+    dosyaları çalışır. Notun içindeki <script>, onclick=... gibi şeyler çalışmaz, ağa çıkılmaz.
+    Resimler yalnız not resimlerinin sunulduğu yoldan (`asset_url`): `'self'` iken notun
+    `<img src="/api/update">`'i oturumlu istek atıyordu (GUVENLIK_DENETIM_RAPORU.md, G-06)."""
     return (
         f"default-src 'none'; script-src 'nonce-{nonce}' {katex_url}; "
-        f"style-src 'unsafe-inline' {katex_url}; font-src {katex_url}; img-src 'self' data:; "
+        f"style-src 'unsafe-inline' {katex_url}; font-src {katex_url}; "
+        f"img-src {asset_url} data:; "
         "base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
     )
 

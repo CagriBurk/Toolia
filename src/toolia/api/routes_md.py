@@ -78,7 +78,8 @@ def preview(request: Request, body: PreviewBody) -> dict:
     origin = str(request.base_url).rstrip("/")
     nonce = secrets.token_urlsafe(16)
     html = build_html(parsed, opts, katex_dir=f"{origin}/api/md/katex", preview=True,
-                      csp=preview_csp(nonce, f"{origin}/api/md/katex/"), nonce=nonce)
+                      csp=preview_csp(nonce, f"{origin}/api/md/katex/", f"{origin}/api/md/asset/"),
+                      nonce=nonce)
     return {"html": html, "warnings": warnings, "title": parsed.title,
             "options": {"theme": opts.theme, "paper": opts.paper, "toc": opts.toc,
                         "cover": opts.cover, "landscape": opts.landscape}}

@@ -174,9 +174,9 @@ def test_device_markdown_preview_cannot_read_the_vault(lan_app):
     phone = _phone(lan_app)
     body = {"text": "![[gizli-kasa-resmi.png]]\n"}
     pc_html = pc.post("/api/md/preview", json=body).json()["html"]
-    assert "/api/md/asset/" in pc_html  # bu bilgisayar kasayı kullanır
+    assert 'src="/api/md/asset/' in pc_html  # bu bilgisayar kasayı kullanır
     phone_html = phone.post("/api/md/preview", json=body).json()["html"]
-    assert "/api/md/asset/" not in phone_html
+    assert 'src="/api/md/asset/' not in phone_html
     assert "bulunamadı" in phone_html
 
 

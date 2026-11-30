@@ -194,3 +194,55 @@ def test_unc_in_file_url_path_cannot_open_smb_connection(tmp_path):
         res = print_html(src, tmp_path / "belge.pdf", browser_path=BROWSER, confine=True)
     assert watch.seen == set()
     assert any("Başka bir bilgisayardaki dosya" in w for w in res.warnings), res.warnings
+
+
+@needs_browser
+def test_preview_images_only_from_asset_path(tmp_path):
+    """G-06: önizleme CSP'si `img-src 'self'` idi; notun `<img src="/api/...">`'i uygulamanın
+    kökeninde oturumlu GET isteği atıyordu (ör. /api/update GitHub'a çıkar). Artık resimler yalnız
+    /api/md/asset/ yolundan. Gerçek sunucu ve tarayıcı: önizleme, arayüzdeki gibi srcdoc
+    çerçevesinde açılır ve tarayıcının attığı istekler izlenir."""
+    import socket
+
+    from playwright.sync_api import sync_playwright
+
+    from toolia import desktop
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = desktop._Server(Settings(data_dir=tmp_path / "veri", port=port), lock=False)
+    assert server.start(timeout=60)
+    img = tmp_path / "devre.png"
+    Image.new("RGB", (8, 8), "red").save(img)
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=BROWSER, headless=True)
+            page = browser.new_page()
+            seen: list[str] = []  # sunucuya ulaşıp yanıt alan istekler
+            failed: list[tuple[str, str]] = []  # CSP'nin durdurdukları da olay üretir
+            page.on("requestfinished", lambda r: seen.append(r.url))
+            page.on("requestfailed", lambda r: failed.append((r.url, r.failure or "")))
+            page.goto(server.url + "/")
+            up = page.request.post(server.url + "/api/files", multipart={
+                "files": {"name": "devre.png", "mimeType": "image/png",
+                          "buffer": img.read_bytes()}})
+            fid = up.json()[0]["id"]
+            text = "\n\n".join(["![[devre.png]]", '<img src="/api/files?kanit=1">', ""])
+            html =page.request.post(server.url + "/api/md/preview", data={
+                "text": text, "attachments": [fid]}).json()["html"]
+            seen.clear()
+            failed.clear()
+            page.evaluate("""html => new Promise(done => {
+                const f = document.createElement('iframe');
+                f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+                f.onload = () => setTimeout(done, 1500);
+                f.srcdoc = html;
+                document.body.appendChild(f);
+            })""", html)
+            browser.close()
+    finally:
+        server.stop()
+    assert any("/api/md/asset/" in u for u in seen), seen  # notun kendi resmi yüklenir
+    assert not any("kanit=1" in u for u in seen), seen  # başka bir uca istek gitmez
+    assert any("kanit=1" in u and "CSP" in why.upper() for u, why in failed), failed

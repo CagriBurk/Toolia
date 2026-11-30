@@ -3,6 +3,9 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Markdown önizlemesinde not, resim etiketiyle uygulamanın başka uçlarına istek
+  attırabiliyordu; resimler artık yalnız notun kendi resimlerinden yükleniyor. `toolia md --html`
+  çıktısı da artık betik çalıştırmayan bir güvenlik politikasıyla yazılıyor.
 - LibreOffice artık ağ ayarlarında da çevrimdışı: bir belge ya da LibreOffice'in kendisi
   internete çıkmak isterse istek kapalı bir adrese gidip düşüyor (ek güvenlik katmanı).
 - Telefon modunda eşleşmiş bir cihaz bilgisayardaki Markdown şablonlarını görebiliyor,

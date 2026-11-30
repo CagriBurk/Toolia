@@ -131,7 +131,10 @@ engel).
 - Belgeden üretilen HTML her zaman CSP ile (nonce) yazılır; betik izni yalnız kendi
   betiklerimizedir. Yeni bir önizleme, güvenilmeyen içeriği uygulamayla aynı kökende
   çalıştırmaz.
-- **Neden:** Markdown önizlemesi `allow-same-origin` ile çalışıyor (G-06, açık borç).
+- Önizlemede kaynak izinleri (CSP) dar tutulur: resim yalnız `/api/md/asset/`, betik yalnız
+  nonce'lu. Belgenin uygulamanın kökenindeki bir uca istek attırması da bir saldırıdır.
+- **Neden:** notun `<img src="/api/...">`'i oturumlu istek atıyordu; önizleme hâlâ
+  `allow-same-origin` ile çalışıyor (G-06; kalan kısmı açık borç).
 
 ### K9. Ağa yalnız kullanıcı isteyince çıkılır
 
@@ -206,7 +209,9 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **Windows TeX:** MiKTeX `\input{//sunucu/...}` ile UNC açabiliyor (Toolia'nın kodunda değil,
   motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
 - **L-04 (kalan):** LuaTeX sürüm denetimi yok (< 1.17 kabuk yasağını atlatır).
-- **G-06:** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor; `--html` CSP'siz.
+- **G-06 (kalan):** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor
+  (`<meta http-equiv=refresh>` çerçeveyi uygulamanın bir ucuna yönlendirebilir). Çözüm `nh3`
+  ile temizlik ve `postMessage`'lı çerçeve; yeni bağımlılık ve arayüz değişikliği, karar Çağrı'da.
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
 - **M-01–M-06, D-01:** bellek ve disk tüketme sınırları, ara katman sırası, PDF aktif içerik
   temizliği, CSV formül enjeksiyonu, kaldırma betiği, GitHub Actions'ın SHA'ya sabitlenmemesi.
