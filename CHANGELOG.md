@@ -3,6 +3,8 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Aşırı uzun sayfa aralıkları, çok sayıda kare içeren ya da sonraki karesi dev olan resimler ve
+  sıkıştırma bombası Office dosyaları artık bilgisayarı yormadan reddediliyor.
 - Telefon modunda eşleşmiş cihaz artık bilgisayarın klasör yollarını (kullanıcı adı dahil)
   görmüyor, motorları yeniden yoklatamıyor ve bilgisayara güncelleme denetimi yaptıramıyor.
   Oturumu olmayan bir istemci disk doluluğunu öğrenemiyor; arayüz hata günlüğü taşırılamıyor.

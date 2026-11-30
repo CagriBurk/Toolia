@@ -14,7 +14,7 @@ from toolia import proc
 from toolia.core.paper import PAPERS, PT_PER_MM, size_pt
 from toolia.core.pdfio import opened, safe_filename, save_pdf
 from toolia.core.ranges import parse_ranges
-from toolia.errors import ImageTooLargeError, PageRangeError, UnsupportedFileError
+from toolia.errors import ImageTooLargeError, PageRangeError, TooliaError, UnsupportedFileError
 
 try:  # iPhone fotoğrafları (HEIC/HEIF)
     from pillow_heif import register_heif_opener
@@ -29,6 +29,8 @@ DEFAULT_DPI = 150
 # Tek sayfa için üretilecek en büyük resim (piksel). 300 DPI'da A0 ≈ 139 MP (RGB ≈ 420 MB
 # bellek); pafta çizimleri baskı kalitesinde çıkabilsin.
 MAX_RENDER_PIXELS = 150_000_000
+# Çok kareli resimde (TIFF, GIF) çevrilecek en çok kare (M-02).
+MAX_FRAMES = 1_000
 
 
 @dataclass
@@ -56,8 +58,19 @@ def _frames(path: Path) -> Iterator[_Frame]:
     with img:
         fmt = (img.format or "").upper()
         n_frames = getattr(img, "n_frames", 1)
+        if n_frames > MAX_FRAMES:
+            raise TooliaError(f"'{path.name}' {n_frames} kareli; en çok {MAX_FRAMES} kare "
+                              "çevrilebilir.")
         for index in range(n_frames):
-            img.seek(index)
+            proc.raise_if_cancelled()
+            try:
+                img.seek(index)
+            except Image.DecompressionBombError as e:
+                raise ImageTooLargeError(path) from e
+            # Pillow sıkıştırma bombası denetimini yalnız ilk karede yapar; sonraki kare dev
+            # olabilir (GUVENLIK_DENETIM_RAPORU.md, M-02).
+            if img.width * img.height > (Image.MAX_IMAGE_PIXELS or MAX_RENDER_PIXELS) * 2:
+                raise ImageTooLargeError(path)
             dpi_info = img.info.get("dpi")
             dpi = float(dpi_info[0]) if dpi_info and dpi_info[0] else None
             orientation = img.getexif().get(0x0112, 1)
@@ -193,7 +206,9 @@ def extract_images(
                 data = doc.extract_image(xref)
                 if not data or min(data["width"], data["height"]) < min_size:
                     continue
-                if smask:  # saydamlık maskesi ayrı saklanır; birleştirip PNG yap
+                # Saydamlık maskesi ayrı saklanır; birleştirip PNG yap. Birleştirme resmi
+                # belleğe açar: dev resimde (piksel sınırı) özgün akış yazılır (M-02).
+                if smask and data["width"] * data["height"] <= MAX_RENDER_PIXELS:
                     try:
                         pix = pymupdf.Pixmap(pymupdf.Pixmap(doc, xref), pymupdf.Pixmap(doc, smask))
                         image_bytes, ext = pix.tobytes("png"), "png"

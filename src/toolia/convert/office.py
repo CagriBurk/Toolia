@@ -53,6 +53,8 @@ BATCH_TIMEOUT_PER_FILE_S = 60
 MAX_XML_MEMBER = 64 * 1024 * 1024
 MAX_UNPACKED = 1024 ** 3
 MAX_RATIO = 100
+RATIO_FLOOR = 100 * 1024**2  # bunun altındaki dosyada oran tek başına reddettirmez
+MAX_RATIO_BIG = 10  # MAX_UNPACKED'ın üstünde izin verilen en çok sıkıştırma oranı
 
 
 class LibreOfficeNotFoundError(TooliaError):
@@ -200,11 +202,19 @@ def check_not_zip_bomb(path: Path, name: str) -> None:
         if not zipfile.is_zipfile(path):
             return
         with zipfile.ZipFile(path) as zf:
-            total = sum(i.file_size for i in zf.infolist())
+            infos = zf.infolist()
+        total = sum(i.file_size for i in infos)
         packed = max(Path(path).stat().st_size, 1)
     except (OSError, zipfile.BadZipFile):
         return  # bozuk dosya: LibreOffice kendi hatasını verir
-    if total > MAX_UNPACKED and total / packed > MAX_RATIO:
+    # Başlıktaki açık boyut belgeden gelir: sıkıştırılmış veri taşıyan ama açık boyutu 0 yazan
+    # üye yalan söylüyordur. Önceden yalnız "1 GB'ın üstü VE 100 kat" aranıyordu; 1 GB'ın altında
+    # 1.000 kat sıkışan dosya geçiyordu (M-02). Sıkışmamış büyük dosya (gömülü video) bomba
+    # değildir: açılınca büyümez, diskteki boyutuyla zaten yüklenmiştir.
+    lying = any(i.file_size == 0 and i.compress_size > 64 for i in infos)
+    ratio = total / packed
+    if (lying or (total > RATIO_FLOOR and ratio > MAX_RATIO)
+            or (total > MAX_UNPACKED and ratio > MAX_RATIO_BIG)):
         raise OfficeConversionError(
             f"'{name}' açıldığında {total / 1024 ** 3:.1f} GB'a çıkan, aşırı sıkıştırılmış bir "
             "dosya (sıkıştırma bombası olabilir); güvenlik için çevrilmedi.")

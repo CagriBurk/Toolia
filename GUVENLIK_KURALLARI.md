@@ -218,7 +218,9 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **M-03 (kalan):** `PreviewAssets`'te sahip denetimi ve kilit, ayrı HMAC anahtarı; değiştiren
   istekte `Origin` yoksa red ve `Sec-Fetch-Site`; canlı iş akışında (SSE) oturumun yeniden
   denetlenmesi; `FileStore.delete` içinde sahip denetimi.
-- **M-02, M-04–M-06, D-01:** çekirdek bellek ve disk tüketme sınırları, PDF aktif
+- **M-02 (kalan):** LaTeX ve `proc.run_lines`'ta sınırsız okuma/kuyruk; OCR, `pdf2docx` ve iş
+  kuyruğu üst sınırları.
+- **M-04–M-06, D-01:** PDF aktif
   içerik temizliği, CSV formül enjeksiyonu, kaldırma betiği, GitHub Actions'ın SHA'ya
   sabitlenmemesi.
 - **Yalıtım katmanı yok:** motorlar kullanıcı hesabının tüm yetkisiyle çalışıyor. Uzun vadeli

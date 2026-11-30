@@ -404,3 +404,8 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     (`access.is_device`); `/api/client-error` dakikada 30 kayıt, ileti tek satır, yığın
     girintili. Eski kodla üç test de kırmızı. Kalan: PreviewAssets sahip/kilit/anahtar, Origin'siz
     değiştiren istek ve Sec-Fetch-Site, SSE'de oturumun yeniden denetimi, FileStore.delete.
+  - **M-02 (kısmen, 2026-11-30):** sayfa aralığı en çok 20.000 sayfa / 2.000 parça ("tümü" hariç);
+    çok kareli resimde 1.000 kare, iptal denetimi ve her karede piksel denetimi (Pillow yalnız
+    ilk kareye bakıyor); PDF'den resim çıkarırken saydamlık birleştirmesi piksel sınırında;
+    Office zip bombası: yalan söyleyen üye (açık boyutu 0) ya da 100 MB üstü ve 100 kat ya da
+    1 GB üstü ve 10 kat (sıkışmamış büyük dosya hâlâ geçiyor). Eski kodla üç test de kırmızı.

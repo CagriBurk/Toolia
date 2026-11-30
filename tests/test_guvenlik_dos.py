@@ -205,3 +205,58 @@ def test_m01_stretched_image_pixels_are_bounded(tmp_path, monkeypatch):
          "keep_aspect": False}])
     content.apply_ops(src, tmp_path / "o.pdf", ops, assets={"foto": img})
     assert asked and all(w * h <= content.MAX_STRETCH_PIXELS for w, h in asked)
+
+
+# --- M-02: çekirdek tüketme sınırları ----------------------------------------------------------
+
+def test_m02_page_ranges_are_bounded():
+    from toolia.core import ranges
+    from toolia.errors import PageRangeError
+
+    assert ranges.parse_ranges("1-3, 5, 2", 10) == [0, 1, 2, 4, 1]
+    assert len(ranges.parse_ranges("tümü", 30_000)) == 30_000  # bütün belge her zaman olur
+    with pytest.raises(PageRangeError, match="çok uzun"):
+        ranges.parse_ranges(",".join(["*"] * 500), 100)  # 50.000 sayfa
+    with pytest.raises(PageRangeError, match="çok uzun"):
+        ranges.parse_range_groups(",".join(["1"] * 3000), 10)  # bölmede 3.000 dosya
+
+
+def test_m02_multi_frame_images_are_bounded(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from toolia.core import images
+    from toolia.errors import ImageTooLargeError, TooliaError
+
+    tif = tmp_path / "cok.tif"
+    frames = [Image.new("L", (10, 10), i * 40) for i in range(5)]
+    frames[0].save(tif, save_all=True, append_images=frames[1:])
+    monkeypatch.setattr(images, "MAX_FRAMES", 3)
+    with pytest.raises(TooliaError, match="kareli"):
+        list(images._frames(tif))
+    # Pillow bomba denetimini yalnız ilk karede yapar: ikinci kare dev olabilir
+    monkeypatch.setattr(images, "MAX_FRAMES", 1000)
+    dev = tmp_path / "dev.tif"
+    Image.new("L", (10, 10)).save(dev, save_all=True, append_images=[Image.new("L", (100, 100))])
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    with pytest.raises(ImageTooLargeError):
+        list(images._frames(dev))
+
+
+def test_m02_office_zip_bomb_needs_only_one_condition(tmp_path, monkeypatch):
+    """Önceden "çok büyük VE çok sıkıştırılmış" ikisi birden aranıyordu; başlıkta açık boyutu 0
+    yazan üye de sayılmıyordu."""
+    monkeypatch.setattr(office, "RATIO_FLOOR", 2 * MB)
+    monkeypatch.setattr(office, "MAX_UNPACKED", 64 * MB)
+    ratio = _zip(tmp_path / "oran.docx", {}, big=("word/document.xml", 4 * MB))
+    with pytest.raises(office.OfficeConversionError, match="bombası"):
+        office.check_not_zip_bomb(ratio, "oran.docx")  # 4 MB < sınır ama oran ~1000
+    small = _zip(tmp_path / "normal.docx", {"word/document.xml": b"<w:document/>" * 100})
+    office.check_not_zip_bomb(small, "normal.docx")
+    # Merkezi dizindeki açık boyutu 0'a çeken sahte üye
+    liar = _zip(tmp_path / "yalan.docx", {"word/document.xml": bytes(range(256)) * 400})
+    data = bytearray(liar.read_bytes())
+    cd = data.rfind(b"PK" + bytes([1, 2]))
+    data[cd + 24:cd + 28] = bytes(4)  # uncompressed size
+    liar.write_bytes(bytes(data))
+    with pytest.raises(office.OfficeConversionError, match="bombası"):
+        office.check_not_zip_bomb(liar, "yalan.docx")
