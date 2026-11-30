@@ -14,6 +14,14 @@
   artık betiğin içine yazarak değil ayrı değer olarak veriyor. Yolda tipografik kesme işareti
   (`’`) olunca PowerShell onu dize sonu sayıyor ve yolun geri kalanını komut olarak
   çalıştırabiliyordu.
+- Başkasından gelen bir Markdown notu ya da LaTeX projesi, ağ paylaşımını gösteren bir resim,
+  `\input`, `\usepackage` ya da kaynakça yoluyla (`//sunucu/pay/...`) Windows'un o
+  bilgisayara bağlanıp parola özetini göndermesine yol açabiliyordu. Bu yollar artık dosya
+  sistemine hiç verilmeden eleniyor. Kasa ağ paylaşımındaysa göreli resim yolları yine
+  çalışır; ağdaki bir kaynakçayı kullanmak için `.bib` dosyasını projeye ekle.
+- biblatex'in kaynak listesi (`.bcf`) artık biber gibi XML olarak okunuyor; okunamazsa
+  kaynakça oluşturulmuyor. Eski denetim, kaynağın XML'in farklı biçimlerine saklandığı
+  durumları görmüyordu.
 
 ## 0.15.0 — 2026-11-28
 

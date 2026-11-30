@@ -18,6 +18,7 @@ from pathlib import Path
 
 from toolia import engines
 from toolia.errors import TooliaError
+from toolia.safepath import is_network_path
 
 log = logging.getLogger("toolia.native")
 PICK_TIMEOUT_S = 600  # kullanıcı pencereyi açık bırakabilir; sonsuza dek beklenmez
@@ -96,7 +97,13 @@ def _pick_folder_linux(initial: str | None, description: str) -> str | None:
 
 
 def pick_folder(initial: str | None = None, description: str = "Klasör seç") -> str | None:
-    """Masaüstünün klasör seçme penceresini açar; seçilen yol ya da vazgeçilirse None."""
+    """Masaüstünün klasör seçme penceresini açar; seçilen yol ya da vazgeçilirse None.
+
+    Ağ yolu (`//sunucu/pay`) başlangıç klasörü yapılmaz: varlığına bakmak (`Test-Path`) SMB
+    bağlantısı açıp NTLMv2 özetini gönderirdi (GUVENLIK_DENETIM_RAPORU.md, G-10). Pencere
+    yerel klasörden açılır; kullanıcı ağ paylaşımına yine kendisi gidebilir."""
+    if initial and is_network_path(initial):
+        initial = None
     if not engines.on_windows():
         return _pick_folder_linux(initial, description)
     # Değerler betiğe gömülmez, ortam değişkeniyle geçer. Önceden tek tırnak ikilenerek

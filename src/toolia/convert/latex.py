@@ -13,7 +13,12 @@ Güvenlik (GUVENLIK_PLANI.md, "LaTeX → PDF"): .tex dosyası bir programdır ve
   makeindex kabuksuz çağrılır.
 - biber `--noconf` (projedeki biber.conf dosyası çıktı yolunu değiştirebiliyordu, K2) ve sabit
   `--output-file` ile çalışır; `.bcf`'deki kaynaklar uzak adres, UNC, mutlak yol ya da `..`
-  içeriyorsa biber hiç çalıştırılmaz (veri dışarı sızdırılabiliyordu, K3).
+  içeriyorsa biber hiç çalıştırılmaz (veri dışarı sızdırılabiliyordu, K3). `.bcf` biber gibi
+  XML olarak ayrıştırılır, okunamazsa da reddedilir (L-01). bibtex için `.aux`'taki kaynak,
+  stil ve iç içe `.aux` adları aynı biçimde denetlenir (L-03).
+- Belgedeki dosya başvuruları (`\\input`, `\\usepackage`) dosya sistemine verilmeden önce
+  yazımıyla denetlenir (`safepath.safe_relative`): Windows'ta UNC yolunda `is_file()` bile SMB
+  bağlantısı açıp NTLMv2 özetini gönderir (L-02).
 - Belgeden gelen dosya adları seçenek gibi yorumlanmasın: ana dosya `-`/`&`/`*` ile başlayamaz,
   makeindex adları harf/rakamla başlar, Ghostscript'e mutlak yol verilir ve `%` içeren çıktı
   adı geçici adla yazılır.
@@ -30,7 +35,6 @@ Güvenlik (GUVENLIK_PLANI.md, "LaTeX → PDF"): .tex dosyası bir programdır ve
 from __future__ import annotations
 
 import contextlib
-import html
 import logging
 import os
 import re
@@ -49,6 +53,7 @@ import pymupdf
 
 from toolia import engines, proc
 from toolia.errors import TooliaError
+from toolia.safepath import safe_relative
 
 logger = logging.getLogger("toolia.latex")
 ENGINES = engines.LATEX_ENGINES
@@ -209,11 +214,14 @@ def _key(path: Path) -> str:
 
 
 def _ref_targets(ref: str, dirs: list[Path]) -> set[str]:
-    """`\\input{bolum/giris}` hangi dosyaları gösterebilir (uzantılı/uzantısız, iki klasörden)."""
-    ref = ref.strip()
+    """`\\input{bolum/giris}` hangi dosyaları gösterebilir (uzantılı/uzantısız, iki klasörden).
+    Güvensiz başvuru (`//sunucu/pay/x`, mutlak yol, `..`) hiç çözülmez: `resolve()` UNC yolunda
+    daha derleme başlamadan SMB bağlantısı açardı (GUVENLIK_DENETIM_RAPORU.md, L-02)."""
     out = set()
     for d in dirs:
-        q = d / ref
+        q = safe_relative(d, ref)
+        if q is None:
+            return set()
         out.add(_key(q))
         out.add(_key(Path(str(q) + ".tex")))
     return out
@@ -274,19 +282,28 @@ def _engine_sources(main: Path) -> str:
     özel sınıf dosyasındadır)."""
     code = _code(_read(main))
     parts = [code]
+    base = main.parent.resolve()
+
+    # Başvuru dosya sistemine verilmeden önce yazımıyla denetlenir: UNC yolunda `is_file()` bile
+    # SMB bağlantısı açar; paket adlarında klasör denetimi hiç yoktu (L-02).
+    def local(raw: str) -> Path | None:
+        p = safe_relative(main.parent, raw)
+        if p is None or not p.is_file():
+            return None
+        return p if p.resolve().is_relative_to(base) else None
+
     for ref in _INCLUDES.findall(code)[:50]:
-        for target in (main.parent / ref.strip(), main.parent / (ref.strip() + ".tex")):
-            if target.is_file() and target.resolve().is_relative_to(main.parent.resolve()):
+        for target in (local(ref), local(ref.strip() + ".tex")):
+            if target:
                 parts.append(_code(_read(target)))
                 break
     names = {n.strip() for group in _PACKAGES.findall(code) for n in group.split(",")}
     if m := _DOCCLASS.search(code):
         names.add(m.group(2).strip())
-    for n in names:
+    for n in sorted(names)[:100]:
         for ext in (".sty", ".cls"):
-            local = main.parent / (n + ext)
-            if local.is_file():
-                parts.append(_code(_read(local)))
+            if n and (target := local(n + ext)):
+                parts.append(_code(_read(target)))
     return "\n".join(parts)
 
 
@@ -913,22 +930,97 @@ def _glossary_jobs(main: Path) -> tuple[list[list[str]], list[str]]:
 
 # biber .bcf'teki kaynakları indirebilir ve mutlak yoldan okuyabilir. Yalnız projedeki göreli
 # dosyalara izin verilir.
-_DATASOURCE = re.compile(r"<bcf:datasource\b([^>]*)>([^<]*)</bcf:datasource>")
-_URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_BCF_MAX_BYTES = 8 * 1024 * 1024
+_XML_DECL_ENCODING = re.compile(rb"^\s*<\?xml[^>]*\bencoding\s*=\s*[\"']([^\"']*)", re.IGNORECASE)
+_XML_UNSAFE = re.compile(rb"<!DOCTYPE|<!ENTITY|XInclude", re.IGNORECASE)
+
+
+def _local_name(name: str) -> str:
+    return name.rsplit("}", 1)[-1]
 
 
 def unsafe_bib_sources(bcf: Path) -> list[str]:
-    """`.bcf`'teki uzak, mutlak, UNC ya da `..` içeren kaynaklar."""
-    text = bcf.read_text(encoding="utf-8", errors="replace") if bcf.is_file() else ""
-    if "<!DOCTYPE" in text or "<!ENTITY" in text:
-        return ["(.bcf içinde DOCTYPE/ENTITY)"]
+    """`.bcf`'teki uzak, mutlak, UNC ya da `..` içeren kaynaklar.
+
+    Kapalı başarısız: büyük, UTF-8 olmayan ya da XML olarak okunamayan `.bcf` de reddedilir.
+    Belge `.bcf`'i kendisi yazabilir (`\\openout`). Önceden tek bir regex'le taranıyordu; kaynak
+    CDATA'ya, yoruma, `</bcf:datasource >` biçimine ya da UTF-16'ya saklanınca regex hiçbir şey
+    görmüyor, biber ise gerçek XML ayrıştırıcısıyla okuyup UNC yolunu açıyordu
+    (GUVENLIK_DENETIM_RAPORU.md, L-01). Artık biber gibi XML ayrıştırılır; ad alanı ön ekinden
+    bağımsız her `datasource` öğesi denetlenir."""
+    from xml.etree import ElementTree
+
+    try:
+        if not bcf.is_file():
+            return []
+        if bcf.stat().st_size > _BCF_MAX_BYTES:
+            return ["(.bcf çok büyük)"]
+        data = bcf.read_bytes()
+    except OSError:
+        return ["(.bcf okunamadı)"]
+    data = data.removeprefix(b"\xef\xbb\xbf")
+    declared = _XML_DECL_ENCODING.match(data)
+    if (b"\x00" in data or data.startswith((b"\xff\xfe", b"\xfe\xff"))
+            or (declared and declared.group(1).lower().replace(b"-", b"") != b"utf8")):
+        return ["(.bcf UTF-8 değil)"]
+    if _XML_UNSAFE.search(data):
+        return ["(.bcf içinde DOCTYPE/ENTITY/XInclude)"]
+    try:
+        data.decode("utf-8")
+        root = ElementTree.fromstring(data)
+    except (UnicodeDecodeError, ElementTree.ParseError, ValueError):
+        return ["(.bcf XML olarak okunamadı)"]
     bad = []
-    for _attrs, raw in _DATASOURCE.findall(text):
-        src = html.unescape(raw).strip()
-        norm = src.replace("\\", "/")
-        if (_URL_SCHEME.match(norm) or norm.startswith("/") or ".." in norm.split("/")
-                or not src):
+    for el in root.iter():
+        if not isinstance(el.tag, str) or _local_name(el.tag) != "datasource":
+            continue
+        src = "".join(el.itertext()).strip()
+        attrs = {_local_name(k): v.strip().lower() for k, v in el.attrib.items()}
+        if (attrs.get("location", "local") != "local" or attrs.get("glob", "false") != "false"
+                or attrs.get("type", "file") != "file"
+                or safe_relative(bcf.parent, src) is None):
             bad.append(src or "(boş)")
+    return bad
+
+
+_AUX_REFS = re.compile(r"\\(bibdata|bibstyle|@input)\{([^}]*)\}")
+_MAX_AUX_FILES = 200
+
+
+def unsafe_bibtex_refs(main: Path) -> list[str]:
+    """bibtex'in `.aux`'tan okuyacağı kaynak (`\\bibdata`), stil (`\\bibstyle`) ve iç içe `.aux`
+    (`\\@input`) adlarından mutlak, UNC, sürücülü ya da `..` içerenler. `.aux`'u belge yazar,
+    bibtex bu adları sorgusuz açar: `\\bibdata{//sunucu/pay/x}` SMB bağlantısı açıyordu
+    (GUVENLIK_DENETIM_RAPORU.md, L-03). bibtex iç içe `.aux`'ları da okuduğu için onlar da
+    taranır. Kapalı başarısız: çok büyük `.aux` ya da çok fazla iç içe dosya da reddedilir."""
+    bad: list[str] = []
+    seen: set[str] = set()
+    queue = [main.with_suffix(".aux")]
+    while queue and len(seen) < _MAX_AUX_FILES:
+        aux = queue.pop()
+        key = os.path.normcase(str(aux))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if not aux.is_file():
+                continue
+            if aux.stat().st_size > MAX_SCAN_BYTES:
+                return [f"({aux.name} çok büyük)"]
+            text = aux.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for kind, value in _AUX_REFS.findall(text):
+            for name in (value.split(",") if kind == "bibdata" else [value]):
+                if not name.strip():
+                    continue
+                path = safe_relative(main.parent, name)
+                if path is None:
+                    bad.append(name.strip())
+                elif kind == "@input":
+                    queue.append(path)
+    if queue:
+        bad.append("(çok fazla iç içe .aux)")
     return bad
 
 
@@ -998,7 +1090,14 @@ def _aux_tools(runner: _Runner, main: Path, log: str, state: _AuxState, *,
             aux = main.with_suffix(".aux")
             text = aux.read_text(encoding="utf-8", errors="replace") if aux.is_file() else ""
             if _BIBDATA.search(text):
-                if bibtex := runner.tool("bibtex"):
+                if bad := unsafe_bibtex_refs(main):
+                    state.bib_failed = True
+                    shown = ", ".join(bad[:3]) + (" …" if len(bad) > 3 else "")
+                    state.notes.append("Kaynakça oluşturulmadı: kaynakça ya da stil dosyası "
+                                       f"proje dışını gösteriyor ({shown}). Güvenlik için yalnız "
+                                       "projedeki .bib ve .bst dosyaları kullanılır; mutlak "
+                                       "yollu dosyaları projeye ekle.")
+                elif bibtex := runner.tool("bibtex"):
                     code, _ = runner.run(bibtex, [stem], "bibtex")
                     ran = True
                     errs = _bib_errors(main.with_suffix(".blg"), biber=False)

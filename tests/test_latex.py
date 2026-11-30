@@ -647,6 +647,23 @@ def test_k3_remote_bib_source_is_never_fetched(tmp_path: Path, tex: Path):
     assert any("proje dışını gösteriyor" in w for w in r.warnings)
 
 
+@needs_tex
+def test_l03_bibtex_is_not_run_for_network_bib(tmp_path: Path, tex: Path):
+    """L-03: bibtex `.aux`'taki `\\bibdata{//sunucu/pay/x}` adını sorgusuz açıyordu (SMB,
+    NTLMv2). Artık bibtex hiç çalışmaz; PDF yine üretilir. 192.0.2.1 yönlendirilmeyen test
+    adresidir: denetim bozulsa da istek kimseye ulaşmaz."""
+    _write(tmp_path, {
+        "main.tex": "\\documentclass{article}\\begin{document}Atıf \\cite{knuth}."
+                    "\\bibliographystyle{plain}\\bibliography{kaynak,//192.0.2.1/p/x}"
+                    "\\end{document}",
+        "kaynak.bib": "@book{knuth, author={Knuth}, title={TeX}, year={1984}}",
+    })
+    r = latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf", tex=tex)
+    assert (tmp_path / "out.pdf").is_file()
+    assert any("proje dışını gösteriyor" in w and "192.0.2.1" in w for w in r.warnings)
+    assert not (tmp_path / "main.blg").exists()  # bibtex çalışmadı
+
+
 @pytest.mark.parametrize(("source", "bad"), [
     ("refs.bib", False), ("kaynak/refs.bib", False), ("http://x/y.bib", True),
     ("https://x/y.bib", True), ("ftp://x", True), ("//sunucu/pay/a.bib", True),
@@ -656,7 +673,8 @@ def test_k3_remote_bib_source_is_never_fetched(tmp_path: Path, tex: Path):
 ])
 def test_k3_bcf_source_classification(tmp_path: Path, source: str, bad: bool):
     bcf = tmp_path / "main.bcf"
-    bcf.write_text('<bcf:controlfile><bcf:bibdata section="0"><bcf:datasource type="file" '
+    bcf.write_text('<bcf:controlfile xmlns:bcf="https://sourceforge.net/projects/biblatex">'
+                   '<bcf:bibdata section="0"><bcf:datasource type="file" '
                    f'datatype="bibtex" glob="false">{source}</bcf:datasource></bcf:bibdata>'
                    "</bcf:controlfile>", encoding="utf-8")
     assert bool(latex.unsafe_bib_sources(bcf)) is bad

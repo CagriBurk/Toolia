@@ -315,3 +315,29 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     oturum istiyordu: tek başına değil, oturum çalma ya da XSS ile zincirde tehlikeliydi.
     Linux'ta kdialog'a başlangıç klasörü tam yol olarak veriliyor (`-` ile başlayan ad seçenek
     sanılmasın).
+  - **Ortak UNC bekçisi (`src/toolia/safepath.py`):** belgeden, istekten ya da ayardan gelen
+    yol, dosya sistemine verilmeden ÖNCE yalnız yazımıyla denetlenir (`is_network_path`,
+    `safe_relative`). Uygulanan yerler:
+    - **G-04:** Markdown `AssetResolver.resolve` (ağ yolu adı hiç çözülmez; kasa ağ
+      paylaşımındaysa göreli adlar yine çalışır) ve `browser.file_url_path` /
+      `is_remote_file_url` (`file:////sunucu/...`, `file://localhost//sunucu/...` ve yüzde
+      kodlu biçimler artık uzak sayılır).
+    - **L-02:** LaTeX `find_main` (`_ref_targets`) ve `_engine_sources`: `\input`, `\include`,
+      `\usepackage`, `\documentclass` adları; paket adlarında proje sınırı denetimi de yoktu.
+    - **L-01:** `.bcf` regex yerine `xml.etree` ile ayrıştırılıyor, kapalı başarısız: büyük,
+      UTF-8 olmayan, DOCTYPE/ENTITY/XInclude içeren ya da okunamayan `.bcf` reddedilir. Ad alanı
+      ön ekinden bağımsız her `datasource` denetlenir; `location`≠local, `glob=true`,
+      `type`≠file da reddedilir. CDATA, yorum, `</bcf:datasource >`, öznitelikte `>`, UTF-16/32
+      ve varsayılan ad alanı atlatmaları testte.
+    - **L-03 (bibtex kısmı):** bibtex öncesinde `.aux`'taki `\bibdata`, `\bibstyle` ve iç içe
+      `\@input` adları (en çok 200 dosya) denetleniyor; güvensizse bibtex çalışmıyor.
+    - **G-10 (kısmen):** klasör seçme penceresine ağ yolu başlangıç klasörü olarak verilmiyor.
+      **Bilerek yapılmayan:** `PUT /api/settings`'te `vault_path` UNC yolu reddedilmedi:
+      `require_local` ve oturum istiyor (dışarıdan tetiklenemez) ve kasasını ağ paylaşımında
+      tutan kullanıcının kurulumunu bozardı. İstenirse "ağ yolu yerine sürücü harfi kullan"
+      iletisiyle reddedilebilir; karar kullanıcıda.
+  - **Hâlâ açık (L-03'ün kök nedeni):** TeX motorunun kendisi Windows'ta `\input{//sunucu/...}`
+    ya da `\includegraphics` ile UNC yolu açabilir; bu Toolia'nın Python kodundan değil
+    MiKTeX/TeX Live'ın içinden olur. TeX Live'da `openin_any=p` ile kısılabilir (L-05); MiKTeX
+    için ağ erişimi kapalı bir AppContainer ya da açık bir belge uyarısı gerekiyor. Karar
+    kullanıcıda.

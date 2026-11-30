@@ -30,6 +30,7 @@ from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
 from toolia.convert.markdown.obsidian import IMAGE_EXTS, obsidian_plugin, preprocess
+from toolia.safepath import is_network_path
 
 _TR_ASCII = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛ", "cgiosuCGIOSUaiuAIU")
 _IGNORED_DIRS = {".obsidian", ".trash", ".git", "node_modules"}
@@ -122,6 +123,12 @@ class AssetResolver:
     def resolve(self, name: str) -> Path | None:
         name = unquote(name.strip())
         if not name or Path(name).suffix.lower() not in IMAGE_EXTS:
+            return None
+        # `![](//sunucu/pay/a.png)`, `![[\\sunucu\pay\a.png]]`: `base_dir / name` UNC yolu olur ve
+        # `is_file()` daha `_allowed` denetiminden önce SMB bağlantısı açıp NTLMv2 özetini
+        # gönderirdi (GUVENLIK_DENETIM_RAPORU.md, G-04). Kasa ağ paylaşımındaysa göreli adlar
+        # yine çözülür; yalnız belgenin kendisinin yazdığı ağ yolu reddedilir.
+        if is_network_path(name):
             return None
         if attached := self.attachments.get(Path(name).name.lower()):
             return attached

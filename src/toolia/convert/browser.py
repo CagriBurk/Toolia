@@ -19,6 +19,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
+from toolia.safepath import is_network_path
+
 # 9 numaralı port (discard) dinlenmez; bağlantı hemen reddedilir. Tarayıcı varsayılan olarak
 # loopback'i vekilden muaf tutar; `<-loopback>` bu muafiyeti kaldırır.
 OFFLINE_ARGS = [
@@ -148,20 +150,32 @@ def file_url_path(url: str) -> Path | None:
     Sunucu adı atılıp yalnızca yola bakılırsa betik, kendi yolunu (`location.pathname`) bir
     sunucu adının arkasına ekleyerek denetimi geçerdi: `file://saldirgan/C:/.../belge.html`
     "belgenin kendisi" sayılır, tarayıcı ise onu UNC yolu olarak açıp proxy'yi atlayarak SMB ile
-    bağlanırdı (NTLM özeti sızar; GUVENLIK_PLANI.md, adım 3)."""
+    bağlanırdı (NTLM özeti sızar; GUVENLIK_PLANI.md, adım 3).
+
+    Sunucu adı yola da saklanabilir: `file:////sunucu/pay/a` (boş sunucu adı) ve
+    `file://localhost//sunucu/pay/a` yolu `\\\\sunucu\\pay\\a` UNC yoluna çözülür; çağıranın
+    `resolve()`'u SMB bağlantısı açardı (GUVENLIK_DENETIM_RAPORU.md, G-04). Onlar da None."""
     try:
         parsed = urlparse(url)
         if parsed.netloc.lower() not in LOCAL_FILE_HOSTS:
             return None
-        return Path(url2pathname(parsed.path))
+        if is_network_path(parsed.path):
+            return None
+        path = url2pathname(parsed.path)
+        return None if is_network_path(path) else Path(path)
     except (ValueError, OSError):
         return None
 
 
 def is_remote_file_url(url: str) -> bool:
+    """Başka bir bilgisayarı gösteren file: adresi (sunucu adı adreste ya da yolda)."""
     try:
-        return url.startswith("file:") and urlparse(url).netloc.lower() not in LOCAL_FILE_HOSTS
-    except ValueError:
+        if not url.startswith("file:"):
+            return False
+        parsed = urlparse(url)
+        return (parsed.netloc.lower() not in LOCAL_FILE_HOSTS or is_network_path(parsed.path)
+                or is_network_path(url2pathname(parsed.path)))
+    except (ValueError, OSError):
         return True
 
 
