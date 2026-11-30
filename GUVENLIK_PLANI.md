@@ -383,3 +383,8 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     klasöründe çalışıyor, host yolu cihaza `""` dönüyor; `DELETE /api/lan/devices` cihaz
     şablonlarını siliyor. Eski kodla telefon bilgisayarın şablonunu ve klasör yolunu gördü
     (testte).
+  - **G-12 (2026-11-30):** LibreOffice profiline ölü HTTP/HTTPS vekili (`ooInetProxyType=2`,
+    `127.0.0.1:9`) ve sürece ölü vekil ortam değişkenleri. Gerçek LibreOffice 26.2 ayarları kabul
+    edip sakladı; FTP vekili ve raporun önerdiği Writer/Web `Content/Update/Link` bu sürümde yok
+    (LibreOffice yok sayıyor), eklenmedi. Kanıt testi yok: bağlantı ayarları zaten istek
+    çıkarmadığından derinlemesine savunma.

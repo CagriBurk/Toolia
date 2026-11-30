@@ -3,6 +3,8 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- LibreOffice artık ağ ayarlarında da çevrimdışı: bir belge ya da LibreOffice'in kendisi
+  internete çıkmak isterse istek kapalı bir adrese gidip düşüyor (ek güvenlik katmanı).
 - Telefon modunda eşleşmiş bir cihaz bilgisayardaki Markdown şablonlarını görebiliyor,
   silip değiştirebiliyordu. Artık her cihazın kendi şablonları var; bağlantılar kesilince silinir.
 - Güçlü sıkıştırmada Ghostscript, `@` ya da `-` ile başlayan dosya adını seçenek sanabiliyordu;

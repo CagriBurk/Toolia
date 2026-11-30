@@ -24,6 +24,7 @@ Biçim dönüştürme (`convert_office_format`) aynı çağrı düzenini kullan�
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import shutil
 import subprocess
@@ -110,7 +111,26 @@ HARDENING: tuple[tuple[str, str, str, str], ...] = (
     ("/org.openoffice.Office.Calc/Content/Update", "Link", "xs:int", "1"),
     ("/org.openoffice.Office.Calc/Formula/Load", "OOXMLRecalcMode", "xs:int", "1"),
     ("/org.openoffice.Office.Calc/Formula/Load", "ODFRecalcMode", "xs:int", "1"),
+    # Derinlemesine savunma: bir filtre açığı ya da eski sürüm ağa çıkmak isterse ölü vekile
+    # gider (127.0.0.1:9 dinlenmez). 2 = elle ayarlı vekil; istisna listesi taze profilde boş
+    # (G-12). LibreOffice 26.2'de FTP vekili ve Writer/Web bağlantı ayarı yok (yok sayıyor).
+    ("/org.openoffice.Inet/Settings", "ooInetProxyType", "xs:int", "2"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPProxyName", "xs:string", "127.0.0.1"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPProxyPort", "xs:int", "9"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPSProxyName", "xs:string", "127.0.0.1"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPSProxyPort", "xs:int", "9"),
 )
+DEAD_PROXY = "http://127.0.0.1:9"
+
+
+def _soffice_env() -> dict[str, str]:
+    """LibreOffice'in ortamı: vekil değişkenleri ölü vekile (G-12)."""
+    env = dict(os.environ)
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY",
+                "http_proxy", "https_proxy", "ftp_proxy", "all_proxy"):
+        env[key] = DEAD_PROXY
+    env["NO_PROXY"] = env["no_proxy"] = ""
+    return env
 
 
 def harden_profile(profile: Path) -> Path:
@@ -150,7 +170,7 @@ def _run_soffice(soffice: str, inputs: list[Path], outdir: Path, export: str,
         # Çıkışta da öldürülür: arkada kalan soffice.bin profili kilitlemesin.
         try:
             done = proc.run(args, timeout=timeout, marker=Path(profile).name,
-                            marker_name="soffice")
+                            marker_name="soffice", env=_soffice_env())
         except proc.TimedOut:
             raise _Timeout() from None
         return (done.stderr or done.stdout or b"").decode("utf-8", errors="replace")
