@@ -5,6 +5,7 @@ TeX olmadan da denenir."""
 from __future__ import annotations
 
 import io
+import os
 import zipfile
 from pathlib import Path
 
@@ -969,3 +970,44 @@ def test_l06_biber_output_paths_are_fixed(tmp_path: Path, monkeypatch):
     latex._run_biber(runner, tmp_path / "main.tex", latex._AuxState())
     assert seen == [["--noconf", "--output-directory=.", "--output-file=main.bbl",
                      "--logfile=main.blg", "--", "main"]]
+
+
+def test_l05_tex_environment_is_an_allowlist(tmp_path: Path):
+    """L-05: TeX araçları kullanıcının tüm ortamını devralıyordu (sırlar, TEXMFCNF, PERL5OPT)."""
+    base = {"PATH": "/usr/bin", "HOME": "/home/u", "LANG": "tr_TR.UTF-8", "LC_ALL": "C",
+            "XDG_CACHE_HOME": "/c", "MIKTEX_USERCONFIG": "x", "MIKTEX_ALLOWUNSAFEOUTPUTFILES": "1",
+            "AWS_SECRET_ACCESS_KEY": "s", "GITHUB_TOKEN": "t", "TEXMFCNF": ".:", "TEXINPUTS": ".:",
+            "DVIPDFMXINPUTS": ".", "PERL5OPT": "-Mx", "PERL5LIB": "/x", "GS_OPTIONS": "-dNOSAFER",
+            "openin_any": "a", "shell_escape": "t"}
+    env = latex.tex_environment(tmp_path / "bin", base)
+    assert env["PATH"] == str(tmp_path / "bin") + os.pathsep + "/usr/bin"
+    for keep in ("HOME", "LANG", "LC_ALL", "XDG_CACHE_HOME", "MIKTEX_USERCONFIG"):
+        assert env[keep] == base[keep]
+    for gone in ("AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "TEXMFCNF", "TEXINPUTS", "DVIPDFMXINPUTS",
+                 "PERL5OPT", "PERL5LIB", "GS_OPTIONS", "MIKTEX_ALLOWUNSAFEOUTPUTFILES"):
+        assert gone not in env, gone
+    assert env["openin_any"] == "p" and env["openout_any"] == "p" and env["shell_escape"] == "f"
+
+
+@needs_tex
+def test_l05_lualatex_cannot_read_user_secrets(tmp_path: Path, tex: Path, monkeypatch):
+    """L-05: LuaLaTeX `os.getenv` ile kullanıcının ortamındaki sırrı PDF'e koyabiliyordu."""
+    monkeypatch.setenv("TOOLIA_TEST_SIRRI", "gizli-anahtar-1234")
+    _write(tmp_path, {"main.tex": r"\documentclass{article}\begin{document}SIR:"
+                      r"\directlua{tex.print(os.getenv('TOOLIA_TEST_SIRRI') or 'YOK')}"
+                      r"\end{document}"})
+    latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf", tex=tex,
+                          engine="lualatex")
+    text = pymupdf.open(tmp_path / "out.pdf")[0].get_text()
+    assert "SIR:YOK" in text.replace(" ", "")
+    assert "gizli-anahtar" not in text
+
+
+@pytest.mark.parametrize(("log", "hint"), [
+    ("! LaTeX Error: File `../ortak.tex' not found.", True),
+    ("! LaTeX Error: File `/etc/passwd.tex' not found.", True),
+    ("! LaTeX Error: File `C:/gizli.tex' not found.", True),
+    ("! LaTeX Error: File `bolum/giris.tex' not found.", False),
+])
+def test_l05_outside_project_hint(log: str, hint: bool):
+    assert bool(latex.outside_project_hint(log)) is hint

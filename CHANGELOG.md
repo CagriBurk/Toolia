@@ -3,6 +3,10 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- LaTeX derlemesi artık kullanıcının ortam değişkenlerini (ör. API anahtarları) TeX'e
+  geçirmiyor; bir belge LuaLaTeX ile bunları okuyup PDF'e yazabiliyordu. Linux'ta (TeX Live) TeX
+  artık proje dışındaki dosyaları (`/etc/...`, `../`) okuyamıyor; alt klasördeki ana dosya üst
+  klasöre başvuruyorsa ne yapılacağı söyleniyor.
 - Kalıcı güvenlik kuralları (`GUVENLIK_KURALLARI.md`) ve bunları denetleyen otomatik engeller
   (ruff güvenlik kuralları, kural testleri) eklendi; kod yazan ajanlar kuralları her oturumda
   görüyor.

@@ -71,11 +71,12 @@ engel).
   motorlar `engines.find_on_path` ile (çalışma klasörüne bakmaz; Windows'ta yalnız `.exe` ve
   `.com`).
 - Python alt süreci `-P` (ya da `-I`) ile ve geçici klasörde (`cwd=`) başlar.
-- Alt sürece giden ortam, işin gerektirdiğiyle sınırlanır; sır taşıyan değişkenler motora
-  taşınmaz (bkz. bilinen borç L-05).
+- Belge işleyen motora giden ortam izin listesiyle kurulur; kullanıcının sırları ve motorun
+  davranışını değiştiren değişkenler taşınmaz. Örnek: `latex.tex_environment` (TeX, biber,
+  bibtex, makeindex, EPS için Ghostscript). Yeni motor çağrısı aynı yolu izler.
 - **Neden:** Windows adıyla çağrılan programı önce çalışma klasöründe arar; `.bat`
   sarmalayıcısı argümanları `cmd.exe`'den geçirir; `python -m` çalışma klasöründeki modülü
-  yükler. (G-07, G-09, L-05)
+  yükler; LuaLaTeX `os.getenv` ile kullanıcının sırrını PDF'e yazdı. (G-07, G-09, L-05)
 - **Denetim:** `test_guvenlik_kurallari.py::SUBPROCESS_MODULES` (alt süreç açabilen modüllerin
   izin listesi), ruff `S602`, `S607`.
 
@@ -199,8 +200,8 @@ listesine ekleme yine gerekçeyle. Engel kırmızıya döndüğünde önce kod k
 Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrıntı ve öneri:
 `GUVENLIK_DENETIM_RAPORU.md`.
 
-- **L-05:** TeX alt süreç ortamı temizlenmiyor (TeX Live `openin_any=p` yok, sırlar motora
-  gidiyor).
+- **Motor ortamı (L-05'in devamı):** TeX dışındaki motorlar (LibreOffice, OCR, Chromium) hâlâ
+  kullanıcının tüm ortamını devralıyor.
 - **Windows TeX:** MiKTeX `\input{//sunucu/...}` ile UNC açabiliyor (Toolia'nın kodunda değil,
   motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
 - **L-04 (kalan):** LuaTeX sürüm denetimi yok (< 1.17 kabuk yasağını atlatır).

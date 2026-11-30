@@ -368,3 +368,11 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     - **G-09:** Windows programları (`powershell`, `cmd`, `explorer`, `ie4uinit`) tam yolla
       (`engines.windows_program`); `find_on_path` Windows'ta yalnız `.exe`/`.com` döndürüyor.
     - **D-01 (kısmen):** Linux `.desktop` `Exec=` satırında `%` → `%%`, satır sonu reddi.
+  - **L-05 (2026-11-30):** TeX araçlarının ortamı izin listesiyle kuruluyor (`latex.tex_environment`):
+    sırlar, `TEXMFCNF`/`TEXINPUTS`/`DVIPDFMXINPUTS`/`PERL5*`/`GS_OPTIONS` taşınmıyor; TeX Live için
+    `openin_any=p`, `openout_any=p`, `shell_escape=f`. Kanıt: eski kodla LuaLaTeX
+    `os.getenv` ile ortamdaki sırrı PDF'e yazdı (testte). WSL TeX Live'da `openin_any=p` ile
+    `\input{/etc/hostname}` engellendi, proje içi `\input` çalıştı; alt klasördeki ana dosyanın
+    `../` başvurusu da engelleniyor, kullanıcıya ipucu gösteriliyor (`outside_project_hint`).
+    MiKTeX `openin_any`'yi yok sayar (Windows'ta TeX'in dosya okuması açık kalan risk). Projeye
+    konan `dvipdfmx.cfg` ile komut çalıştırma MiKTeX'te denendi, çalışmadı.

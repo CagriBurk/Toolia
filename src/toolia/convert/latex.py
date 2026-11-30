@@ -24,7 +24,9 @@ Güvenlik (GUVENLIK_PLANI.md, "LaTeX → PDF"): .tex dosyası bir programdır ve
   adı geçici adla yazılır.
 - TeX bilgisayardaki başka dosyaları okuyabilir (`\\input{C:/...}`; MiKTeX bunu engellemiyor).
   Bu yüzden derleme yalnız bu bilgisayardan istenebilir; telefon modunda kapalıdır
-  (`api/routes_jobs.py` ve `jobs/workers.py`).
+  (`api/routes_jobs.py` ve `jobs/workers.py`). TeX Live'da `openin_any=p` mutlak yolu ve `..`'yu
+  kapatır; araçlara kullanıcının ortamı değil izin listeli temiz ortam geçer
+  (`tex_environment`, L-05).
 - Zip: mutlak yol, `..`, sürücü harfi, NTFS akışı (`:`), Windows'ta yasak karakter ve aygıt
   adları reddedilir; bağlantılar atlanır; açılan gerçek bayt ve dosya sayısı bütün zip'ler için
   ortak sınırlanır; sıkıştırma oranı denetlenir.
@@ -475,6 +477,20 @@ _BABEL = re.compile(r"\\usepackage\s*(?:\[([^\]]*)\])?\s*\{[^}]*\bbabel\b[^}]*\}
 _CLASS_OPTS = re.compile(r"\\documentclass\s*\[([^\]]*)\]")
 
 
+_OUTSIDE_REF = re.compile(r"File `((?:\.\./|/|[A-Za-z]:[/\\]|~)[^']*)' not found")
+
+
+def outside_project_hint(log: str) -> str | None:
+    """TeX Live'da `openin_any=p` (L-05) üst klasöre (`../`) ve mutlak yola erişimi kapatır;
+    "dosya bulunamadı" hatasının nedeni bu olabilir."""
+    m = _OUTSIDE_REF.search(log)
+    if not m:
+        return None
+    return (f"'{m.group(1)}' açılmadı: güvenlik için TeX yalnız ana dosyanın klasöründeki ve "
+            "alt klasörlerindeki dosyaları okuyabilir. Ana dosya bir alt klasördeyse onu proje "
+            "köküne taşı ya da dosyayı ana dosyanın yanına koy.")
+
+
 def babel_shorthand_hint(sources: list[str], errors: list[TexError], log: str) -> str | None:
     suspicious = (any(e.message.startswith(_SHORTHAND_ERRORS) or "keyval Error" in e.message
                       for e in errors)
@@ -535,6 +551,41 @@ _BIBDATA = re.compile(r"\\bibdata\{")
 _UNSAFE_MAIN_START = ("-", "&", "*", "\\")
 
 
+# TeX, biber, bibtex, makeindex ve Ghostscript'e geçen ortam (GUVENLIK_DENETIM_RAPORU.md, L-05).
+# Yalnız işletim sisteminin ve TeX dağıtımının çalışması için gerekenler geçer:
+# - Kullanıcının sırları (AWS_*, GITHUB_TOKEN, API anahtarları) belgeye ulaşmasın: LuaLaTeX
+#   `os.getenv` ile okuyup PDF'e ya da biber kaynağına koyabilir.
+# - TEXMFCNF, TEXINPUTS, DVIPDFMXINPUTS, BIBINPUTS, PERL5LIB, PERL5OPT, GS_OPTIONS taşınmasın:
+#   içinde `.` varsa projeye konan texmf.cnf / dvipdfmx.cfg okunur, Perl ve Ghostscript
+#   seçenekleri değişir.
+_ENV_KEEP = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USER", "LOGNAME", "APPDATA",
+    "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+    "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432", "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE", "OS", "LANG", "LANGUAGE", "TZ", "SOURCE_DATE_EPOCH",
+}
+_ENV_KEEP_PREFIX = ("LC_", "XDG_", "FONTCONFIG_", "MIKTEX_")
+# TeX Live (kpathsea) bunları ortamdan da okur; MiKTeX yok sayar. openin_any=p: mutlak yol, `..`
+# ve gizli dosya okunmaz (varsayılan `a`: belge `\input{/etc/passwd}` ile her dosyayı okuyordu).
+_ENV_FORCE = {"openin_any": "p", "openout_any": "p", "shell_escape": "f",
+              "max_print_line": "1000"}  # son satır: günlük satırları 79 karakterde bölünmesin
+
+
+def tex_environment(bin_dir: Path, base: dict[str, str] | None = None) -> dict[str, str]:
+    """TeX araçlarına verilecek temiz ortam (izin listesi; bkz. `_ENV_KEEP`)."""
+    env = {}
+    for key, value in (os.environ if base is None else base).items():
+        upper = key.upper()
+        if upper in _ENV_KEEP or (upper.startswith(_ENV_KEEP_PREFIX) and "UNSAFE" not in upper):
+            env[key] = value
+    # Motor kendi yardımcılarını adıyla çağırır: yeni kurulan MiKTeX henüz PATH'te olmayabilir.
+    path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    env[path_key] = str(bin_dir) + os.pathsep + env.get(path_key, "")
+    env.update(_ENV_FORCE)
+    return env
+
+
 class _Runner:
     """Derleme adımlarını tek süre sınırı içinde çalıştırır."""
 
@@ -544,10 +595,7 @@ class _Runner:
         self.cwd = cwd
         self.report = report
         self.deadline = time.monotonic() + TIMEOUT_S
-        self.env = dict(os.environ)
-        # Motor kendi yardımcılarını adıyla çağırır: yeni kurulan MiKTeX henüz PATH'te olmayabilir.
-        self.env["PATH"] = str(self.bin) + os.pathsep + self.env.get("PATH", "")
-        self.env["max_print_line"] = "1000"  # TeX Live: günlük satırları 79 karakterde bölünmesin
+        self.env = tex_environment(self.bin)
         self.miktex = engines.is_miktex(tex)
         self.steps = 0
 
@@ -739,7 +787,7 @@ def _convert_eps(root: Path, ghostscript: str | Path | None, runner: _Runner) ->
             r = proc.run([str(ghostscript), "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop",
                           "-sDEVICE=pdfwrite", f"-sOutputFile={tmp}", str(eps)],
                          timeout=runner.remaining(EPS_TIMEOUT_S), stdin=subprocess.DEVNULL,
-                         cwd=eps.parent)
+                         cwd=eps.parent, env=runner.env)  # temiz ortam: GS_OPTIONS yok (L-05)
             if r.returncode != 0 or not _valid_pdf(tmp):
                 failed.append(eps.name)
             elif tmp != target:
@@ -819,7 +867,8 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
                               "yeniden dene.") from None
 
         errors = parse_errors(log, main.parent)
-        hint = babel_shorthand_hint([_read(p) for p in _tex_files(root)][:200], errors, log)
+        hint = (babel_shorthand_hint([_read(p) for p in _tex_files(root)][:200], errors, log)
+                or (None if runner.miktex else outside_project_hint(log)))
         if not _valid_pdf(pdf):
             logger.info("LaTeX PDF üretmedi (%s, çıkış %s). Çıktının sonu:\n%s", main.name,
                         code, tail)
