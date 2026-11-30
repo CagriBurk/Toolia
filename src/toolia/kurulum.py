@@ -97,11 +97,14 @@ class _PsValues:
 
 
 def _powershell(script: str, values: _PsValues) -> None:
+    from toolia import engines
+
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     # PowerShell 7'den devralınan PSModulePath Windows PowerShell'in modüllerini bozar.
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     env.update(values.env)
-    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+    subprocess.run([engines.windows_program(engines.POWERSHELL), "-NoProfile", "-NonInteractive",
+                    "-EncodedCommand", encoded],
                    check=True, creationflags=NO_WINDOW, capture_output=True, env=env)
 
 
@@ -150,9 +153,11 @@ def icon_path(target: Path) -> Path:
 def refresh_icon_cache() -> None:
     """Windows'un simge önbelleğini yeniler (kısayollar yeni simgeyi hemen göstersin). Olmazsa
     sorun değil: sürüm adlı simge yolu zaten yeni."""
+    from toolia import engines
+
     with contextlib.suppress(OSError, subprocess.SubprocessError):
-        subprocess.run(["ie4uinit.exe", "-show"], timeout=30, creationflags=NO_WINDOW,
-                       capture_output=True)
+        subprocess.run([engines.windows_program(engines.IE4UINIT), "-show"], timeout=30,
+                       creationflags=NO_WINDOW, capture_output=True)
 
 
 def create_shortcuts(target: Path) -> None:
@@ -224,8 +229,14 @@ def linux_shortcut_paths(home: Path | None = None) -> dict[str, Path]:
 
 
 def _desktop_exec_quote(arg: str) -> str:
-    """Freedesktop Desktop Entry Exec= alanı için güvenli kaçış."""
-    if not any(ch in arg for ch in ' \t\n"\'\\><~|&;$*?#()`'):
+    """Freedesktop Desktop Entry Exec= alanı için güvenli kaçış. Kabuk değil, belirtimi olan
+    ayrı bir biçim (GUVENLIK_KURALLARI.md, K2'nin bilinen istisnası). `%` alan kodu sayılır,
+    `%%` yazılır; satır sonu dosyaya yeni satır sokardı, reddedilir (GUVENLIK_DENETIM_RAPORU.md,
+    D-01)."""
+    if "\n" in arg or "\r" in arg:
+        raise ValueError(f"Kurulum yolunda satır sonu olamaz: {arg!r}")
+    arg = arg.replace("%", "%%")
+    if not any(ch in arg for ch in ' \t"\'\\><~|&;$*?#()`'):
         return arg
     escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
     return f'"{escaped}"'
@@ -395,8 +406,9 @@ def _check_linux_engines() -> None:
     if os.environ.get("TOOLIA_KURULUM_MOTOR_SORMA") == "0":
         return
     if _ask("Bu komutu şimdi sudo ile çalıştırayım mı?"):
+        # S607: Linux'ta çalışma klasörü aranmaz; kullanıcının onayıyla, kendi PATH'iyle çalışır.
         if mgr == "apt":
-            subprocess.run(["sudo", "apt-get", "update"], check=False)
+            subprocess.run(["sudo", "apt-get", "update"], check=False)  # noqa: S607
         subprocess.run(cmd, check=False)
 
 
@@ -529,6 +541,7 @@ def install(source: Path, target: Path, *, launch: bool = True, shortcuts: bool 
 def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | None = None,
               data_dir: Path | None = None) -> int:
     """`data_dir` verilmezse ayarlardaki veri klasörü (kullanıcıya sorulur)."""
+    from toolia import engines
     from toolia.settings import load_settings
 
     if not assume_yes and not _ask(f"{APP_NAME} kaldırılsın mı?"):
@@ -557,7 +570,7 @@ def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | Non
             "@echo off\r\n"
             f"timeout /t 2 /nobreak >nul\r\nrmdir /s /q \"{target}\"\r\n"
             "del \"%~f0\"\r\n", encoding="mbcs")
-        spawn_detached(["cmd", "/c", str(script)])
+        spawn_detached([engines.windows_program(engines.CMD), "/c", str(script)])
     else:
         spawn_detached(["sh", "-c", 'sleep 1; rm -rf -- "$1"', "toolia-kaldir", str(target)])
     _say(f"{APP_NAME} kaldırıldı.")

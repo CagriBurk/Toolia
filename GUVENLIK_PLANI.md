@@ -1,5 +1,8 @@
 # Güvenlik sertleştirme planı (2026-11-21)
 
+> Bu dosya geçmiş ve gerekçe günlüğüdür. Yeni kodun uyacağı kalıcı kurallar
+> `GUVENLIK_KURALLARI.md`'de (2026-11-30'dan beri).
+
 Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` dalında sürdü.
 
 ## Çalışma kuralları
@@ -355,3 +358,13 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     - **L-06:** biber `--output-directory=.` ve `--logfile=<ad>.blg`; `_check_part` baştaki
       boşluğu ve `NUL .tex` biçimini reddediyor; ana dosya boşluk/nokta ile başlayamaz, kökü
       `..` olamaz.
+  - **Kalıcı kurallar ve engeller (2026-11-30):** `GUVENLIK_KURALLARI.md` (K1–K12, tehdit
+    modeli, yeni özellik soruları, bilinen borç) yazıldı; depodaki `CLAUDE.md` ve `GEMINI.md`
+    onu içe aktarıyor, yerel `AGENTS.md` ona yönlendiriyor. Otomatik engeller: ruff `S`
+    kuralları açıldı (S603 yerine izin listesi; bilinçli istisnalar `noqa` ve gerekçeyle) ve
+    `tests/test_guvenlik_kurallari.py` (alt süreç ve ağ izin listeleri, kabuk satırına değer
+    gömme, elle tırnak kaçışı, API ucu sınıflandırması). Bu test G-01'in eski kodunu yakalıyor
+    (denendi).
+    - **G-09:** Windows programları (`powershell`, `cmd`, `explorer`, `ie4uinit`) tam yolla
+      (`engines.windows_program`); `find_on_path` Windows'ta yalnız `.exe`/`.com` döndürüyor.
+    - **D-01 (kısmen):** Linux `.desktop` `Exec=` satırında `%` → `%%`, satır sonu reddi.

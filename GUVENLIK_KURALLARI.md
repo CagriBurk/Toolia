@@ -1,0 +1,223 @@
+# Toolia güvenlik kuralları
+
+Bu depoda yazılan her kod bu kurallara uyar; insan ya da ajan fark etmez. Kural bir kodla
+çelişirse kod düzeltilir. Kuralı değiştirmek gerekiyorsa bu dosya gerekçesiyle güncellenir ve
+aynı commit'te ilgili otomatik engel de güncellenir.
+
+Hedef: başkasından gelen bir dosyayı açmak, kullanıcının bilgisayarına, hesabına ya da verisine
+zarar veremez. "Dosyalar internete çıkmaz" sözü her özellikte geçerlidir.
+
+## Tehdit modeli
+
+**Güvenilmeyen kaynaklar** (kod bunlardan gelen her şeyi saldırgan girdisi sayar):
+
+1. **Dosya içeriği ve adı:** başkasından gelen PDF, Office, resim, HTML, Markdown, `.tex`,
+   `.zip`. Zip içindeki adlar ve belgedeki yol başvuruları da buna dahil.
+2. **Motor çıktısı:** belgenin etkileyebildiği her ara dosya (`.aux`, `.bcf`, `.log`, motorun
+   ürettiği HTML/JSON). Belge bunları kendisi yazabilir.
+3. **Tarayıcıda açılan herhangi bir web sitesi:** yerel sunucuya (`127.0.0.1:<port>`) istek
+   atabilir; yanıtı okuyamasa da isteğin yan etkisi gerçekleşir.
+4. **Aynı bilgisayardaki başka bir kullanıcı hesabı:** loopback'e bağlanabilir.
+5. **Yerel ağ (telefon modu):** eşleşmiş ya da eşleşmemiş cihaz, ağı dinleyen biri.
+6. **Dağıtım zinciri:** bağımlılıklar, gömülü Python, CI eylemleri, indirilen motorlar.
+
+**Güvenilen:** bu bilgisayardaki kullanıcının kendi oturumu (yerel çerez) ve kendi ayarları.
+
+**Motor varsayımı:** LibreOffice, Ghostscript, MuPDF, Tesseract, Chromium/Edge ve TeX
+ele geçirilebilir kabul edilir. Onlara giden girdi daraltılır, ağ ve dosya erişimleri kısılır,
+çıktıları güvenilmez sayılır.
+
+## Kurallar
+
+Her kuralda: **ne** yapılır, **nasıl** (kullanılacak yardımcı), **neden** (bulgunun kimliği,
+ayrıntısı `GUVENLIK_DENETIM_RAPORU.md` ya da `GUVENLIK_PLANI.md`'de), **denetim** (otomatik
+engel).
+
+### K1. Yol: önce yazım, sonra dosya sistemi
+
+- Belgeden, istekten ya da ayardan gelen yol, dosya sistemine verilmeden önce
+  `toolia.safepath` ile denetlenir. Belgedeki göreli başvuru: `safe_relative(taban, ham)`.
+  Ağ yolu denetimi: `is_network_path`. Sıra hep şudur: yazım denetimi → tabana ekleme →
+  `resolve()` → `is_relative_to(taban)` → sembolik bağ denetimi.
+- İstekteki URL yolu dosya aramak için kullanılmaz; sunulacak dosyalar açılışta bilinen bir
+  sözlüğe toplanır (`api/app.py:_static_files`).
+- `file:` adresi `browser.file_url_path` ile yola çevrilir; sunucu adlı ya da UNC yollu adres
+  `None` döner.
+- **Neden:** Windows'ta `\\sunucu\pay` ya da `//sunucu/pay` üzerinde `is_file()`, `resolve()`,
+  `stat()` bile SMB bağlantısı açar ve kullanıcının NTLMv2 parola özetini gönderir. `Path(taban)
+  / "//sunucu/x"` tabanı atar. (G-03, G-04, G-10, L-02, L-03)
+- **Denetim:** `tests/test_safepath.py`, `tests/test_guvenlik_yerel.py`.
+
+### K2. Yorumlayıcıya giden değer koda değil veriye konur
+
+- PowerShell, cmd, sh, TeX, Ghostscript, makeindex, biber: betik ya da komut sabit kalır,
+  değişken değer ayrı argüman ya da ortam değişkeni olarak geçer. PowerShell'de betik sabittir,
+  değer `$env:TOOLIA_...` ile okunur (örnek: `kurulum._PsValues`, `native.pick_folder`).
+- Komut satırı her zaman liste olarak verilir. Dosya adından önce, araç destekliyorsa `--`
+  konur. `-`, `&`, `*`, `@`, `%` ya da boşlukla başlayan belge kaynaklı ad reddedilir ya da tam
+  yola çevrilir.
+- Tırnak kaçışı elle yazılmaz (`replace("'", "''")` gibi); değer kodun içine hiç girmez.
+- **Neden:** PowerShell `’` (U+2019) karakterini de dize sonu sayar; `’` içeren yol komut
+  çalıştırdı. Ghostscript `@dosya`yı seçenek dosyası okur. TeX baştaki boşluğu atlayıp `&`'i
+  işler. (G-01, G-08, L-06)
+- **Denetim:** `test_guvenlik_kurallari.py` (kabuk satırına değer gömme, elle kaçış), ruff
+  `S602`, `S604`, `S605`.
+
+### K3. Alt süreç tek kapıdan açılır
+
+- Motorlar `toolia.proc` (`run`, `run_lines`, `spawn`) ile çalıştırılır: süre sınırı, iptal ve
+  süreç ağacının öldürülmesi oradadır. Kabuk (`shell=True`) kullanılmaz.
+- Program tam yolla çağrılır: Windows programları `engines.windows_program(engines.CMD)` gibi;
+  motorlar `engines.find_on_path` ile (çalışma klasörüne bakmaz; Windows'ta yalnız `.exe` ve
+  `.com`).
+- Python alt süreci `-P` (ya da `-I`) ile ve geçici klasörde (`cwd=`) başlar.
+- Alt sürece giden ortam, işin gerektirdiğiyle sınırlanır; sır taşıyan değişkenler motora
+  taşınmaz (bkz. bilinen borç L-05).
+- **Neden:** Windows adıyla çağrılan programı önce çalışma klasöründe arar; `.bat`
+  sarmalayıcısı argümanları `cmd.exe`'den geçirir; `python -m` çalışma klasöründeki modülü
+  yükler. (G-07, G-09, L-05)
+- **Denetim:** `test_guvenlik_kurallari.py::SUBPROCESS_MODULES` (alt süreç açabilen modüllerin
+  izin listesi), ruff `S602`, `S607`.
+
+### K4. Belirsizlikte reddet
+
+- Bulunamayan, okunamayan, ayrıştırılamayan ya da sınırı aşan şey reddedilir. "Kayıt yok, o
+  zaman izin ver" yazılmaz. Testler üretim davranışını gevşeterek değil, fikstürle taklit
+  ederek geçer (örnek: `tests/conftest.py::_loopback_peer`).
+- **Neden:** süreç sahibi tabloda bulunamayınca izin veriliyordu, oturum çalındı (G-02).
+  `.bcf` regex'le eşleşmeyince biber çalışıyordu (L-01).
+
+### K5. Ayrıştırma gerçek ayrıştırıcıyla ve sınırla
+
+- Güvenlik kararı veren ayrıştırma, biçimin gerçek ayrıştırıcısıyla yapılır (XML:
+  `xml.etree`, önce DOCTYPE/ENTITY/XInclude reddi). Regex yalnız ön elemedir. Karar, hedef aracın
+  gördüğüyle aynı veriye bakar (ad alanı, CDATA, yorum, kodlama).
+- Her okuma bayt, adet, oran ve piksel sınırı taşır. Arşivde ad denetimi (`latex._check_part`),
+  ortak kota (`ZipQuota`) ve sıkıştırma oranı; resimde piksel sınırı (`MAX_RENDER_PIXELS`).
+- **Neden:** CDATA ya da UTF-16 ile saklanan kaynak regex'i atlattı (L-01); bellek ve disk
+  tüketme yolları (M-01, M-02).
+
+### K6. Motor çevrimdışı, dar ve belgeye kapalı çalışır
+
+- Ağ: ölü vekil sunucu (`127.0.0.1:9`), Chromium'da `browser.OFFLINE_ARGS` ve
+  `context.route` (açılır pencereler dahil), LibreOffice'te `office.harden_profile`, TeX'te
+  `-no-shell-escape`, lualatex'te `--nosocket`.
+- Sürüm: güvenlik açığı bilinen sürümler reddedilir (`engines.MIN_GHOSTSCRIPT`,
+  `MIN_LIBREOFFICE`). Yeni motor eklenirken en düşük sürümü de eklenir.
+- Belgenin getirdiği yapılandırma okunmaz (latexmkrc, biber.conf, makro): araçlar
+  `--noconf` gibi seçeneklerle ve sabit çıktı yollarıyla çağrılır.
+- Motor çıktısından okunan ad ve yol (K2'deki ilkeyle) güvenilmez girdi sayılır.
+- **Neden:** (K1-K3 LaTeX denetimi, G-05, G-12, L-04, L-06)
+- **Denetim:** `tests/test_guvenlik_motorlar.py`, `tests/test_guvenlik_office.py`,
+  `tests/test_guvenlik_html.py`, `tests/guvenlik/ag_cikisi.py`.
+
+### K7. Her API ucu bilinçli sınıflandırılır
+
+- Yeni uç `tests/test_guvenlik_kurallari.py::ROUTES`'a `yerel` ya da `lan` olarak eklenir.
+  - `yerel`: gövdenin başında `require_local(request, ...)`.
+  - `lan`: eşleşmiş telefon da çağırabilir. Dosya ve iş sahibi yalıtımı depoda yapılır
+    (`access.can_see`); cihaza host yolu, kullanıcı adı ve kasa yolu gösterilmez.
+- Oturum ve köken denetimi `SessionGuard`'dadır. Kimlik doğrulamadan önce dosya sistemine ya da
+  motora dokunulmaz. Gövde sınırı `RequestLimits`'tedir.
+- **Neden:** oturumsuz uç UNC sızdırdı (G-03); şablonlarda sahip yalıtımı yok (G-11).
+- **Denetim:** `test_guvenlik_kurallari.py::test_k7_every_api_route_is_classified`,
+  `tests/test_guvenlik_lan.py`.
+
+### K8. Güvenilmeyen içerik uygulamanın kökeninde çalışmaz
+
+- Kullanıcı dosyası `SANDBOX_CSP`, `nosniff` ve `attachment` ile sunulur.
+- Belgeden üretilen HTML her zaman CSP ile (nonce) yazılır; betik izni yalnız kendi
+  betiklerimizedir. Yeni bir önizleme, güvenilmeyen içeriği uygulamayla aynı kökende
+  çalıştırmaz.
+- **Neden:** Markdown önizlemesi `allow-same-origin` ile çalışıyor (G-06, açık borç).
+
+### K9. Ağa yalnız kullanıcı isteyince çıkılır
+
+- Ağa çıkabilen modüller `test_guvenlik_kurallari.py::NETWORK_MODULES`'ta gerekçesiyle
+  listelidir. Yeni ağ isteği: kullanıcının açık eylemiyle, sabit `https` adresine, belge
+  içeriği göndermeden.
+- **Denetim:** `NETWORK_MODULES`, `tests/guvenlik/ag_cikisi.py`, ruff `S310`.
+
+### K10. Sırlar ve kişisel bilgi
+
+- Belirteç `secrets` ile üretilir, `secrets.compare_digest` ile karşılaştırılır. PDF parolası
+  yalnız bellekte tutulur, günlüğe yazılmaz.
+- Hata iletisinde ve telefona giden yanıtta host dosya yolu ve kullanıcı adı gösterilmez.
+
+### K11. Dağıtım zinciri
+
+- Bağımlılık `uv.lock` ve `web/package-lock.json` ile sabittir; yeni bağımlılık gerekçeyle ve
+  bakımı süren bir paketle eklenir. CI `pip-audit` ve `npm audit` çalıştırır.
+- Gömülü Python güvenlik desteği süren bir sürümdür; indirilen her şey sabit SHA-256 ile
+  doğrulanır (bilinen borç G-13).
+
+### K12. Kanıtla düzelt, testle kilitle
+
+- Güvenlik düzeltmesinin sırası: zararsız kanıt → eski kodda kırmızıya dönen test →
+  düzeltme → test yeşil → tam takım yeşil → belge.
+- Tehlikeli testler zararsızdır. Ağ için yalnız `127.0.0.1` üzerindeki dinleyici ya da
+  yönlendirilmeyen `192.0.2.1` kullanılır. Dosya sistemi casusu, ağ yoluna dokunulunca kaydedip
+  durur (`tests/test_safepath.py::no_network_fs`). Gerçek veri klasörü kullanılmaz.
+- Bir hata ailesi ikinci kez görülürse bu dosyaya kural ve `test_guvenlik_kurallari.py`'ye engel
+  eklenir.
+
+## Yeni özellik ya da değişiklik: kod yazmadan önce
+
+Planda (ya da commit mesajında) şu altı sorunun cevabı yazılır. Tamamlanma ölçütü: her soru
+cevaplı ve "dokunur" diyen her cevabın yanında uyduğu kuralın numarası var.
+
+1. Girdiyi kim verir? (Tehdit modelindeki hangi kaynak?)
+2. Girdi hangi yorumlayıcıya, motora ya da dosya sistemi çağrısına ulaşır? (K1, K2, K5, K6)
+3. O motor ağa ve diske ne kadar erişebilir? (K6, K9)
+4. Telefon modunda açık mı; açıksa sahip yalıtımı nerede? (K7)
+5. Belirsiz durumda (bulunamadı, okunamadı, sınır aşıldı) ne olur? (K4)
+6. Hangi kanıt testi yazılacak? (K12)
+
+## Açık bulununca
+
+1. Zararsız bir kanıtla doğrula (K12).
+2. Eski kodda kırmızıya dönen testi yaz.
+3. Kök nedeni düzelt ve aynı ailenin diğer yerlerini de tara (aynı çağrı, aynı kalıp).
+4. Testi ve tam takımı yeşile çek.
+5. `GUVENLIK_PLANI.md` günlüğüne ve `CHANGELOG.md`'ye yaz.
+6. Aile tekrar ediyorsa K12'nin son maddesini uygula.
+
+## Otomatik engeller
+
+| Engel | Ne yakalar |
+|---|---|
+| ruff `S` kuralları (`pyproject.toml`) | `shell=True`, tam yolsuz program, güvensiz XML/YAML/pickle, `eval`, sabit parola, `0.0.0.0`, `urlopen` |
+| `tests/test_guvenlik_kurallari.py` | alt süreç ve ağ izin listeleri, kabuk satırına değer gömme, elle tırnak kaçışı, API ucu sınıflandırması |
+| `tests/test_guvenlik_*.py`, `tests/test_safepath.py` | bulunmuş her açığın geri gelmesi |
+| CI (`.github/workflows/ci.yml`) | yukarıdakilerin hepsi, `pip-audit`, `npm audit` |
+
+İstisna gerektiğinde: satırda `# noqa: Sxxx` ve aynı satırda ya da bir üstünde gerekçe; izin
+listesine ekleme yine gerekçeyle. Engel kırmızıya döndüğünde önce kod kurala uydurulur.
+
+## Bilinen borç
+
+Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrıntı ve öneri:
+`GUVENLIK_DENETIM_RAPORU.md`.
+
+- **L-05:** TeX alt süreç ortamı temizlenmiyor (TeX Live `openin_any=p` yok, sırlar motora
+  gidiyor).
+- **Windows TeX:** MiKTeX `\input{//sunucu/...}` ile UNC açabiliyor (Toolia'nın kodunda değil,
+  motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
+- **L-04 (kalan):** LuaTeX sürüm denetimi yok (< 1.17 kabuk yasağını atlatır).
+- **G-06:** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor; `--html` CSP'siz.
+- **G-08:** Ghostscript sıkıştırmada `@dosya` ve `%` çıktı adı.
+- **G-11:** şablonlarda (`/api/md/snippets`) sahip yalıtımı yok.
+- **G-12:** LibreOffice profilinde ölü vekil yok.
+- **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
+- **M-01–M-06, D-01:** bellek ve disk tüketme sınırları, ara katman sırası, PDF aktif içerik
+  temizliği, CSV formül enjeksiyonu, kaldırma betiği, GitHub Actions'ın SHA'ya sabitlenmemesi.
+- **Yalıtım katmanı yok:** motorlar kullanıcı hesabının tüm yetkisiyle çalışıyor. Uzun vadeli
+  hedef: ağsız ve dosya erişimi kısıtlı süreç (Windows AppContainer, Linux bubblewrap).
+
+Kapatılan borç bu listeden silinir ve `GUVENLIK_PLANI.md` günlüğüne yazılır.
+
+## Belgelerin rolü
+
+- **Bu dosya:** kalıcı kurallar. Tek kaynak budur.
+- **`GUVENLIK_PLANI.md`:** geçmiş, gerekçe ve kabul edilen riskler (günlük).
+- **`*_RAPORU.md`:** denetimlerin o günkü anlık görüntüsü.

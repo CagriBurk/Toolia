@@ -247,7 +247,9 @@ def test_reveal_quotes_only_the_path(tmp_path, monkeypatch):
     monkeypatch.setattr(native.subprocess, "Popen", lambda cmd, **kw: calls.append(cmd))
     target = tmp_path / "Dışa aktarılanlar" / "abc" / "Ödev — son.pdf"
     native.reveal(target)
-    assert calls == [f'explorer.exe /select,"{target}"']
+    # Gezgin tam yolla: çalışma klasöründeki sahte explorer.exe çalışmasın (G-09)
+    explorer = native.engines.windows_program(native.engines.EXPLORER)
+    assert calls == [f'"{explorer}" /select,"{target}"']
 
 
 def test_pick_folder_returns_choice(tmp_path, monkeypatch):

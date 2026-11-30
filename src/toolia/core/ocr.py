@@ -74,7 +74,7 @@ def _follow(child: subprocess.Popen, page_count: int, report: Progress,
     lines: queue.Queue[str | None] = queue.Queue()
 
     def pump() -> None:
-        assert child.stderr is not None
+        assert child.stderr is not None  # noqa: S101 — yalnız tür daraltma
         for raw in child.stderr:
             lines.put(raw.decode("utf-8", errors="replace").rstrip())
         lines.put(None)

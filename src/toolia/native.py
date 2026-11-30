@@ -116,7 +116,8 @@ def pick_folder(initial: str | None = None, description: str = "Klasör seç") -
     encoded = base64.b64encode(_PICK_SCRIPT.encode("utf-16-le")).decode("ascii")
     try:
         out = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy",
+            [engines.windows_program(engines.POWERSHELL), "-NoProfile", "-NonInteractive", "-STA",
+             "-ExecutionPolicy",
              "Bypass", "-EncodedCommand", encoded],
             capture_output=True, timeout=PICK_TIMEOUT_S, env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
@@ -166,8 +167,8 @@ def reveal(path: Path) -> None:
 def reveal_command(path: Path) -> str:
     """Gezgin'in komut satırı. Liste yerine dize: yolda boşluk varsa (`Dışa aktarılanlar` hep
     var) Python bağımsız değişkenin tamamını tırnağa alır, Gezgin `"/select,…"` biçimini
-    tanımaz ve Belgeler'i açar. Tırnak yalnızca yolu sarmalı."""
-    return f'explorer.exe /select,"{path}"'
+    tanımaz ve Belgeler'i açar. Tırnak yalnızca yolu sarmalı. Gezgin tam yolla (G-09)."""
+    return f'"{engines.windows_program(engines.EXPLORER)}" /select,"{path}"'
 
 
 def export_copy(store, data_dir: Path, file_id: str) -> Path:

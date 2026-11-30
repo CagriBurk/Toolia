@@ -189,7 +189,7 @@ def run_lines(args: Sequence[str], *, timeout: float, on_line: Callable[[str], N
     deadline = time.monotonic() + timeout
     with spawn(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **popen) as proc:
         def pump() -> None:
-            assert proc.stdout is not None
+            assert proc.stdout is not None  # noqa: S101 — yalnız tür daraltma
             try:
                 for raw in iter(proc.stdout.readline, b""):
                     lines.put(raw.decode("utf-8", "replace").rstrip())

@@ -29,7 +29,7 @@ def check(current: str) -> dict:
     req = urllib.request.Request(LATEST_URL, headers={
         "User-Agent": "toolia-guncelleme", "Accept": "application/vnd.github+json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:  # noqa: S310 — sabit https
             data = json.load(resp)
     except urllib.error.HTTPError as e:
         out["message"] = ("Henüz yayımlanmış bir sürüm yok." if e.code == 404 else

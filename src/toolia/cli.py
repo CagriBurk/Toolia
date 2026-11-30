@@ -103,8 +103,8 @@ def serve(
     if lan:
         settings.lan = True
     if settings.lan:
-        settings.host = "0.0.0.0"
-    local_host = "127.0.0.1" if settings.host == "0.0.0.0" else settings.host
+        settings.host = "0.0.0.0"  # noqa: S104 — telefon modu: bilerek yerel ağa açık
+    local_host = "127.0.0.1" if settings.host == "0.0.0.0" else settings.host  # noqa: S104
     url = f"http://{local_host}:{settings.port}"
     browser = settings.open_browser and not no_browser
 
@@ -222,7 +222,8 @@ def _port_in_use(host: str, port: int) -> bool:
 
 def _is_our_server(url: str) -> bool:
     try:
-        with urllib.request.urlopen(f"{url}/api/health", timeout=2) as resp:
+        # S310: adres her zaman kendi http://127.0.0.1:<port> sunucumuz
+        with urllib.request.urlopen(f"{url}/api/health", timeout=2) as resp:  # noqa: S310
             return json.load(resp).get("app") == "toolia"
     except (OSError, ValueError):
         return False

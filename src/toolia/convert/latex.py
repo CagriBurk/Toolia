@@ -979,7 +979,8 @@ def unsafe_bib_sources(bcf: Path) -> list[str]:
         return ["(.bcf içinde DOCTYPE/ENTITY/XInclude)"]
     try:
         data.decode("utf-8")
-        root = ElementTree.fromstring(data)
+        # S314: DOCTYPE/ENTITY/XInclude yukarıda reddedildi; expat dış varlık çözmez, boyut sınırlı.
+        root = ElementTree.fromstring(data)  # noqa: S314
     except (UnicodeDecodeError, ElementTree.ParseError, ValueError):
         return ["(.bcf XML olarak okunamadı)"]
     bad = []

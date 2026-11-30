@@ -67,7 +67,8 @@ def message_box(text: str, title: str = "Toolia", error: bool = True) -> None:
 
 def is_our_server(url: str, timeout: float = 2) -> bool:
     try:
-        with urllib.request.urlopen(f"{url}/api/health", timeout=timeout) as resp:
+        # S310: adres her zaman kendi http://127.0.0.1:<port> sunucumuz
+        with urllib.request.urlopen(f"{url}/api/health", timeout=timeout) as resp:  # noqa: S310
             return json.load(resp).get("app") == "toolia"
     except (OSError, ValueError):
         return False
@@ -195,7 +196,7 @@ def open_window(settings: Settings, url: str) -> subprocess.Popen | None:
         from toolia.kurulum import spawn_detached
 
         if engines.on_windows():
-            spawn_detached(["cmd", "/c", "start", "", url])
+            spawn_detached([engines.windows_program(engines.CMD), "/c", "start", "", url])
         elif xdg := engines.find_on_path("xdg-open"):
             spawn_detached([str(xdg), url])
         else:
@@ -291,8 +292,9 @@ class _Server:
         self.app.state.restart = self.restart.set
         # Telefon modu: yerel ağdan da dinler. Pencere yine 127.0.0.1'e bağlanır.
         if settings.lan:
-            host = "0.0.0.0"
-        self.url = f"http://{'127.0.0.1' if host == '0.0.0.0' else host}:{settings.port}"
+            host = "0.0.0.0"  # noqa: S104 — telefon modu: bilerek yerel ağa açık
+        local = "127.0.0.1" if host == "0.0.0.0" else host  # noqa: S104
+        self.url = f"http://{local}:{settings.port}"
         # Kapanışta açık bağlantı (ör. bir işin canlı durum akışı) süresiz beklenmez: süre dolunca
         # uvicorn onları keser, lifespan kapanışı (temizlik iş parçacığı, iş kuyruğu) yine çalışır.
         # Yoksa yeniden başlatmada eski sunucu yarı açık kalırdı (stop() 15 sn bekleyip bırakır).

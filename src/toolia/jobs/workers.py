@@ -204,7 +204,7 @@ def pdf_to_images(store, settings, req, report, tmp: Path, job_id) -> WorkResult
     return WorkResult(outputs, notes)
 
 
-_NO_PASSWORD_NOTE = "Kaynak PDF şifreli ama {} dosyası şifre taşımaz."
+_NO_PASSWORD_NOTE = "Kaynak PDF şifreli ama {} dosyası şifre taşımaz."  # noqa: S105 — ileti
 
 
 def pdf_to_word(store, settings, req, report, tmp: Path, job_id) -> WorkResult:

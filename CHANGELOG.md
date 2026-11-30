@@ -3,6 +3,12 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Kalıcı güvenlik kuralları (`GUVENLIK_KURALLARI.md`) ve bunları denetleyen otomatik engeller
+  (ruff güvenlik kuralları, kural testleri) eklendi; kod yazan ajanlar kuralları her oturumda
+  görüyor.
+- Windows'un kendi programları (PowerShell, cmd, Gezgin) artık tam yolla çağrılıyor: komut satırı
+  bir klasörde çalışırken oraya bırakılmış aynı adlı sahte program çalışabiliyordu. PATH'te
+  `.bat`/`.cmd` sarmalayıcıları motor olarak kullanılmıyor.
 - Paylaşılan bilgisayarda başka bir kullanıcının oturum çerezini alması engellendi: süreç
   sahibi denetimi `X-Forwarded-For` başlığıyla atlatılabiliyordu. Sunucu artık bu başlığa
   bakmıyor; denetim emin olamadığında reddediyor ve Linux'ta da çalışıyor.

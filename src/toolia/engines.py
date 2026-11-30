@@ -67,6 +67,21 @@ def on_windows() -> bool:
     return os.name == "nt"
 
 
+# Windows'un kendi programları; `windows_program` ile tam yola çevrilir.
+POWERSHELL = ("System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+CMD = ("System32", "cmd.exe")
+EXPLORER = ("explorer.exe",)
+IE4UINIT = ("System32", "ie4uinit.exe")
+
+
+def windows_program(rel: tuple[str, ...]) -> str:
+    """Windows programının tam yolu (`C:\\Windows\\System32\\cmd.exe`). Adıyla çağrılan program
+    önce çalışma klasöründe aranır: komut satırı İndirilenler'de çalışırken oraya bırakılmış
+    sahte `powershell.exe` çalışırdı (GUVENLIK_DENETIM_RAPORU.md, G-09)."""
+    root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or "C:\\Windows"
+    return str(Path(root, *rel))
+
+
 def _hint(windows: str, linux: str) -> str:
     """Eksik motor için kurulum ipucu (Linux'ta Debian/Ubuntu paket adları)."""
     return windows if on_windows() else linux
@@ -157,11 +172,14 @@ def find_on_path(name: str) -> Path | None:
     """PATH'te arar ama `shutil.which`'ten farklı olarak ÇALIŞMA KLASÖRÜNE BAKMAZ. Windows'ta
     `shutil.which` (Python 3.11) önce o anki klasörü dener: komut satırı İndirilenler'de
     çalışırken oraya bırakılmış sahte bir `soffice.com` gerçek LibreOffice'in önüne geçiyordu
-    (GUVENLIK_PLANI.md, adım 6). Göreli PATH girdileri de (`.`) atlanır."""
+    (GUVENLIK_PLANI.md, adım 6). Göreli PATH girdileri de (`.`) atlanır.
+
+    Windows'ta yalnız `.exe` ve `.com`: `.bat`/`.cmd` sarmalayıcısını Python gizlice
+    `cmd.exe /c` ile çalıştırır ve dosya adındaki `&`, `%`, `^` komut olur (BatBadBut;
+    GUVENLIK_DENETIM_RAPORU.md, G-09)."""
     exts = [""]
     if os.name == "nt" and not Path(name).suffix:
-        exts = [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
-                if e]
+        exts = [".exe", ".com"]
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         entry = entry.strip().strip('"')
         if not entry or not os.path.isabs(entry):
