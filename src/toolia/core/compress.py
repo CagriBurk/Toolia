@@ -115,9 +115,16 @@ _GS_PAGE = re.compile(r"^Page (\d+)$")
 
 
 def _ghostscript(gs: str, src: Path, out: Path, report: Progress | None = None) -> bool:
-    """Ghostscript `/ebook`. `-dQUIET` yok: sayfa satırları ("Page 12") ilerleme olarak okunur."""
+    """Ghostscript `/ebook`. `-dQUIET` yok: sayfa satırları ("Page 12") ilerleme olarak okunur.
+    `out` geçici klasörde, adı sabit (`gs.pdf`): Ghostscript orada çalışır."""
+    if "%" in out.name or out.name.startswith(("-", "@")):
+        raise ValueError(f"Ghostscript çıktı adı güvenli değil: {out.name}")
+    # Girdi `-f` ve tam yolla: `@belge.pdf` adını Ghostscript seçenek dosyası, `-x.pdf`'i seçenek
+    # sanardı. Çıktı geçici klasörde sabit adla: yoldaki `%` biçim belirteci sayılırdı
+    # (GUVENLIK_DENETIM_RAPORU.md, G-08).
     args = [gs, "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.6", "-dPDFSETTINGS=/ebook",
-            "-dNOPAUSE", "-dBATCH", "-dSAFER", f"-sOutputFile={out}", str(src)]
+            "-dNOPAUSE", "-dBATCH", "-dSAFER", f"-sOutputFile={out.name}", "-f",
+            str(src.absolute())]
     total = [0]
 
     def on_line(line: str) -> None:
@@ -128,7 +135,7 @@ def _ghostscript(gs: str, src: Path, out: Path, report: Progress | None = None) 
             report(n / total[0], f"Ghostscript ile ek deneme: sayfa {n}/{total[0]}")
 
     try:  # iptal (proc.Cancelled) yukarı geçer; süreç ağacı öldürülür
-        code, tail = proc.run_lines(args, timeout=GS_TIMEOUT_S, on_line=on_line)
+        code, tail = proc.run_lines(args, timeout=GS_TIMEOUT_S, on_line=on_line, cwd=out.parent)
     except (OSError, proc.TimedOut):
         return False
     if code != 0 or not out.is_file():

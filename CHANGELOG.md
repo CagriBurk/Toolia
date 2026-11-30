@@ -3,6 +3,8 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Güçlü sıkıştırmada Ghostscript, `@` ya da `-` ile başlayan dosya adını seçenek sanabiliyordu;
+  yolda `%` olunca çıktı bozuluyordu. Dosya artık her zaman dosya olarak veriliyor.
 - LaTeX derlemesi artık kullanıcının ortam değişkenlerini (ör. API anahtarları) TeX'e
   geçirmiyor; bir belge LuaLaTeX ile bunları okuyup PDF'e yazabiliyordu. Linux'ta (TeX Live) TeX
   artık proje dışındaki dosyaları (`/etc/...`, `../`) okuyamıyor; alt klasördeki ana dosya üst

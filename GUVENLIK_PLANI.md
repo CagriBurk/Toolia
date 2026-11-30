@@ -376,3 +376,6 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     `../` başvurusu da engelleniyor, kullanıcıya ipucu gösteriliyor (`outside_project_hint`).
     MiKTeX `openin_any`'yi yok sayar (Windows'ta TeX'in dosya okuması açık kalan risk). Projeye
     konan `dvipdfmx.cfg` ile komut çalıştırma MiKTeX'te denendi, çalışmadı.
+  - **G-08 (2026-11-30):** `compress._ghostscript` girdiyi `-f <tam yol>`, çıktıyı geçici
+    klasörde `-sOutputFile=gs.pdf` (cwd) ile veriyor. Eski kodla `@belge.pdf`, `-dNOSAFER.pdf` ve
+    `%` içeren klasörde derleme başarısızdı (testte); yenisinde üçü de sıkıştırılıyor.

@@ -197,3 +197,26 @@ def test_ocr_child_ignores_modules_in_working_directory(tmp_path: Path, monkeypa
     r = subprocess.run([sys.executable, "-P", "-c", "import zz_ocr_kacirma"], cwd=tmp_path,
                        capture_output=True)
     assert r.returncode == 1 and b"ModuleNotFoundError" in r.stderr
+
+
+@pytest.mark.skipif(not GHOSTSCRIPT.path, reason="Ghostscript yok")
+@pytest.mark.parametrize("name", ["@belge.pdf", "-dNOSAFER.pdf", "yuzde%d.pdf"])
+def test_g08_ghostscript_takes_odd_names_as_files(tmp_path: Path, monkeypatch, name: str):
+    """G-08: girdi `str(src)` olarak veriliyordu: `@belge.pdf` seçenek dosyası, `-dNOSAFER.pdf`
+    seçenek sayılırdı. Çıktı yolundaki `%` da biçim belirtecidir. Artık `-f` ve tam yol."""
+    work = tmp_path / "yuzde%d klasor"
+    out_dir = tmp_path / "cikti"
+    work.mkdir()
+    out_dir.mkdir()
+    fx.numbered(work / name, 2)
+    monkeypatch.chdir(work)
+    seen = []
+    real = compress.proc.run_lines
+    monkeypatch.setattr(compress.proc, "run_lines",
+                        lambda args, **kw: seen.append((args, kw)) or real(args, **kw))
+    assert compress._ghostscript(GHOSTSCRIPT.path, Path(name), out_dir / "gs.pdf")
+    args, kw = seen[0]
+    assert args[-2:] == ["-f", str(work / name)] and "-sOutputFile=gs.pdf" in args
+    assert kw["cwd"] == out_dir
+    with pymupdf.open(out_dir / "gs.pdf") as doc:
+        assert doc.page_count == 2

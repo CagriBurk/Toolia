@@ -206,7 +206,6 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
 - **L-04 (kalan):** LuaTeX sürüm denetimi yok (< 1.17 kabuk yasağını atlatır).
 - **G-06:** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor; `--html` CSP'siz.
-- **G-08:** Ghostscript sıkıştırmada `@dosya` ve `%` çıktı adı.
 - **G-11:** şablonlarda (`/api/md/snippets`) sahip yalıtımı yok.
 - **G-12:** LibreOffice profilinde ölü vekil yok.
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
