@@ -509,6 +509,7 @@ _LAYOUT_LABELS = {
     "crop": ("Kenar boşlukları kırpılıyor", "kirpilmis"),
     "poster": ("Poster parçalarına bölünüyor", "poster"),
     "resize": ("Sayfa boyutu değiştiriliyor", "boyut"),
+    "booklet": ("Kitapçık diziliyor", "kitapcik"),
 }
 
 
@@ -538,6 +539,12 @@ def layout(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             path, out, spec=req.spec, paper=req.paper, orientation=req.orientation,
             poster_cols=req.poster_cols, poster_rows=req.poster_rows,
             overlap_mm=req.overlap_mm, margin_mm=req.margin_mm, password=pw, on_progress=progress,
+        )
+    elif req.mode == "booklet":
+        layoutlib.booklet_pdf(
+            path, out, spec=req.spec, paper=req.paper, binding=req.binding,
+            margin_mm=req.margin_mm, gap_mm=req.gap_mm, border=req.border,
+            password=pw, on_progress=progress,
         )
     else:
         layoutlib.resize_pages_pdf(
@@ -624,7 +631,8 @@ def tex_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     notes += found
     result = compile_project(root, main, tmp / "cikti.pdf", tex=status.path,
                              engine=req.engine, on_progress=report,
-                             ghostscript=engines.detect_ghostscript(settings).path)
+                             ghostscript=engines.detect_ghostscript(settings).path,
+                             offline=req.offline)
     default = (_stem(zips[0]) if len(zips) == 1 and not req.main
                else safe_filename(main.stem, fallback="belge", max_len=STEM_MAX))
     meta = store.add_file(result.output, _out_name(req.name, default), job_id=job_id)
