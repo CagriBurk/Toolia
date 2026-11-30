@@ -32,9 +32,9 @@ $owner = New-Object System.Windows.Forms.Form
 $owner.TopMost = $true
 $owner.ShowInTaskbar = $false
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description = '__ACIKLAMA__'
+$d.Description = $env:TOOLIA_ACIKLAMA
 $d.ShowNewFolderButton = $false
-$start = '__BASLANGIC__'
+$start = $env:TOOLIA_BASLANGIC
 if ($start -and (Test-Path -LiteralPath $start -PathType Container)) { $d.SelectedPath = $start }
 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $d.SelectedPath }
 """
@@ -61,10 +61,6 @@ def is_available() -> bool:
     return any(engines.find_on_path(t) for t in ("zenity", "kdialog", "dbus-send", "xdg-open"))
 
 
-def _ps_literal(text: str) -> str:
-    return text.replace("'", "''")
-
-
 def _clean_env() -> dict:
     # pwsh içinden çağrılan powershell.exe devraldığı PSModulePath ile modül yükleyemez (#57).
     env = dict(os.environ)
@@ -75,7 +71,8 @@ def _clean_env() -> dict:
 def _pick_folder_linux(initial: str | None, description: str) -> str | None:
     if not _has_display():
         raise NativeUnavailableError()
-    start = initial if initial and Path(initial).is_dir() else None
+    # Tam yol: `-` ile başlayan göreli klasör adı kdialog'a seçenek gibi geçmesin.
+    start = str(Path(initial).resolve()) if initial and Path(initial).is_dir() else None
     if zenity := engines.find_on_path("zenity"):
         cmd = [str(zenity), "--file-selection", "--directory", f"--title={description}"]
         if start:
@@ -102,14 +99,19 @@ def pick_folder(initial: str | None = None, description: str = "Klasör seç") -
     """Masaüstünün klasör seçme penceresini açar; seçilen yol ya da vazgeçilirse None."""
     if not engines.on_windows():
         return _pick_folder_linux(initial, description)
-    script = (_PICK_SCRIPT.replace("__ACIKLAMA__", _ps_literal(description))
-              .replace("__BASLANGIC__", _ps_literal(initial or "")))
-    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    # Değerler betiğe gömülmez, ortam değişkeniyle geçer. Önceden tek tırnak ikilenerek
+    # gömülüyordu; PowerShell `’` (U+2018–U+201B) karakterlerini de dize sonu sayar, böyle bir
+    # karakter taşıyan `initial` dizeden çıkıp komut çalıştırabiliyordu
+    # (GUVENLIK_DENETIM_RAPORU.md, G-01).
+    env = _clean_env()
+    env["TOOLIA_ACIKLAMA"] = description
+    env["TOOLIA_BASLANGIC"] = initial or ""
+    encoded = base64.b64encode(_PICK_SCRIPT.encode("utf-16-le")).decode("ascii")
     try:
         out = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy",
              "Bypass", "-EncodedCommand", encoded],
-            capture_output=True, timeout=PICK_TIMEOUT_S, env=_clean_env(),
+            capture_output=True, timeout=PICK_TIMEOUT_S, env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
     except subprocess.TimeoutExpired:
         return None

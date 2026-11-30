@@ -81,16 +81,28 @@ def _ask(question: str) -> bool:
 
 # --- Windows kısayolları (WScript.Shell) ------------------------------------------------------
 
-def _powershell(script: str) -> None:
+class _PsValues:
+    """PowerShell betiğine değer gömmeden geçirir: her değer bir ortam değişkenine konur, betikte
+    `$env:TOOLIA_PS_<n>` yazılır. Önceden tek tırnak ikilenerek gömülüyordu; PowerShell `’`
+    (U+2018–U+201B) karakterlerini de dize sonu sayar, kurulum klasörünün yolunda böyle bir
+    karakter dizeden çıkıp komut çalıştırabilirdi (GUVENLIK_DENETIM_RAPORU.md, G-01)."""
+
+    def __init__(self) -> None:
+        self.env: dict[str, str] = {}
+
+    def __call__(self, value: str | Path) -> str:
+        name = f"TOOLIA_PS_{len(self.env)}"
+        self.env[name] = str(value)
+        return f"$env:{name}"
+
+
+def _powershell(script: str, values: _PsValues) -> None:
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     # PowerShell 7'den devralınan PSModulePath Windows PowerShell'in modüllerini bozar.
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    env.update(values.env)
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
                    check=True, creationflags=NO_WINDOW, capture_output=True, env=env)
-
-
-def _ps_str(value: str | Path) -> str:
-    return "'" + str(value).replace("'", "''") + "'"
 
 
 def shortcut_paths() -> dict[str, Path]:
@@ -153,25 +165,26 @@ def create_shortcuts(target: Path) -> None:
     for key, path in links.items():
         if key.startswith("eski_"):
             path.unlink(missing_ok=True)
+    v = _PsValues()
     lines = ["$s = New-Object -ComObject WScript.Shell"]
     for key in ("masaustu", "baslat"):
-        lines += [f"$l = $s.CreateShortcut({_ps_str(links[key])})",
-                  f"$l.TargetPath = {_ps_str(pyw)}",
-                  "$l.Arguments = '-I -m toolia uygulama'",
-                  f"$l.WorkingDirectory = {_ps_str(target)}",
-                  f"$l.IconLocation = {_ps_str(str(icon) + ',0')}",
-                  "$l.Description = 'Toolia: çevrimdışı PDF ve dosya araçları'",
+        lines += [f"$l = $s.CreateShortcut({v(links[key])})",
+                  f"$l.TargetPath = {v(pyw)}",
+                  f"$l.Arguments = {v('-I -m toolia uygulama')}",
+                  f"$l.WorkingDirectory = {v(target)}",
+                  f"$l.IconLocation = {v(str(icon) + ',0')}",
+                  f"$l.Description = {v('Toolia: çevrimdışı PDF ve dosya araçları')}",
                   "$l.Save()"]
     for key, (kind, description) in SENDTO_COMMANDS.items():
-        lines += [f"$l = $s.CreateShortcut({_ps_str(links[key])})",
-                  f"$l.TargetPath = {_ps_str(py)}",
-                  f"$l.Arguments = {_ps_str(sendto_arguments(kind))}",
-                  f"$l.WorkingDirectory = {_ps_str(target)}",
-                  f"$l.IconLocation = {_ps_str(str(icon) + ',0')}",
+        lines += [f"$l = $s.CreateShortcut({v(links[key])})",
+                  f"$l.TargetPath = {v(py)}",
+                  f"$l.Arguments = {v(sendto_arguments(kind))}",
+                  f"$l.WorkingDirectory = {v(target)}",
+                  f"$l.IconLocation = {v(str(icon) + ',0')}",
                   "$l.WindowStyle = 7",
-                  f"$l.Description = {_ps_str(description)}",
+                  f"$l.Description = {v(description)}",
                   "$l.Save()"]
-    _powershell("\n".join(lines))
+    _powershell("\n".join(lines), v)
     refresh_icon_cache()
 
 

@@ -306,3 +306,12 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     (`%00` de artık 500 vermiyor). `/assets`'i Starlette sunuyor; mutlak yolları kendisi
     reddediyor, testte doğrulandı. Not: geliştirmede `web/public`'e yeni dosya eklenirse
     sunucu yeniden başlatılmalı.
+  - **G-01, PowerShell enjeksiyonu:** `native.pick_folder`, `kurulum.create_shortcuts` ve
+    `paket/derle.py:check_signature` değerleri `'` ikilenerek betiğe gömüyordu; Windows
+    PowerShell 5.1 `‘ ’ ‚ ‛` (U+2018–U+201B) karakterlerini de dize sonu sayar. `’` içeren yol
+    dizeden çıkıp `-ExecutionPolicy Bypass` altında komut çalıştırıyordu (kısayol testinde
+    eski kodla `ni pwned` gerçekten çalıştı). Betikler artık sabit, değerler ortam
+    değişkeniyle (`$env:TOOLIA_...`) geçiyor. `/api/pick-folder` zaten `require_local` ve
+    oturum istiyordu: tek başına değil, oturum çalma ya da XSS ile zincirde tehlikeliydi.
+    Linux'ta kdialog'a başlangıç klasörü tam yol olarak veriliyor (`-` ile başlayan ad seçenek
+    sanılmasın).

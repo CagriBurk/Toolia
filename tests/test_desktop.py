@@ -374,21 +374,25 @@ def test_create_and_remove_shortcuts(tmp_path, monkeypatch):
     monkeypatch.setattr(kurulum, "shortcut_paths", lambda: links)
     refreshed = []
     monkeypatch.setattr(kurulum, "refresh_icon_cache", lambda: refreshed.append(1))
-    target = tmp_path / "Programs" / "Toolia"
+    # Yolda `’` (U+2019): PowerShell onu da dize sonu sayar. Değer betiğe gömülseydi `ni pwned`
+    # (New-Item) çalışıp çalışma klasöründe dosya oluştururdu (GUVENLIK_DENETIM_RAPORU.md, G-01).
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "Programs" / "Çağrı'nın a’; ni pwned; ’ Toolia"
     versioned = target / "simgeler" / "toolia-0.12.2.ico"  # sürüm adlı simge (önbellek)
     versioned.parent.mkdir(parents=True)
     versioned.write_bytes(b"ico")
     kurulum.create_shortcuts(target)
+    assert not (tmp_path / "pwned").exists(), "yol PowerShell komutu olarak çalıştı"
     assert refreshed == [1]  # Windows simge önbelleği yenilendi
     assert not links["eski_masaustu"].exists()
     assert all(p.is_file() for k, p in links.items() if not k.startswith("eski_"))
     # Kısayolu Windows'un okuduğu gibi geri oku: hedef, pencere biçimi, simge
-    script = (f"$l = (New-Object -ComObject WScript.Shell).CreateShortcut("
-              f"{kurulum._ps_str(links['gonder_jpg'])}); "
+    script = ("$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KISAYOL); "
               "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
               "\"$($l.TargetPath)|$($l.Arguments)|$($l.WindowStyle)|$($l.IconLocation)|"
               "$($l.Description)\"")
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    env["KISAYOL"] = str(links["gonder_jpg"])
     out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                          capture_output=True, encoding="utf-8", check=True, env=env).stdout
     lnk_target, args, style, icon, desc = out.strip().split("|")
@@ -665,6 +669,66 @@ def test_linux_message_box_uses_zenity(monkeypatch):
     monkeypatch.setattr(desktop.subprocess, "run", lambda args, **kw: calls.append(args))
     desktop.message_box("Hata oluştu", title="Toolia", error=True)
     assert calls and "--error" in calls[0] and "--text=Hata oluştu" in calls[0]
+
+
+def test_windows_pick_folder_passes_values_outside_the_script(monkeypatch):
+    """Klasör seçme betiği sabittir; başlangıç klasörü ve açıklama ortam değişkeniyle geçer.
+    Önceden `'` ikilenerek gömülüyordu, `’` (U+2019) dizeden çıkıp komut çalıştırıyordu
+    (GUVENLIK_DENETIM_RAPORU.md, G-01)."""
+    import base64
+
+    from toolia import native
+
+    monkeypatch.setattr(engines, "on_windows", lambda: True)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw["env"]))
+        return subprocess.CompletedProcess(cmd, 0, b"C:\\Notlar\r\n", b"")
+
+    monkeypatch.setattr(native.subprocess, "run", fake_run)
+    evil = r"C:\a’; ni pwned; ’"
+    assert native.pick_folder(evil, "Kasa’yı seç") == r"C:\Notlar"
+    cmd, env = calls[0]
+    script = base64.b64decode(cmd[cmd.index("-EncodedCommand") + 1]).decode("utf-16-le")
+    assert script == native._PICK_SCRIPT and "pwned" not in script
+    assert env["TOOLIA_BASLANGIC"] == evil and env["TOOLIA_ACIKLAMA"] == "Kasa’yı seç"
+    assert "PSModulePath" not in env
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell")
+def test_pick_folder_script_reads_values_as_data(tmp_path, monkeypatch):
+    """Betiğin değer okuyan kısmı gerçek PowerShell'de: `’` içeren klasör adı veri kalır."""
+    from toolia import native
+
+    head = native._PICK_SCRIPT.split("if ($d.ShowDialog")[0]  # pencere açılmadan
+    script = head + '"$start|$($d.SelectedPath)|$($d.Description)"'
+    folder = tmp_path / "a’; ni pwned; ’"
+    folder.mkdir()
+    monkeypatch.chdir(tmp_path)
+    env = native._clean_env()
+    env.update(TOOLIA_BASLANGIC=str(folder), TOOLIA_ACIKLAMA="Kasa’yı seç")
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                         capture_output=True, encoding="utf-8", env=env, check=True).stdout
+    assert out.strip() == f"{folder}|{folder}|Kasa’yı seç"
+    assert not (tmp_path / "pwned").exists()
+
+
+def test_linux_kdialog_gets_an_absolute_start_folder(tmp_path, monkeypatch):
+    """`-` ile başlayan göreli klasör adı kdialog'a seçenek olarak geçmez."""
+    from toolia import native
+
+    monkeypatch.setattr(engines, "on_windows", lambda: False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(native.engines, "find_on_path",
+                        lambda n: Path("/usr/bin/kdialog") if n == "kdialog" else None)
+    calls = []
+    monkeypatch.setattr(native.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 1, b"", b""))
+    (tmp_path / "--help").mkdir()
+    monkeypatch.chdir(tmp_path)
+    native.pick_folder("--help", "Seç")
+    assert calls[0][2] == str((tmp_path / "--help").resolve())
 
 
 def test_linux_native_pick_folder_and_reveal(tmp_path, monkeypatch):

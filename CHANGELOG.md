@@ -10,6 +10,10 @@
   Windows'un ağ paylaşımına bağlanmasını ve parola özetini (NTLMv2) göndermesini
   sağlayabiliyordu. Arayüz dosyaları artık açılışta bir kez listeleniyor; istekteki yol
   dosya sisteminde hiç aranmıyor.
+- Klasör seçme penceresi, masaüstü kısayolları ve paket imza denetimi PowerShell'e yolları
+  artık betiğin içine yazarak değil ayrı değer olarak veriyor. Yolda tipografik kesme işareti
+  (`’`) olunca PowerShell onu dize sonu sayıyor ve yolun geri kalanını komut olarak
+  çalıştırabiliyordu.
 
 ## 0.15.0 — 2026-11-28
 
