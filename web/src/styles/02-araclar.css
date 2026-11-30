@@ -655,13 +655,29 @@ button.action {
   justify-self: stretch;
 }
 
-.convert-targets.seg-track {
+.convert-targets.seg-track,
+.resize-presets.seg-track {
   flex-wrap: wrap;
 }
 
-.convert-targets.seg-track button {
+.convert-targets.seg-track button,
+.resize-presets.seg-track button {
   flex: 1 1 auto;
   min-width: 72px;
+}
+
+.resize-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.resize-custom .input {
+  width: 132px;
+}
+
+.field > .resize-error {
+  color: var(--bad);
 }
 
 .color-control {

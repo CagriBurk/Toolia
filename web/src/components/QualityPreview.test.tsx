@@ -173,18 +173,38 @@ describe("QualityPreview bileşeni", () => {
 
     expect(drawImage).toHaveBeenCalledWith(createdImages[0], 0, 0, 600, 400);
     expect(toBlobMock).toHaveBeenLastCalledWith(expect.any(Function), "image/webp", 0.8);
+    expect(host.textContent).toContain("1200×800 → 600×400 px");
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
 
-    // Kalite değişince önceki objectURL hemen serbest bırakılır.
-    act(() => root.render(<QualityPreview file={file} target=".webp" quality={40} maxSide={600} />));
+    // maxSide değişince yeni boyutla yeniden kodlar ve boyut bilgisini canlı günceller.
+    act(() => root.render(<QualityPreview file={file} target=".webp" quality={80} maxSide={300} />));
     act(() => vi.advanceTimersByTime(PREVIEW_DEBOUNCE_MS));
+    expect(drawImage).toHaveBeenLastCalledWith(createdImages[0], 0, 0, 300, 200);
+    expect(host.textContent).toContain("1200×800 → 300×200 px");
     expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview-1");
 
+    // Kalite değişince önceki objectURL hemen serbest bırakılır.
+    act(() => root.render(<QualityPreview file={file} target=".webp" quality={40} maxSide={300} />));
+    act(() => vi.advanceTimersByTime(PREVIEW_DEBOUNCE_MS));
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(3);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview-2");
+
     // Bileşen kaldırılınca son objectURL de serbest bırakılır.
     act(() => root.unmount());
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview-2");
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview-3");
+  });
+
+  it("maxSide orijinal uzun kenardan büyükse büyütmez ve küçültme rozeti göstermez", () => {
+    const file = { id: "p3", name: "kucuk.png", kind: "image" as const, size: 10000 };
+    act(() => root.render(<QualityPreview file={file} target=".jpg" quality={80} maxSide={1920} />));
+    act(() => createdImages[0].onload?.());
+    act(() => vi.advanceTimersByTime(PREVIEW_DEBOUNCE_MS));
+
+    expect(drawImage).toHaveBeenCalledWith(createdImages[0], 0, 0, 1200, 800);
+    expect(host.querySelector(".qp-dims")).toBeNull();
+    expect(host.textContent).toContain("1200×800");
   });
 
   it("resim yükleme veya toBlob hatasında sessizce bilgi notuna düşer", () => {

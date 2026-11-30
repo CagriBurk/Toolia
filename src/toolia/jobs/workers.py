@@ -350,7 +350,7 @@ def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             results[i] = TooliaError(f"'{m.name}' {fmt} biçimine çevrilemez.")
             continue
         outs[i] = tmp / f"{i:04d}{req.target}"
-        if same_format(ext) == req.target:  # karışık seçimde zaten hedef biçimde olan
+        if same_format(ext) == req.target and not (m.kind == "image" and req.max_side is not None):
             shutil.copyfile(store.path(m.id), outs[i])
             results[i] = [f"Zaten {fmt}; olduğu gibi alındı."]
             continue
@@ -363,7 +363,8 @@ def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             report(0.9 * len(results) / total, f"{len(results) + 1}/{total}: {metas[i].name}")
             try:
                 results[i] = convert_image(store.path(metas[i].id), outs[i], target=req.target,
-                                           quality=req.quality, background=req.background)
+                                           quality=req.quality, background=req.background,
+                                           max_side=req.max_side)
             except TooliaError as e:
                 results[i] = e
 
