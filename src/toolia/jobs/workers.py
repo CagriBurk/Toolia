@@ -84,6 +84,7 @@ def run(manager, req, report: Report, job_id: str) -> WorkResult:
         "pdf_to_images": pdf_to_images,
         "pdf_to_word": pdf_to_word,
         "pdf_to_excel": pdf_to_excel,
+        "pdf_to_md": pdf_to_md,
         "md_to_pdf": md_to_pdf,
         "office_to_pdf": office_to_pdf,
         "apply": apply,
@@ -230,6 +231,35 @@ def pdf_to_excel(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     notes = [_NO_PASSWORD_NOTE.format("Excel")] if meta.encrypted else []
     return WorkResult([store.add_file(r.output, _out_name(None, _stem(meta), ".xlsx"),
                                       job_id=job_id)], [summary, *r.warnings, *notes])
+
+
+def pdf_to_md(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
+    from toolia.convert.to_markdown import pdf_to_markdown as convert
+
+    meta, path = _require(store, req.file, "pdf")
+    stem = _stem(meta)
+    out_stem = (
+        safe_filename(strip_ext(Path(req.name).name, ".md"), fallback=stem, max_len=STEM_MAX)
+        if req.name
+        else stem
+    )
+    out = tmp / f"{out_stem}.md"
+    pw = req.password or req.passwords.get(req.file)
+    r = convert(
+        path,
+        out,
+        spec=req.pages,
+        extract_images=req.extract_images,
+        password=pw,
+        on_progress=report,
+    )
+    ext = ".zip" if r.is_zip else ".md"
+    name = _out_name(req.name, stem, ext)
+    notes = [_NO_PASSWORD_NOTE.format("Markdown")] if meta.encrypted else []
+    return WorkResult(
+        [store.add_file(r.output, name, job_id=job_id, move=True)],
+        r.warnings + notes,
+    )
 
 
 def md_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:

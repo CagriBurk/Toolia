@@ -351,6 +351,11 @@ export default function JobPanel({ job, error, zipName, summary }: Props) {
                       </button>
                     </>
                   )}
+                  {f.kind === "markdown" && (
+                    <button type="button" className="link-button" onClick={() => navigate("md", { dosya: f.id })}>
+                      {t("Markdown ekranında aç")}
+                    </button>
+                  )}
                   <ContinueMenu files={[f]} />
                   <a className="button primary output-download" href={api.downloadUrl(f.id)}>
                     <Icon icon={Download} size={17} />

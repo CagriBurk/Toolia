@@ -99,6 +99,15 @@ class PdfToExcelRequest(_Base):
     numbers: bool = True
 
 
+class PdfToMarkdownRequest(_Base):
+    type: Literal["pdf_to_md"]
+    file: FileId
+    pages: str = Field(default="", max_length=2000)
+    extract_images: bool = True
+    password: str | None = Field(default=None, max_length=128, exclude=True)
+    name: str | None = None
+
+
 class MdOptionsModel(BaseModel):
     model_config = {"extra": "forbid"}
     theme: Literal["ders", "rapor", "sade"] | None = None
@@ -265,7 +274,8 @@ class InstallEngineRequest(_Base):
 
 JobRequest = Annotated[
     ComposeRequest | MergeRequest | SplitRequest | ImagesToPdfRequest | PdfToImagesRequest
-    | PdfToWordRequest | PdfToExcelRequest | MdToPdfRequest | OfficeToPdfRequest | ApplyRequest
+    | PdfToWordRequest | PdfToExcelRequest | PdfToMarkdownRequest | MdToPdfRequest
+    | OfficeToPdfRequest | ApplyRequest
     | CompressRequest | OcrRequest | LayoutRequest
     | EncryptRequest | DecryptRequest | CleanMetadataRequest | RepairRequest
     | ConvertRequest | InstallEngineRequest | TexToPdfRequest,

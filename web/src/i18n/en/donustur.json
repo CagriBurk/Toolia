@@ -3,9 +3,12 @@
   "Düz metin (.txt)": "Plain text (.txt)",
   "OpenDocument tablo (.ods)": "OpenDocument spreadsheet (.ods)",
   "OpenDocument sunum (.odp)": "OpenDocument presentation (.odp)",
+  "Markdown (.md)": "Markdown (.md)",
 
   "CSV'ye yalnız ilk çalışma sayfasının değerleri yazılır; biçim ve formüller kaybolur.": "Only the values of the first worksheet are written to CSV; formatting and formulas are lost.",
   "Düz metne yalnız yazı aktarılır; biçim, tablo düzeni ve resimler kaybolur.": "Only the text is carried over to plain text; formatting, table layout and images are lost.",
+  "Başlıklar, tablolar, listeler ve kod blokları Markdown'a aktarılır; gömülü görseller varsa ZIP paketi oluşur.": "Headings, tables, lists and code blocks are exported to Markdown; if embedded images are found, a ZIP archive is created.",
+  "Görselleri de çıkar (ZIP paketi)": "Also extract images (ZIP archive)",
 
   "Beyaz": "White",
   "Açık gri": "Light gray",

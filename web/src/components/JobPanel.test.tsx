@@ -245,5 +245,23 @@ describe("JobPanel Devam et menüsü", () => {
     });
     render(<JobPanel job={makeJob({ files: [docx] })} />);
     expect(host.querySelector(".continue-trigger")).toBeNull();
+    expect(host.textContent).not.toContain("Markdown ekranında aç");
+  });
+
+  it("Markdown çıktısı için Markdown ekranında aç düğmesini gösterir ve md rotasına yönlendirir", () => {
+    const md = makeFile({
+      id: "md-1",
+      name: "ders-notu.md",
+      kind: "markdown",
+      page_count: null,
+    });
+    render(<JobPanel job={makeJob({ type: "pdf_to_md", files: [md] })} />);
+
+    const openBtn = [...host.querySelectorAll<HTMLButtonElement>(".output-actions button")].find(
+      (b) => b.textContent === "Markdown ekranında aç",
+    );
+    expect(openBtn).toBeTruthy();
+    act(() => openBtn!.click());
+    expect(navigateMock).toHaveBeenCalledWith("md", { dosya: "md-1" });
   });
 });
