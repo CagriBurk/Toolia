@@ -23,6 +23,7 @@ from toolia.api import (
     routes_files,
     routes_jobs,
     routes_md,
+    routes_recipes,
     routes_settings,
     routes_snippets,
 )
@@ -271,6 +272,7 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     app.include_router(routes_md.router)
     app.include_router(routes_snippets.router)
     app.include_router(routes_content.router)
+    app.include_router(routes_recipes.router)
     app.include_router(routes_settings.router)
     app.mount("/api/md/katex", StaticFiles(directory=MD_ASSETS / "katex"), name="katex")
     _mount_ui(app, WEB_DIST, sessions, lan_mode=settings.lan)

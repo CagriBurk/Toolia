@@ -43,6 +43,7 @@ LIMITS = {
     "pdf_to_word": 1,
     "pdf_to_excel": 1,
     "pdf_to_images": 1,
+    "pipeline": 1,
 }
 # Aynı dış motoru (LibreOffice) kullanan türler tek iş parçacıklı ortak havuzu paylaşır.
 SHARED_POOLS = {

@@ -23,6 +23,7 @@ export const JOB_TYPE_LABEL: Record<string, string> = {
   convert: "Biçim dönüştürme",
   install_engine: "Motor kurulumu",
   tex_to_pdf: "LaTeX → PDF",
+  pipeline: "İş akışı reçetesi",
 };
 
 const ENGINE_NAME: Record<string, string> = { libreoffice: "LibreOffice", miktex: "MiKTeX" };

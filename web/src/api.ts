@@ -153,6 +153,40 @@ export interface FontInfo {
   bold: boolean;
 }
 
+export type PipelineStep =
+  | { type: "ocr"; lang: "tur+eng" | "tur" | "eng" }
+  | { type: "compress"; level: "kayipsiz" | "dengeli" | "guclu" }
+  | { type: "clean_metadata" }
+  | { type: "repair" }
+  | { type: "watermark"; text: string; opacity: number; angle: number }
+  | {
+      type: "page_numbers";
+      position: "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
+      start: number;
+      skip_first: boolean;
+    }
+  | { type: "nup"; per_sheet: 1 | 2 | 4 | 6 | 9 | 16; notes_side: boolean; paper: string }
+  | { type: "booklet"; paper: string; binding: "sol" | "sag" };
+
+export interface Recipe {
+  id: string;
+  name: string;
+  description: string;
+  steps: PipelineStep[];
+  builtin: boolean;
+}
+
+export interface RecipeListResponse {
+  recipes: Recipe[];
+  local: boolean;
+}
+
+export interface RecipeCreateInput {
+  name: string;
+  description?: string;
+  steps: PipelineStep[];
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -264,6 +298,11 @@ export const api = {
     form.append("file", file, name);
     return request<FileMeta>("/api/signatures", { method: "POST", body: form });
   },
+
+  recipes: () => request<RecipeListResponse>("/api/recipes"),
+  saveRecipe: (body: RecipeCreateInput) => request<Recipe>("/api/recipes", json(body)),
+  deleteRecipe: (id: string) =>
+    request<{ ok: boolean }>(`/api/recipes/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 /** İşi canlı izler (SSE). Bağlantı koparsa yoklamaya düşer; yoklama da art arda başarısız olursa

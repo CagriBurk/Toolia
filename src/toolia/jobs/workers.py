@@ -5,6 +5,7 @@ Her çalışan: geçici klasöre (kısa yol) yazar, sonuçları depoya ekler, `W
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import tempfile
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from toolia import access, engines
+from toolia import access, engines, proc
 from toolia.convert.markdown.render import BrowserNotFoundError
 from toolia.core import compress as compresslib
 from toolia.core import content, images, pages, security
@@ -97,6 +98,7 @@ def run(manager, req, report: Report, job_id: str) -> WorkResult:
         "convert": convert,
         "install_engine": install_engine,
         "tex_to_pdf": tex_to_pdf,
+        "pipeline": pipeline,
     }[req.type]
     with tempfile.TemporaryDirectory(prefix="pa-is-", ignore_cleanup_errors=True) as tmp:
         try:
@@ -691,3 +693,175 @@ def install_engine(store, settings, req, report, tmp: Path, job_id) -> WorkResul
             notes.append("MiKTeX kuruldu ama pdflatex bulunamadı; Toolia'yı yeniden başlat.")
     report(0.98, "Motorlar yeniden taranıyor")
     return WorkResult([], notes)
+
+
+_PIPELINE_STEP_LABELS = {
+    "ocr": "Metin tanınıyor (OCR)...",
+    "compress": "Sıkıştırılıyor...",
+    "clean_metadata": "Meta veri temizleniyor...",
+    "repair": "Onarılıyor...",
+    "watermark": "Filigran ekleniyor...",
+    "page_numbers": "Sayfa numarası ekleniyor...",
+    "nup": "Sayfa düzeni uygulanıyor...",
+    "booklet": "Kitapçık diziliyor...",
+}
+
+
+def pipeline(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
+    """PDF → PDF adım zincirini geçici klasörde sırayla çalıştırır; yalnızca son çıktı depoya
+    eklenir."""
+    meta, src_path = _require(store, req.file, "pdf")
+    pw = req.password if req.password is not None else req.passwords.get(req.file)
+    total = len(req.steps)
+    current = src_path
+    current_pw = pw
+    warnings: list[str] = []
+
+    for idx, step in enumerate(req.steps):
+        proc.raise_if_cancelled()
+        step_no = idx + 1
+        label = _PIPELINE_STEP_LABELS.get(step.type, step.type)
+        prefix = f"Adım {step_no}/{total}: {label}"
+        report(idx / total, prefix)
+        nxt = tmp / f"step_{step_no:02d}.pdf"
+
+        def step_report(
+            frac: float,
+            detail: str = "",
+            *,
+            _idx: int = idx,
+            _prefix: str = prefix,
+        ) -> None:
+            proc.raise_if_cancelled()
+            clamped = max(0.0, min(frac, 1.0))
+            overall = (_idx + clamped) / total
+            msg = f"{_prefix} ({detail})" if detail else _prefix
+            report(overall, msg)
+
+        if step.type == "ocr":
+            from toolia.core import ocr as ocrlib
+
+            tess = engines.detect_tesseract(settings)
+            if not tess.available:
+                raise TooliaError(
+                    "OCR için Tesseract bulunamadı. Ayarlar sayfasındaki kurulum komutunu çalıştır."
+                )
+            langs = [lang for lang in step.lang.split("+") if lang]
+            r = ocrlib.ocr(
+                current,
+                nxt,
+                mode="skip",
+                langs=langs,
+                password=current_pw,
+                tesseract=tess.path,
+                ghostscript=engines.detect_ghostscript(settings).path,
+                on_progress=step_report,
+            )
+            warnings.append(
+                f"Adım {step_no} (OCR): {r.page_count} sayfanın {r.pages_with_text} tanesinde "
+                "metin var."
+            )
+            warnings.extend(f"Adım {step_no} (OCR): {w}" for w in r.warnings)
+            current_pw = None
+        elif step.type == "compress":
+            gs = engines.detect_ghostscript(settings).path if step.level == "guclu" else None
+            r = compresslib.compress(
+                current,
+                nxt,
+                step.level,
+                password=current_pw,
+                ghostscript=gs,
+                report=step_report,
+            )
+            if r.kept_original:
+                warnings.append(
+                    f"Adım {step_no} (Sıkıştırma): daha fazla küçülmedi, önceki çıktı korundu "
+                    f"({_size(r.before)})."
+                )
+            else:
+                pct = round((1 - r.after / r.before) * 100) if r.before else 0
+                warnings.append(
+                    f"Adım {step_no} (Sıkıştırma): {_size(r.before)} → {_size(r.after)} "
+                    f"(%{pct} küçüldü)"
+                )
+                current_pw = None
+            for w in r.warnings:
+                if "orijinal korundu" not in w:
+                    warnings.append(f"Adım {step_no} (Sıkıştırma): {w}")
+        elif step.type == "clean_metadata":
+            r = security.clean_metadata(current, nxt, current_pw)
+            warnings.extend(f"Adım {step_no} (Meta veri): {n}" for n in r.notes)
+            current_pw = None
+        elif step.type == "repair":
+            r = security.repair(current, nxt, current_pw)
+            warnings.extend(f"Adım {step_no} (Onarım): {n}" for n in r.notes)
+            current_pw = None
+        elif step.type == "watermark":
+            op = content.WatermarkOp(
+                type="watermark",
+                text=step.text,
+                opacity=step.opacity,
+                angle=step.angle,
+            )
+            r = content.apply_ops(current, nxt, [op], password=current_pw)
+            warnings.extend(f"Adım {step_no} (Filigran): {w}" for w in r.warnings)
+            current_pw = None
+        elif step.type == "page_numbers":
+            op = content.PageNumbersOp(
+                type="page_numbers",
+                position=step.position,
+                start=step.start,
+                skip_first=step.skip_first,
+            )
+            r = content.apply_ops(current, nxt, [op], password=current_pw)
+            warnings.extend(f"Adım {step_no} (Sayfa numarası): {w}" for w in r.warnings)
+            current_pw = None
+        elif step.type == "nup":
+            layoutlib.nup_pdf(
+                current,
+                nxt,
+                paper=step.paper,
+                per_sheet=step.per_sheet,
+                notes_side=step.notes_side,
+                password=current_pw,
+                on_progress=lambda f: step_report(f),
+            )
+            current_pw = None
+        elif step.type == "booklet":
+            layoutlib.booklet_pdf(
+                current,
+                nxt,
+                paper=step.paper,
+                binding=step.binding,
+                password=current_pw,
+                on_progress=lambda f: step_report(f),
+            )
+            current_pw = None
+        else:
+            raise TooliaError(f"Desteklenmeyen reçete adımı: {step.type}")
+
+        proc.raise_if_cancelled()
+        if idx > 0 and current != src_path:
+            with contextlib.suppress(OSError):
+                current.unlink(missing_ok=True)
+        current = nxt
+        report(step_no / total, prefix)
+
+    proc.raise_if_cancelled()
+    if meta.encrypted or pw:
+        warnings.extend(security.keep_encryption(src_path, current, pw))
+
+    if req.recipe_name:
+        suffix = safe_filename(req.recipe_name, fallback="recete", max_len=30)
+        default_name = f"{_stem(meta)}_{suffix}"
+    else:
+        default_name = f"{_stem(meta)}_islenmis"
+    out_name = _out_name(req.name, default_name)
+    out_meta = store.add_file(
+        current,
+        out_name,
+        job_id=job_id,
+        note=req.recipe_name or "İş akışı reçetesi",
+        move=True,
+    )
+    return WorkResult([out_meta], warnings)
