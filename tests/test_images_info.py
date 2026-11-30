@@ -5,6 +5,7 @@ import pytest
 from PIL import Image
 
 from tests.fixtures import make_fixtures as fx
+from toolia import proc
 from toolia.core import images, info
 from toolia.core.pdfio import safe_filename, unique_path
 from toolia.errors import BrokenPdfError, EncryptedPdfError, UnsupportedFileError
@@ -63,6 +64,53 @@ def test_not_an_image(tmp_path):
     bad.write_text("resim değil", encoding="utf-8")  # sistem kodlaması cp1252 olabilir (CI)
     with pytest.raises(UnsupportedFileError, match="resim"):
         images.images_to_pdf([bad], tmp_path / "o.pdf")
+
+
+def test_images_to_pdf_progress_and_immediate_close(tmp_path, monkeypatch):
+    pics = [
+        fx.photo_jpeg(tmp_path / "a.jpg", (200, 150)),
+        fx.photo_jpeg(tmp_path / "b.jpg", (200, 150), exif_orientation=6),
+        fx.transparent_png(tmp_path / "c.png"),
+    ]
+    events: list[tuple[float, str]] = []
+    closed = 0
+    real_close = Image.Image.close
+
+    def tracked_close(self):
+        nonlocal closed
+        closed += 1
+        return real_close(self)
+
+    monkeypatch.setattr(Image.Image, "close", tracked_close)
+    out = images.images_to_pdf(
+        pics,
+        tmp_path / "o.pdf",
+        on_progress=lambda f, m: events.append((f, m)),
+    )
+    assert len(page_sizes(out)) == 3
+    fracs = [f for f, _ in events]
+    assert fracs == sorted(fracs) and len(events) >= 4
+    assert any("1/3" in m for _, m in events) and any("3/3" in m for _, m in events)
+    # EXIF döndürme ve biçim dönüşümüyle üretilen ara PIL nesneleri kapatılmalı
+    assert closed >= 3
+
+
+def test_images_to_pdf_cancels_mid_loop(tmp_path):
+    pics = [fx.photo_jpeg(tmp_path / f"{i}.jpg", (120, 120)) for i in range(4)]
+    out = tmp_path / "iptal.pdf"
+    cancelled = False
+    seen = 0
+
+    def on_progress(_f: float, _m: str) -> None:
+        nonlocal cancelled, seen
+        seen += 1
+        if seen == 2:
+            cancelled = True
+
+    with proc.cancel_scope(lambda: cancelled), pytest.raises(proc.Cancelled):
+        images.images_to_pdf(pics, out, on_progress=on_progress)
+    assert seen == 2
+    assert not out.exists()
 
 
 # --- PDF → resim ------------------------------------------------------------------------

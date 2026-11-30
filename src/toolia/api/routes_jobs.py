@@ -12,6 +12,7 @@ from pydantic import TypeAdapter
 
 from toolia.errors import TooliaError
 from toolia.jobs import JobRequest
+from toolia.jobs.manager import DONE_STATUSES
 from toolia.lan import LOOPBACK_HOSTS
 from toolia.storage import FileNotInStoreError
 
@@ -23,11 +24,17 @@ def _is_local(request: Request) -> bool:
     return (request.client.host if request.client else "") in LOOPBACK_HOSTS
 
 
-def job_view(request: Request, job, files_cache: dict[str, dict] | None = None) -> dict:
+def job_view(
+    request: Request,
+    job,
+    files_cache: dict[str, dict] | None = None,
+    snap: dict | None = None,
+) -> dict:
     """İş + çıktı dosyalarının meta verisi (silinmiş çıktılar atlanır)."""
+    data = request.app.state.jobs.view(job) if snap is None else snap
     files = []
     store = request.app.state.store
-    for fid in job.outputs:
+    for fid in data["outputs"]:
         if files_cache is not None and fid in files_cache:
             files.append(files_cache[fid])
             continue
@@ -38,7 +45,7 @@ def job_view(request: Request, job, files_cache: dict[str, dict] | None = None) 
             files.append(meta_dict)
         except FileNotInStoreError:
             continue
-    return job.view() | {"files": files}
+    return data | {"files": files}
 
 
 @router.post("/jobs")
@@ -79,11 +86,13 @@ async def events(request: Request, job_id: str):
         while True:
             if await request.is_disconnected():
                 return
-            if job.rev != last:
-                last = job.rev
-                payload = job_view(request, job, files_cache)
+            snap = manager.view(job)
+            done = snap["status"] in DONE_STATUSES
+            if snap["rev"] != last:
+                last = snap["rev"]
+                payload = job_view(request, job, files_cache, snap=snap)
                 yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-            if job.done:
+            if done:
                 return
             await asyncio.sleep(0.25)
 

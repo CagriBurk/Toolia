@@ -1,3 +1,4 @@
+import errno
 import io
 import os
 import time
@@ -77,3 +78,40 @@ def test_cleanup_respects_pin(store, tmp_path):
     assert store.cleanup(24) == 1
     assert {m.id for m in store.list()} == {pinned.id, new.id}
     assert not (store.root / ("0" * 32)).exists()
+
+
+def test_add_file_move_same_device(store, tmp_path):
+    src = fx.numbered(tmp_path / "tasinacak.pdf", 2, with_toc=False)
+    expected = src.read_bytes()
+    meta = store.add_file(src, "tasinacak.pdf", move=True)
+    assert not src.exists()
+    assert meta.current.page_count == 2
+    assert store.path(meta.id).read_bytes() == expected
+
+
+def test_add_file_move_cross_device_fallback(store, tmp_path, monkeypatch):
+    src = fx.numbered(tmp_path / "baska_disk.pdf", 2, with_toc=False)
+    expected = src.read_bytes()
+    real_replace = os.replace
+    called = False
+
+    def fake_replace(a, b):
+        nonlocal called
+        if os.fspath(a) == os.fspath(src):
+            called = True
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real_replace(a, b)
+
+    monkeypatch.setattr(os, "replace", fake_replace)
+    meta = store.add_file(src, "baska_disk.pdf", move=True)
+    assert called
+    assert not src.exists()
+    assert meta.current.page_count == 2
+    assert store.path(meta.id).read_bytes() == expected
+
+
+def test_add_file_default_copy_keeps_source(store, tmp_path):
+    src = fx.numbered(tmp_path / "kopya.pdf", 1, with_toc=False)
+    meta = store.add_file(src, "kopya.pdf")
+    assert src.exists()
+    assert store.path(meta.id).read_bytes() == src.read_bytes()
