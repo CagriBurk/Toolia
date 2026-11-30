@@ -3,6 +3,9 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Küçük sağlamlaştırmalar: güncelleme denetimi yalnız Toolia'nın kendi sürüm sayfasına bağlantı
+  veriyor; ayarlarda denetim karakteri olunca ayar dosyası bozulmuyor; formüllerde boyut ve
+  makro genişletme sınırı var.
 - Aşırı uzun sayfa aralıkları, çok sayıda kare içeren ya da sonraki karesi dev olan resimler ve
   sıkıştırma bombası Office dosyaları artık bilgisayarı yormadan reddediliyor.
 - Telefon modunda eşleşmiş cihaz artık bilgisayarın klasör yollarını (kullanıcı adı dahil)

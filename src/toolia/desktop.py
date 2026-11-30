@@ -107,7 +107,8 @@ def read_lock(settings: Settings) -> dict | None:
 def running_url(settings: Settings) -> str | None:
     """Çalışan bir uygulama örneğinin adresi (yoksa None)."""
     info = read_lock(settings)
-    if not info or not isinstance(info.get("port"), int):
+    port = info.get("port") if info else None
+    if type(port) is not int or not 1 <= port <= 65535:  # bool de int sayılır (D-01)
         return None
     url = f"http://127.0.0.1:{info['port']}"
     return url if is_our_server(url) else None

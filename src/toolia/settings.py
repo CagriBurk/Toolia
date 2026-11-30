@@ -183,8 +183,9 @@ def _toml_value(value) -> str:
     if isinstance(value, Path):
         value = str(value)
     if isinstance(value, str):
-        # JSON'un kaçış biçimleri (\\, \", \n, \uXXXX) TOML temel dizgesinde de geçerli.
-        return json.dumps(value, ensure_ascii=False)
+        # JSON'un kaçış biçimleri (\\, \", \n, \uXXXX) TOML temel dizgesinde de geçerli. JSON
+        # DEL'i (U+007F) kaçışsız bırakır, TOML yasaklar: ayar dosyası okunamazdı (D-01).
+        return json.dumps(value, ensure_ascii=False).replace(chr(0x7F), "\\u007f")
     if isinstance(value, list):
         return "[" + ", ".join(_toml_value(v) for v in value) + "]"
     raise TypeError(f"TOML'a yazılamayan değer: {value!r}")

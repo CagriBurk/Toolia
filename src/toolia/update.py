@@ -41,7 +41,10 @@ def check(current: str) -> dict:
     tag = str(data.get("tag_name") or "")
     latest, mine = parse_version(tag), parse_version(current)
     out["latest"] = tag.lstrip("v") or None
-    out["url"] = data.get("html_url") or RELEASES_PAGE
+    # Bağlantı yalnız bu deponun sürüm sayfasıysa kullanılır: yanıttaki keyfi bir adres arayüzde
+    # "indir" bağlantısı olurdu (GUVENLIK_DENETIM_RAPORU.md, D-01).
+    url = str(data.get("html_url") or "")
+    out["url"] = url if url.startswith(RELEASES_PAGE + "/") else RELEASES_PAGE
     out["newer"] = bool(latest and mine and latest > mine)
     out["message"] = (f"Yeni sürüm var: {out['latest']}." if out["newer"] else
                       "En güncel sürümü kullanıyorsun.")

@@ -208,6 +208,7 @@ KATEX_SCRIPT = r"""
         katex.render(tex.replace(unnumbered, '\\$1{$2*}'), el, {
           displayMode: el.classList.contains('math-display'),
           throwOnError: true, macros, strict: 'ignore', trust: false, output: 'html',
+          maxSize: 20, maxExpand: 1000,
         });
       } catch (e) {
         errors.push({line: el.dataset.line || '', message: String(e && e.message || e)});

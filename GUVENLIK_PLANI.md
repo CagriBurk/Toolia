@@ -409,3 +409,6 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     ilk kareye bakıyor); PDF'den resim çıkarırken saydamlık birleştirmesi piksel sınırında;
     Office zip bombası: yalan söyleyen üye (açık boyutu 0) ya da 100 MB üstü ve 100 kat ya da
     1 GB üstü ve 10 kat (sıkışmamış büyük dosya hâlâ geçiyor). Eski kodla üç test de kırmızı.
+  - **D-01 (kısmen, 2026-11-30):** `update.check` yalnız `RELEASES_PAGE/…` bağlantısını kullanıyor;
+    TOML yazıcısı U+007F'yi kaçırıyor (önceden ayar dosyası okunamaz oluyordu); kilitteki port
+    `type(p) is int` ve 1–65535; KaTeX `maxSize: 20, maxExpand: 1000`. Eski kodla üç test kırmızı.

@@ -260,3 +260,48 @@ def test_m02_office_zip_bomb_needs_only_one_condition(tmp_path, monkeypatch):
     liar.write_bytes(bytes(data))
     with pytest.raises(office.OfficeConversionError, match="bombası"):
         office.check_not_zip_bomb(liar, "yalan.docx")
+
+
+# --- D-01 -------------------------------------------------------------------------------------
+
+def test_d01_update_link_only_to_our_releases(monkeypatch):
+    import io
+    import json as _json
+
+    from toolia import update
+
+    def fake(answer):
+        class R(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        monkeypatch.setattr(update.urllib.request, "urlopen",
+                            lambda *a, **k: R(_json.dumps(answer).encode()))
+
+    fake({"tag_name": "v99.0.0", "html_url": "https://kotu.example/toolia.exe"})
+    assert update.check("0.15.0")["url"] == update.RELEASES_PAGE
+    good = update.RELEASES_PAGE + "/tag/v99.0.0"
+    fake({"tag_name": "v99.0.0", "html_url": good})
+    assert update.check("0.15.0")["url"] == good
+
+
+def test_d01_settings_file_survives_control_characters(tmp_path):
+    import tomllib
+
+    from toolia import settings
+
+    text = settings.dump_toml({"vault_path": "a" + chr(0x7F) + "b" + chr(1)})
+    assert tomllib.loads(text)["vault_path"] == "a" + chr(0x7F) + "b" + chr(1)
+
+
+def test_d01_lock_with_bool_port_is_ignored(tmp_path, monkeypatch):
+    from toolia import desktop
+    from toolia.settings import Settings
+
+    s = Settings(data_dir=tmp_path)
+    for bad in (True, 0, 70000, "8790"):
+        monkeypatch.setattr(desktop, "read_lock", lambda _s, b=bad: {"pid": 1, "port": b})
+        assert desktop.running_url(s) is None
