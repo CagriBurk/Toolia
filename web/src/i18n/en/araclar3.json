@@ -1,6 +1,13 @@
 {
   "Çoklu Sayfa (N‑up)": "Multiple pages (N-up)",
   "Birden fazla sayfayı ya da ders slaytını tek kağıda sığdır; istersen sağda not çizgileri aç.": "Fit several pages or lecture slides onto one sheet; optionally open ruled note lines on the right.",
+  "Kitapçık": "Booklet",
+  "Sayfaları sırt dikişli çift yüzlü kitapçık sırasıyla yatay kağıda ikili yerleştir; 4'ün katına boş sayfayla tamamlar.": "Arrange pages in saddle-stitch duplex booklet order, two per landscape sheet; pads to a multiple of 4 with blank pages.",
+  "Ciltleme yönü": "Binding edge",
+  "Ciltleme": "Binding",
+  "Sol": "Left",
+  "Sağ": "Right",
+  "Yazdırırken: Çift yüzlü — kısa kenardan çevir (short-edge flip) seçeneğini aç.": "When printing: enable Two-sided — flip on short edge.",
   "Kenar Kırpma": "Edge cropping",
   "Boş kenarlıkları otomatik kırp veya üst, sağ, alt ve sol kenarlardan milimetre cinsinden kes.": "Crop blank borders automatically, or cut millimeters from the top, right, bottom and left edges.",
   "Poster Bölme": "Poster splitting",

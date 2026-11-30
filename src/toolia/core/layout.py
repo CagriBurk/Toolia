@@ -1,7 +1,8 @@
-"""Sayfa düzeni ve yazdırma: N-up dizilim, kenar kırpma, poster bölme ve yeniden boyutlandırma."""
+"""Sayfa düzeni ve yazdırma: N-up, kenar kırpma, poster bölme, boyutlandırma ve kitapçık."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from toolia.core.ranges import parse_ranges
 from toolia.errors import TooliaError
 
 _VALID_ORIENTATIONS = ("otomatik", "dikey", "yatay")
+_VALID_BINDINGS = ("sol", "sag")
 _VALID_PER_SHEET = (1, 2, 4, 6, 9, 16)
 _MIN_BOX_PT = 1.0
 _NOTE_LINE_STEP_PT = 18.0
@@ -441,6 +443,86 @@ def resize_pages_pdf(
                     _show_page(out_page, target, src, pno, src_page)
                     if on_progress:
                         on_progress((idx + 1) / len(indices))
+            out.save(tmp, garbage=3, deflate=True)
+        finally:
+            out.close()
+    return Path(output)
+
+
+def booklet_pdf(
+    input: Path,
+    output: Path,
+    *,
+    spec: str = "",
+    paper: str = "A4",
+    binding: str = "sol",
+    margin_mm: float = 6,
+    gap_mm: float = 4,
+    border: bool = False,
+    password: str | None = None,
+    on_progress: Callable[[float], None] | None = None,
+) -> Path:
+    """Seçilen sayfaları sırt dikişli (saddle-stitch) çift yüzlü kitapçık sırasıyla dizer.
+
+    Sayfa sayısı 4'ün katına tamamlanır (eksik sayfalar boş bırakılır). Her yaprak yatay
+    `paper` üzerine ön ve arka yüz olarak 2 sayfa yan yana yerleştirilir.
+    """
+    if binding not in _VALID_BINDINGS:
+        raise TooliaError(f"Bilinmeyen ciltleme yönü: {binding}")
+    if margin_mm < 0 or gap_mm < 0:
+        raise TooliaError("Kenar boşluğu ve aralık negatif olamaz.")
+
+    sheet_w, sheet_h = _sheet_size(paper, "yatay", auto_landscape=True)
+    if sheet_w < sheet_h:
+        sheet_w, sheet_h = sheet_h, sheet_w
+    margin = margin_mm * PT_PER_MM
+    gap = gap_mm * PT_PER_MM
+    usable_w = sheet_w - 2 * margin
+    usable_h = sheet_h - 2 * margin
+    cell_w = (usable_w - gap) / 2
+    cell_h = usable_h
+    if cell_w < _MIN_BOX_PT or cell_h < _MIN_BOX_PT:
+        raise TooliaError("Kenar boşluğu veya aralık seçili kağıt için çok büyük.")
+
+    left_cell = pymupdf.Rect(margin, margin, margin + cell_w, margin + cell_h)
+    right_cell = pymupdf.Rect(
+        margin + cell_w + gap, margin, margin + 2 * cell_w + gap, margin + cell_h
+    )
+
+    with atomic_output(Path(output)) as tmp:
+        out = pymupdf.open()
+        try:
+            with opened(Path(input), password) as src:
+                indices = parse_ranges(spec, src.page_count)
+                total = math.ceil(len(indices) / 4) * 4
+                padded: list[int | None] = [
+                    indices[i] if i < len(indices) else None for i in range(total)
+                ]
+                sheets = total // 4
+                faces: list[tuple[int, int]] = []
+                for k in range(sheets):
+                    front = (total - 1 - 2 * k, 2 * k)
+                    back = (2 * k + 1, total - 2 - 2 * k)
+                    if binding == "sag":
+                        front = (front[1], front[0])
+                        back = (back[1], back[0])
+                    faces.append(front)
+                    faces.append(back)
+
+                for face_idx, (left_i, right_i) in enumerate(faces):
+                    proc.raise_if_cancelled()
+                    out_page = out.new_page(width=sheet_w, height=sheet_h)
+                    for cell, slot_i in ((left_cell, left_i), (right_cell, right_i)):
+                        pno = padded[slot_i]
+                        if pno is None:
+                            continue
+                        src_page = src[pno]
+                        target = geo.fit_inside(cell, src_page.rect.width, src_page.rect.height)
+                        _show_page(out_page, target, src, pno, src_page)
+                        if border:
+                            out_page.draw_rect(target, color=_BORDER_COLOR, width=0.5)
+                    if on_progress:
+                        on_progress((face_idx + 1) / len(faces))
             out.save(tmp, garbage=3, deflate=True)
         finally:
             out.close()

@@ -48,6 +48,7 @@ from pathlib import Path, PurePosixPath
 import pymupdf
 
 from toolia import engines, proc
+from toolia.convert.latex_context import extract_error_contexts
 from toolia.errors import TooliaError
 
 logger = logging.getLogger("toolia.latex")
@@ -518,11 +519,12 @@ _UNSAFE_MAIN_START = ("-", "&", "*", "\\")
 class _Runner:
     """Derleme adımlarını tek süre sınırı içinde çalıştırır."""
 
-    def __init__(self, tex: Path, cwd: Path, report: Progress) -> None:
+    def __init__(self, tex: Path, cwd: Path, report: Progress, *, offline: bool = False) -> None:
         self.tex_path = tex
         self.bin = tex.parent
         self.cwd = cwd
         self.report = report
+        self.offline = offline
         self.deadline = time.monotonic() + TIMEOUT_S
         self.env = dict(os.environ)
         # Motor kendi yardımcılarını adıyla çağırır: yeni kurulan MiKTeX henüz PATH'te olmayabilir.
@@ -557,7 +559,8 @@ class _Runner:
         args = ["-interaction=nonstopmode", "-file-line-error", "-no-shell-escape"]
         if self.miktex:
             # MiKTeX "eksik paketi sor" ayarındaysa görünmez pencerede takılır: sormadan kursun.
-            args.append("--enable-installer")
+            # Çevrimdışı modda paket indirme kapatılır.
+            args.append("--disable-installer" if self.offline else "--enable-installer")
             if exe.stem.lower() != "lualatex":  # MiKTeX'in lualatex'i bu seçeneği tanımıyor
                 args.append("-max-print-line=1000")
         return self.run(exe, [*args, main.name], exe.stem)
@@ -741,10 +744,11 @@ def _convert_eps(root: Path, ghostscript: str | Path | None, runner: _Runner) ->
 
 def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
                     engine: str = "auto", on_progress: Progress | None = None,
-                    ghostscript: str | Path | None = None) -> TexResult:
+                    ghostscript: str | Path | None = None,
+                    offline: bool = False) -> TexResult:
     """`main`'i (root altında) derler, PDF'i `out`'a koyar. `tex`: pdflatex'in yolu (öbür
     motorlar ve bibtex/biber/makeindex onun yanında ya da PATH'te aranır). `ghostscript`: EPS
-    şekilleri PDF'e çevirmek için."""
+    şekilleri PDF'e çevirmek için. `offline`: MiKTeX'in eksik paket indirmesini kapatır."""
     report = on_progress or (lambda _f, _m: None)
     tex = Path(tex)
     if main.name.startswith(_UNSAFE_MAIN_START) or "%" in main.name:
@@ -753,7 +757,7 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
     chosen = pick_engine(_read(main), _engine_sources(main)) if engine == "auto" else engine
     if chosen not in ENGINES:
         raise TooliaError(f"Bilinmeyen LaTeX motoru: {engine}")
-    runner = _Runner(tex, main.parent, report)
+    runner = _Runner(tex, main.parent, report, offline=offline)
     exe = runner.tool(chosen)
     if exe is None:
         raise TooliaError(f"{chosen} bu bilgisayarda yok; TeX dağıtımına ekle ya da başka "
@@ -770,7 +774,7 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
         try:
             if chosen != "xelatex":  # XeLaTeX EPS'yi kendisi (xdvipdfmx) çevirir
                 aux.notes += _convert_eps(root, ghostscript, runner)
-            if chosen == "pdflatex":
+            if chosen == "pdflatex" and not offline:
                 aux.notes += _ensure_cm_super(runner)
             code, tail = runner.tex(exe, main)
             passes = 1
@@ -790,14 +794,19 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
                               "yeniden dene.") from None
 
         errors = parse_errors(log, main.parent)
+        contexts = extract_error_contexts(errors, root, base_dir=main.parent,
+                                          format_message=_friendly)
         hint = babel_shorthand_hint([_read(p) for p in _tex_files(root)][:200], errors, log)
         if not _valid_pdf(pdf):
             logger.info("LaTeX PDF üretmedi (%s, çıkış %s). Çıktının sonu:\n%s", main.name,
                         code, tail)
             if errors:
-                raise TooliaError("LaTeX derlenemedi. " + str(errors[0])
-                                  + (f" (+{len(errors) - 1} hata daha)" if len(errors) > 1
-                                     else "") + (f" {hint}" if hint else ""))
+                msg = ("LaTeX derlenemedi. " + str(errors[0])
+                       + (f" (+{len(errors) - 1} hata daha)" if len(errors) > 1 else "")
+                       + (f" {hint}" if hint else ""))
+                if contexts:
+                    msg += "\n\n" + "\n\n".join(c.format_block() for c in contexts)
+                raise TooliaError(msg)
             detail = _tail_hint(tail)
             raise TooliaError("LaTeX derlenemedi; PDF üretilmedi."
                               + (f" {detail}" if detail else ""))
@@ -813,6 +822,7 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
     if errors:
         warnings.append(f"Belgede {len(errors)} hata var; PDF yine de üretildi (Overleaf gibi). "
                         f"İlk hata: {errors[0]}")
+        warnings += [c.format_block() for c in contexts]
     if hint:
         warnings.append(hint)
     warnings += aux.notes + log_warnings(log, bib_failed=aux.bib_failed)

@@ -204,10 +204,11 @@ class RepairRequest(_SingleFile):
 class LayoutRequest(_Base):
     type: Literal["layout"]
     file: FileId
-    mode: Literal["nup", "crop", "poster", "resize"] = "nup"
+    mode: Literal["nup", "crop", "poster", "resize", "booklet"] = "nup"
     spec: str = Field(default="", max_length=2000)
     paper: Literal[*PAPERS] = "A4"  # type: ignore[valid-type]
     orientation: Literal["otomatik", "dikey", "yatay"] = "otomatik"
+    binding: Literal["sol", "sag"] = "sol"
     per_sheet: Literal[1, 2, 4, 6, 9, 16] = 2
     notes_side: bool = False
     margin_mm: float = Field(default=6, ge=0, le=50)
@@ -251,6 +252,7 @@ class TexToPdfRequest(_Base):
     main: str | None = Field(default=None, max_length=300)
     engine: Literal["auto", "pdflatex", "xelatex", "lualatex"] = "auto"
     name: str | None = None
+    offline: bool = False
 
 
 class InstallEngineRequest(_Base):
