@@ -234,6 +234,27 @@ def test_word_scanned_pdf_warns(tmp_path):
     assert any("OCR" in w for w in r.warnings)
 
 
+def test_word_stage2_failure_keeps_next_page_and_reports_1based(tmp_path, monkeypatch):
+    """2. aşamada 1. sayfa (page.id=0) hata verirse 2. sayfa atlanmamalı ve uyarı '1' demeli."""
+    from toolia.convert.to_word import _import_pdf2docx, pdf_to_word
+
+    _, _, _, RawPageFactory = _import_pdf2docx()
+    real_create = RawPageFactory.create
+
+    def flaky_create(page_engine, *args, **kwargs):
+        if page_engine.number == 0:
+            raise RuntimeError("1. sayfa yapısı bozuk")
+        return real_create(page_engine, *args, **kwargs)
+
+    monkeypatch.setattr(RawPageFactory, "create", staticmethod(flaky_create))
+    pdf = fx.numbered(tmp_path / "iki.pdf", 2, with_toc=False)
+    r = pdf_to_word(pdf, tmp_path / "o.docx")
+    text = docx_text(r.output)
+    assert "Sayfa 2" in text
+    assert "Sayfa 1" not in text
+    assert r.warnings == ["Şu sayfalar dönüştürülemedi ve atlandı: 1."]
+
+
 def test_word_import_leaves_root_logger_alone(monkeypatch):
     """pdf2docx içe aktarılırken `logging.basicConfig` çağırır: uygulamanın günlüğü değişmemeli."""
     import logging

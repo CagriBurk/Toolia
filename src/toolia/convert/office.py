@@ -224,7 +224,9 @@ def convert_office(
     """Tek bir belgeyi PDF'e çevirir."""
     item = OfficeItem(Path(source), Path(output), display_name or Path(source).name)
     ext = _validate(soffice, item)
-    with tempfile.TemporaryDirectory(prefix="pa-lo-", dir=engines.snap_temp_base(soffice)) as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="pa-lo-", dir=engines.snap_temp_base(soffice), ignore_cleanup_errors=True
+    ) as tmp:
         work = Path(tmp)
         src = work / f"girdi{ext}"
         try:
@@ -278,7 +280,7 @@ def convert_office_many(
     done = 0
     for indices in groups.values():
         with tempfile.TemporaryDirectory(
-            prefix="pa-lo-", dir=engines.snap_temp_base(soffice)
+            prefix="pa-lo-", dir=engines.snap_temp_base(soffice), ignore_cleanup_errors=True
         ) as tmp:
             work = Path(tmp)
             inputs = []
@@ -523,7 +525,9 @@ def _format_one(item: OfficeItem, *, soffice: str, target: str,
                 timeout: float = DEFAULT_TIMEOUT_S) -> list[str]:
     """Tek belgeyi tek başına çevirir; çıkmazsa LibreOffice'in mesajıyla hata verir."""
     ext = item.source.suffix.lower()
-    with tempfile.TemporaryDirectory(prefix="pa-lo-", dir=engines.snap_temp_base(soffice)) as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="pa-lo-", dir=engines.snap_temp_base(soffice), ignore_cleanup_errors=True
+    ) as tmp:
         work = Path(tmp)
         src = work / f"girdi{ext}"
         outdir = work / "cikti"  # aynı uzantıya kaydetme girdinin üzerine yazmasın
@@ -583,7 +587,7 @@ def convert_office_format(
 
     for infilter, indices in groups.items():
         with tempfile.TemporaryDirectory(
-            prefix="pa-lo-", dir=engines.snap_temp_base(soffice)
+            prefix="pa-lo-", dir=engines.snap_temp_base(soffice), ignore_cleanup_errors=True
         ) as tmp:
             work = Path(tmp)
             outdir = work / "cikti"
