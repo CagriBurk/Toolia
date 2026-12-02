@@ -71,12 +71,18 @@ engel).
   motorlar `engines.find_on_path` ile (çalışma klasörüne bakmaz; Windows'ta yalnız `.exe` ve
   `.com`).
 - Python alt süreci `-P` (ya da `-I`) ile ve geçici klasörde (`cwd=`) başlar.
+- Motorun KENDİ çağırdığı yardımcı programlar da (MiKTeX'te `xdvipdfmx`, `mgs`, yazı tipi
+  üreticileri) çalışma klasöründen bulunabilir. Belge klasöründe çalışan motor: (1) çalışma
+  klasöründe program dosyası varsa çalıştırılmaz (`latex.PROGRAM_SUFFIXES`); (2) motorun adla
+  çağırdığı yardımcı program seçenekle tam yola bağlanır ya da devre dışı bırakılır (örnek:
+  XeLaTeX `-no-pdf` + `xdvipdfmx -D <tam yol>`, `latex.ps_conversion_command`).
 - Belge işleyen motora giden ortam izin listesiyle kurulur; kullanıcının sırları ve motorun
   davranışını değiştiren değişkenler taşınmaz. Örnek: `latex.tex_environment` (TeX, biber,
   bibtex, makeindex, EPS için Ghostscript). Yeni motor çağrısı aynı yolu izler.
 - **Neden:** Windows adıyla çağrılan programı önce çalışma klasöründe arar; `.bat`
   sarmalayıcısı argümanları `cmd.exe`'den geçirir; `python -m` çalışma klasöründeki modülü
-  yükler; LuaLaTeX `os.getenv` ile kullanıcının sırrını PDF'e yazdı. (G-07, G-09, L-05)
+  yükler; LuaLaTeX `os.getenv` ile kullanıcının sırrını PDF'e yazdı; zip'le gelen projeye
+  konan `mgs.exe` XeLaTeX derlemesinde çalıştı. (G-07, G-09, L-05, L-07)
 - **Denetim:** `test_guvenlik_kurallari.py::SUBPROCESS_MODULES` (alt süreç açabilen modüllerin
   izin listesi), ruff `S602`, `S607`.
 
@@ -233,9 +239,14 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **M-01 (kalan):** eşleşmiş cihaz oturumu süresince sayısal bir dosya kotası yok (disk payı
   `DISK_RESERVE_MB` korunuyor; dosyalar oturum bitince siliniyor). Kota boyutu ürün kararı.
 - **M-02 (kalan):** TeX derlemesi sırasında klasör disk kotası yok (belge 15 dakika boyunca
-  dosya yazabilir); OCR, `pdf2docx` ve iş kuyruğu üst sınırları.
+  dosya yazabilir); `pdf2docx`'te tek sayfanın içi kesilemiyor (aynı süreçte çalışıyor).
+  Arayüz 1.000'den fazla dosyayı tek istekte yüklüyor, sunucu 1.000'de kesiyor (parti hâlinde
+  yükleme kararı Çağrı'da).
 - **M-04, M-05 (kalan):** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir),
   CSV formül enjeksiyonu (karar Çağrı'da: hücre değişir).
+- **L-07 (kalan):** TeX Live'da (Linux) xdvipdfmx şablonu kabuktan geçer; dosya adı tek
+  tırnakla korunuyor (TeX Live'ın kendi şablonu gibi), adında `'` olan EPS'de kaçış mümkün.
+  MiKTeX'in kendi `mgs.exe`'si (9.25) artık çağrılmıyor ama diskte duruyor.
 - **M-06 (kalan):** geliştirici kurulumundaki masaüstü kısayolu `%*` geçiren `baslat.bat`'ı
   hedefliyor.
 - **D-01 (kalan):** taslakların `localStorage`'da düz metin durması (ortak tarayıcı profili;

@@ -825,8 +825,13 @@ def test_y4_safe_name_rejects_leading_dash_and_dot():
 
 @needs_tex
 @pytest.mark.skipif(GS is None, reason="Ghostscript yok")
-@pytest.mark.parametrize("name", ["-h", "@liste", "yuzde%d"])
-def test_y4_eps_names_are_not_read_as_options(tmp_path: Path, tex: Path, name: str):
+@pytest.mark.parametrize(("folder", "name"), [("", "-h"), ("", "@liste"), ("", "yuzde%d"),
+                                              ("klasor%d", "sekil")])  # D-01: yolda "%"
+def test_y4_eps_names_are_not_read_as_options(tmp_path: Path, tex: Path, folder: str,
+                                              name: str):
+    if folder:
+        tmp_path = tmp_path / folder
+        tmp_path.mkdir()
     (tmp_path / f"{name}.eps").write_text(
         "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 60\n"
         "/Helvetica findfont 12 scalefont setfont 20 20 moveto (EPSYAZI) show\n"
@@ -1125,3 +1130,81 @@ def test_m02_huge_glossary_aux_is_skipped(tmp_path: Path, monkeypatch):
                                         encoding="utf-8")
     jobs, notes = latex._glossary_jobs(main)
     assert jobs == [] and any("çok büyük" in n for n in notes)
+
+
+# --- XeLaTeX'in Ghostscript çağrısı ve çalışma klasöründeki programlar ----------------------------
+# Kanıt (2026-12-02, MiKTeX 26.5): zip'le gelen projeye konan `mgs.exe`, XeLaTeX derlemesinde
+# çalıştı. xdvipdfmx EPS'yi "mgs.exe …" komutuyla çevirir, MiKTeX programı önce çalışma
+# klasöründe arar; XeLaTeX sürücüsünü (xdvipdfmx) de adıyla çağırır. MiKTeX'in kendi mgs'si 9.25
+# (2018, -dSAFER atlatma açıkları bilinen sürüm).
+
+@pytest.mark.parametrize("name", ["mgs.exe", "xdvipdfmx.EXE", "rungs.com", "zlib1.dll",
+                                  "kpathsea.bat", "x.cmd"])
+def test_program_files_in_compile_folder_are_refused(tmp_path: Path, monkeypatch, name):
+    _write(tmp_path, {"main.tex": DOC})
+    (tmp_path / name).write_bytes(b"MZ")
+    started = []
+    monkeypatch.setattr(latex._Runner, "run",
+                        lambda self, exe, args, label, env=None: started.append(exe) or (0, ""))
+    monkeypatch.setattr(latex._Runner, "tool", lambda self, n: tmp_path / "bin" / f"{n}.exe")
+    with pytest.raises(TooliaError, match="program"):
+        latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf",
+                              tex=tmp_path / "bin" / "pdflatex.exe", engine="pdflatex")
+    assert started == []
+
+
+def test_xelatex_uses_our_ghostscript_by_full_path(tmp_path: Path, monkeypatch):
+    """XeLaTeX PDF'i kendisi yazmaz (-no-pdf); xdvipdfmx tam yolla ve -D ile Toolia'nın sürüm
+    denetimli Ghostscript'ini tam yolla gösteren şablonla çağrılır."""
+    bindir = tmp_path / "bin"
+    gs = tmp_path / "gs" / "gswin64c.exe"
+    runner = latex._Runner(bindir / "pdflatex.exe", tmp_path, lambda f, m: None,
+                           ghostscript=gs)
+    monkeypatch.setattr(runner, "tool", lambda name: bindir / f"{name}.exe")
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(
+        (exe.name, args)) or (0, ""))
+    (tmp_path / "main.xdv").write_bytes(b"xdv")  # XeLaTeX'in yazdığı ara çıktı
+    runner.tex(bindir / "xelatex.exe", tmp_path / "main.tex")
+    (tex_name, tex_args), (drv_name, drv_args) = seen
+    assert tex_name == "xelatex.exe" and "-no-pdf" in tex_args
+    assert drv_name == "xdvipdfmx.exe"
+    template = drv_args[drv_args.index("-D") + 1]
+    assert template.startswith(str(gs)) and "-dSAFER" in template
+    assert drv_args[-3:] == ["-o", "main.pdf", "main.xdv"] or drv_args[-2:] == ["main.pdf",
+                                                                               "main.xdv"]
+    for name in ("pdflatex", "lualatex"):
+        seen.clear()
+        runner.tex(bindir / f"{name}.exe", tmp_path / "main.tex")
+        assert len(seen) == 1 and "-no-pdf" not in seen[0][1]
+
+
+def test_xelatex_without_ghostscript_never_names_a_bare_program(tmp_path: Path, monkeypatch):
+    bindir = tmp_path / "bin"
+    runner = latex._Runner(bindir / "pdflatex.exe", tmp_path, lambda f, m: None,
+                           ghostscript=None)
+    monkeypatch.setattr(runner, "tool", lambda name: bindir / f"{name}.exe")
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(args)
+                        or (0, ""))
+    (tmp_path / "main.xdv").write_bytes(b"xdv")
+    runner.tex(bindir / "xelatex.exe", tmp_path / "main.tex")
+    template = seen[1][seen[1].index("-D") + 1]
+    program = template.split(" ", 1)[0]
+    assert Path(program).is_absolute() and not Path(program).exists()
+
+
+@needs_tex
+def test_xelatex_eps_compiles_with_our_ghostscript(tmp_path: Path, tex: Path):
+    gs = engines.detect_ghostscript(Settings()).path
+    if not gs or engines.latex_engine_path(tex, "xelatex") is None:
+        pytest.skip("Ghostscript ya da xelatex yok")
+    _write(tmp_path, {
+        "sekil cizim.eps": "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 100\n"
+                           "newpath 10 10 moveto 90 90 lineto stroke showpage\n",
+        "main.tex": "\\documentclass{article}\\usepackage{graphicx}\\begin{document}"
+                    "Merhaba \\includegraphics{\"sekil cizim\".eps}\\end{document}\n"})
+    r = latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf", tex=tex,
+                              engine="xelatex", ghostscript=gs)
+    with pymupdf.open(r.output) as doc:
+        assert doc[0].get_drawings(), "EPS çizimi PDF'te yok"

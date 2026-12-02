@@ -55,7 +55,7 @@ import pymupdf
 
 from toolia import engines, proc
 from toolia.errors import TooliaError
-from toolia.safepath import safe_relative
+from toolia.safepath import is_reserved_name, safe_relative
 
 logger = logging.getLogger("toolia.latex")
 ENGINES = engines.LATEX_ENGINES
@@ -90,8 +90,6 @@ class ZipQuota:
     bytes: int = 0
 
 
-_WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
-                 *(f"LPT{i}" for i in range(1, 10))}
 _BAD_PART = re.compile(r'[<>:"|?*\x00-\x1f]')
 
 
@@ -104,7 +102,7 @@ def _check_part(part: str) -> bool:
     if part != part.lstrip():  # TeX baştaki boşluğu atlar: " &fmt.tex" seçenek olurdu (L-06)
         return False
     # "NUL .tex": Windows aygıt adından sonraki boşluğu da atar (M-04)
-    return part.split(".", 1)[0].rstrip(" ").upper() not in _WIN_RESERVED
+    return not is_reserved_name(part)
 
 
 def extract_project(archive: Path, dest: Path, display_name: str | None = None,
@@ -590,10 +588,43 @@ def tex_environment(bin_dir: Path, base: dict[str, str] | None = None) -> dict[s
     return env
 
 
+# Derleme klasöründe (TeX'in çalışma klasörü) bulunmaması gereken dosyalar: MiKTeX yardımcı
+# programları adıyla çağırır ve önce çalışma klasörüne bakar; DLL'ler de oradan yüklenebilir.
+PROGRAM_SUFFIXES = (".exe", ".com", ".dll", ".bat", ".cmd", ".scr", ".cpl", ".pif")
+
+
+def ps_conversion_command(ghostscript: str | Path | None, bin_dir: Path) -> str:
+    """xdvipdfmx'in EPS/PS çevirme komutu (`-D`): programı TAM yolla gösterir, böylece
+    çalışma klasörüne konan bir program aranmaz. Ghostscript yoksa (ya da yolu boşluksuz
+    yazılamıyorsa) var olmayan bir tam yol: EPS dahil edilemez, başka program da çalışmaz."""
+    program = str(ghostscript) if ghostscript else ""
+    if program and " " in program and engines.on_windows():
+        program = _short_path(program)  # MiKTeX şablondaki tırnaklı program yolunu çözmüyor
+    if not program or " " in program or not Path(program).is_absolute():
+        program = str(bin_dir / "toolia-ghostscript-yok.exe")
+    q = '"' if engines.on_windows() else "'"
+    return (f"{program} -q -dSAFER -dNOPAUSE -dBATCH -dEPSCrop -sDEVICE=pdfwrite "
+            f"-dCompatibilityLevel=%v -dAutoRotatePages=/None {q}-sOutputFile=%o{q} {q}%i{q} "
+            "-c quit")
+
+
+def _short_path(path: str) -> str:
+    """Windows'un boşluksuz kısa (8.3) yolu; alınamazsa olduğu gibi."""
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(1024)
+    try:
+        n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
+    except (AttributeError, OSError):
+        return path
+    return buf.value if 0 < n < len(buf) else path
+
+
 class _Runner:
     """Derleme adımlarını tek süre sınırı içinde çalıştırır."""
 
-    def __init__(self, tex: Path, cwd: Path, report: Progress) -> None:
+    def __init__(self, tex: Path, cwd: Path, report: Progress,
+                 ghostscript: str | Path | None = None) -> None:
         self.tex_path = tex
         self.bin = tex.parent
         self.cwd = cwd
@@ -602,6 +633,7 @@ class _Runner:
         self.env = tex_environment(self.bin)
         self.miktex = engines.is_miktex(tex)
         self.steps = 0
+        self.ps_command = ps_conversion_command(ghostscript, self.bin)
 
     def tool(self, name: str) -> Path | None:
         return engines.latex_engine_path(self.tex_path, name)
@@ -636,7 +668,24 @@ class _Runner:
             # luasocket kapalı. Güncel LuaTeX'te kabuk kapalıyken zaten kapalı; eski sürümlerde
             # (< 1.17, CVE-2023-32668) belge ağa çıkabiliyordu (GUVENLIK_DENETIM_RAPORU.md, L-04).
             args.append("--nosocket")
-        return self.run(exe, [*args, main.name], exe.stem)
+        if exe.stem.lower() != "xelatex":
+            return self.run(exe, [*args, main.name], exe.stem)
+        # XeLaTeX PDF'i sürücüsünü (xdvipdfmx) ADIYLA çağırarak yazar; xdvipdfmx de EPS/PS'yi
+        # "mgs.exe …" ile çevirir. MiKTeX programı önce çalışma klasöründe (projede) arar:
+        # projeye konan mgs.exe çalıştı. MiKTeX'in mgs'si de 9.25 (2018). Bu yüzden XeLaTeX
+        # yalnız .xdv yazar; sürücü tam yolla, PS çevirisi Toolia'nın Ghostscript'iyle (tam yol,
+        # sürüm denetimli, -dSAFER) çalışır.
+        code, tail = self.run(exe, [*args, "-no-pdf", main.name], exe.stem)
+        driver = self.tool("xdvipdfmx")
+        if driver is None:
+            raise TooliaError("xdvipdfmx bu bilgisayarda yok; XeLaTeX PDF yazamaz. TeX dağıtımına "
+                              "ekle ya da başka motor seç.")
+        xdv = main.with_suffix(".xdv")
+        if not (self.cwd / xdv.name).is_file():
+            return code, tail
+        d_code, d_tail = self.run(driver, ["-q", "-D", self.ps_command, "-o",
+                                           main.with_suffix(".pdf").name, xdv.name], "xdvipdfmx")
+        return (code, tail) if d_code == 0 else (d_code, d_tail)
 
 
 def _read_tail(path: Path) -> str:
@@ -798,10 +847,12 @@ def _convert_eps(root: Path, ghostscript: str | Path | None, runner: _Runner) ->
     runner.report(0.03, f"{len(todo)} EPS şekil PDF'e çevriliyor")
     for i, eps in enumerate(todo[:MAX_EPS]):
         target = eps.with_name(eps.stem + "-eps-converted-to.pdf")
-        tmp = target if "%" not in str(target) else eps.with_name(f"toolia-eps-{i}.pdf")
+        # Çıktı adı göreli ve sabit (cwd=eps.parent): Ghostscript -sOutputFile'daki "%"yi kalıp
+        # sayar; klasör yolunda "%" olabilir (D-01).
+        tmp = eps.with_name(f"toolia-eps-{i}.pdf")
         try:
             r = proc.run([str(ghostscript), "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop",
-                          "-sDEVICE=pdfwrite", f"-sOutputFile={tmp}", str(eps)],
+                          "-sDEVICE=pdfwrite", f"-sOutputFile={tmp.name}", "-f", str(eps)],
                          timeout=runner.remaining(EPS_TIMEOUT_S), stdin=subprocess.DEVNULL,
                          cwd=eps.parent, env=runner.env)  # temiz ortam: GS_OPTIONS yok (L-05)
             if r.returncode != 0 or not _valid_pdf(tmp):
@@ -846,7 +897,15 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
     chosen = pick_engine(_read(main), _engine_sources(main)) if engine == "auto" else engine
     if chosen not in ENGINES:
         raise TooliaError(f"Bilinmeyen LaTeX motoru: {engine}")
-    runner = _Runner(tex, main.parent, report)
+    programs = sorted(p.name for p in main.parent.iterdir()
+                      if p.suffix.lower() in PROGRAM_SUFFIXES)
+    if programs:
+        shown = ", ".join(programs[:3]) + (" …" if len(programs) > 3 else "")
+        raise TooliaError(f"Derleme klasöründe program dosyası var ({shown}); TeX araçları "
+                          "onu kendi programı sanıp çalıştırabilir. Güvenlik için derlenmedi: "
+                          "program dosyalarını kaldır ya da .tex dosyalarını ayrı bir klasöre "
+                          "taşı.")
+    runner = _Runner(tex, main.parent, report, ghostscript)
     exe = runner.tool(chosen)
     if exe is None:
         raise TooliaError(f"{chosen} bu bilgisayarda yok; TeX dağıtımına ekle ya da başka "

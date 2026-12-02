@@ -3,6 +3,13 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Kritik: başkasından gelen bir LaTeX projesine konmuş bir program, XeLaTeX derlemesi sırasında
+  çalışabiliyordu. XeLaTeX artık şekilleri yalnız Toolia'nın güncel Ghostscript'iyle çeviriyor
+  ve içinde program dosyası bulunan klasör derlenmiyor.
+- OCR ve PDF → Word dönüşümü artık en çok 6 saat sürebiliyor; sıraya aynı anda en çok 100 iş
+  girebiliyor ve bozuk değerli (çok uzun ad, geçersiz açı) istekler en baştan reddediliyor.
+- `CON.rapor.pdf` gibi Windows'un aygıt saydığı adlar artık dosya adı olarak kullanılmıyor;
+  klasör yolunda `%` olan LaTeX projelerinde EPS şekiller çevriliyor.
 - Güvenlik açığı bilinen eski LuaTeX sürümlerinde (TeX Live 2022 ve öncesi, eski MiKTeX)
   LuaLaTeX artık çalıştırılmıyor; bu sürümlerde bir belge komut çalıştırabiliyordu. TeX Live
   2023'te belge LuaLaTeX'i kendiliğinden seçtiremiyor, motoru elle seçmek gerekiyor. Ayarlar'da

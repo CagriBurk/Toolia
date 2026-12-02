@@ -21,6 +21,12 @@ _RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]|CONIN\$
                        re.IGNORECASE)
 
 
+def is_reserved_name(name: str) -> bool:
+    """Windows bu adı aygıt sayar mı? Aygıt adı ilk noktadan önceki köktür, sondaki boşluk da
+    atılır: `CON.foo.tex`, `nul .txt` (M-04)."""
+    return bool(_RESERVED.match(name.split(".", 1)[0].rstrip(" ")))
+
+
 def is_network_path(raw: str | Path) -> bool:
     """Yol başka bir bilgisayarı (ya da Windows aygıt ad alanını) gösteriyor mu? Yalnız yazım:
     `\\\\`, `//` ya da karışık (`/\\`) ile başlayan her şey; `\\\\?\\` ve `\\\\.\\` önekleri de
@@ -44,8 +50,6 @@ def safe_relative(base: Path, raw: str) -> Path | None:
     parts = [p for p in re.split(r"[\\/]+", text) if p not in ("", ".")]
     if not parts or ".." in parts:
         return None
-    for part in parts:
-        stem = part.split(".", 1)[0].rstrip(" ")
-        if _RESERVED.match(stem):
-            return None
+    if any(is_reserved_name(part) for part in parts):
+        return None
     return base.joinpath(*parts)

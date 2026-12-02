@@ -474,3 +474,30 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     (3) `__sonuc` DOM clobbering: "sonuç hazır" koşulu `hasOwnProperty` (render.py ve
     PreviewFrame). Uçtan uca yarışı genelde betik kazandığı için kanıt koşulun kendisiyle:
     eski koşul `<a id="__sonuc">` ile kandırıldı. Kalan: taslakların `localStorage`'ı.
+  - **M-02 (LaTeX dışı kapandı, 2026-12-02, alt ajan):** OCR süre sınırı sayfa sayısıyla büyüse
+    de en çok 6 saat; stderr 64 KB'lık parçalarla okunuyor, günlükte son 200 satır (500
+    karakter); bozuk ilerleme satırı (JSONDecodeError, eksik/NaN alan) yok sayılıyor. PDF →
+    Word: 10 dk + sayfa başına 1 dk, en çok 6 saat (sayfa aralarında; tek sayfanın içi
+    kesilemez). Sahip başına en çok 100 bitmemiş iş. İş isteklerinde `name` ≤ 1.000 karakter,
+    OCR `langs` ≤ 2; içerik işlemlerinde NaN/sonsuz red. Tek yüklemede dosya sayısı zaten
+    Starlette `max_files=1000` (kilit testi). Eski kodla yedi test kırmızı. Açık: arayüz
+    1.000'den fazla dosyayı tek istekte yüklüyor (şema 2.000'e izin veriyor); parti hâlinde
+    yükleme kararı Çağrı'da.
+  - **L-07 (YENİ, kritik, kapandı, 2026-12-02):** zip'le gelen LaTeX projesine konan
+    `mgs.exe`, XeLaTeX derlemesinde çalıştı (zararsız kanıt: yalnız `calisti.txt` yazan
+    program; argümanları xdvipdfmx'in EPS çevirme komutu). Neden: MiKTeX xdvipdfmx EPS/PS'yi
+    `mgs.exe …` ile çevirir ve programı önce çalışma klasöründe (projede) arar; XeLaTeX de
+    sürücüsünü adıyla çağırır. `NoDefaultCurrentDirectoryInExePath=1` işe yaramadı (MiKTeX
+    kendi arıyor). Ayrıca MiKTeX'in kendi mgs'si 9.25 (2018, -dSAFER atlatma açıkları bilinen
+    sürüm). Belge XeLaTeX'i kendisi seçtirebildiği ve `%!PS` dosyasını derlerken kendisi
+    yazabildiği için proje taraması tek başına yetmezdi. Düzeltme: (1) XeLaTeX `-no-pdf`;
+    xdvipdfmx tam yolla ve `-D` ile Toolia'nın sürüm denetimli Ghostscript'i tam (Windows'ta
+    kısa 8.3) yolla, `-dSAFER`; Ghostscript yoksa var olmayan tam yol (EPS dahil edilmez). MiKTeX
+    şablonda tırnaklı program yolunu çözmüyor, `"%o"`/`"%i"` tırnağı çalışıyor (boşluklu EPS adı
+    denendi). (2) Derleme klasöründe `.exe/.com/.dll/.bat/.cmd/...` varsa derleme reddi. Eski
+    kodla sekiz test kırmızı; gerçek XeLaTeX + EPS (boşluklu ad) bizim Ghostscript'le derlendi.
+  - **M-04 (küçükler, 2026-12-02):** `safe_filename` aygıt adını ilk noktadan önceki kökten ve
+    sondaki boşluğu atarak denetliyor (`CON.foo.tex`, `nul .txt`, `COM¹`, `CONOUT$` artık
+    reddediliyor); üç ayrı kopya `safepath.is_reserved_name`'de birleşti. `_convert_eps` çıktıyı
+    göreli sabit adla veriyor (klasör yolunda `%` olunca bozuluyordu, D-01). Eski kodla beş ad
+    testi ve `%`'li klasör testi kırmızı.

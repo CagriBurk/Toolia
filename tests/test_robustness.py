@@ -88,6 +88,13 @@ def test_long_upload_name_keeps_extension(client, tmp_path):
     ("Sürüm 1.2 son", "Sürüm 1.2 son"),  # ".2 son" uzantı değil
     ("rapor.pdf. ", "rapor.pdf"),
     ("..pdf", "pdf"),
+    # M-04: aygıt adı ilk noktadan önceki köktür; sondaki boşluk da atılır.
+    ("CON.foo.tex", "dosya.tex"),
+    ("nul .txt.pdf", "dosya.pdf"),
+    ("Aux.a.b.c", "dosya.c"),
+    ("COM¹.x.pdf", "dosya.pdf"),
+    ("CONOUT$.log.txt", "dosya.txt"),
+    ("Consol.pdf", "Consol.pdf"),  # yalnız tam ad ayrılmış
 ])
 def test_safe_name_with_ext(name, expected):
     assert safe_name_with_ext(name) == expected
