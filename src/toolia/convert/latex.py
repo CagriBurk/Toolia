@@ -730,13 +730,13 @@ class _Runner:
         # yalnız .xdv yazar; sürücü tam yolla, PS çevirisi Toolia'nın Ghostscript'iyle (tam yol,
         # sürüm denetimli, -dSAFER) çalışır.
         code, tail = self.run(exe, [*args, "-no-pdf", main.name], exe.stem)
+        xdv = main.with_suffix(".xdv")
+        if not (self.cwd / xdv.name).is_file():  # ölümcül hata: sürücüye iş yok
+            return code, tail
         driver = self.tool("xdvipdfmx")
         if driver is None:
             raise TooliaError("xdvipdfmx bu bilgisayarda yok; XeLaTeX PDF yazamaz. TeX dağıtımına "
                               "ekle ya da başka motor seç.")
-        xdv = main.with_suffix(".xdv")
-        if not (self.cwd / xdv.name).is_file():
-            return code, tail
         d_code, d_tail = self.run(driver, ["-q", "-D", self.ps_command, "-o",
                                            main.with_suffix(".pdf").name, xdv.name], "xdvipdfmx")
         return (code, tail) if d_code == 0 else (d_code, d_tail)
