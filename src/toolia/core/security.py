@@ -142,9 +142,85 @@ def decrypt(src: Path, output: Path, password: str | None = None) -> SecurityRes
     return SecurityResult(Path(output), [note])
 
 
+# Tıklanınca ya da kendiliğinden program/JavaScript çalıştıran, dosya açan, veri gönderen
+# eylemler (GUVENLIK_DENETIM_RAPORU.md, M-05). GoTo (sayfa içi), Named, Thread, Hide ve web
+# bağlantısı kalır: görünür içeriğin parçasıdır.
+_ACTIVE_ACTIONS = frozenset({"/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/GoToR",
+                             "/GoToE", "/GoTo3DView", "/Rendition", "/RichMediaExecute",
+                             "/Movie", "/Sound"})
+_WEB_LINK = ("http://", "https://", "mailto:")
+_ACTIVE_ANNOTS = frozenset({"/FileAttachment", "/RichMedia", "/Movie", "/Sound", "/Screen"})
+
+
+def _is_active(action: object) -> bool:
+    if not isinstance(action, pikepdf.Dictionary):
+        return False  # /OpenAction [sayfa /Fit] gibi hedefler
+    kind = str(action.get("/S", ""))
+    if kind == "/URI":  # file:, UNC, javascript: … web bağlantısı değil
+        return not str(action.get("/URI", "")).strip().lower().startswith(_WEB_LINK)
+    return kind in _ACTIVE_ACTIONS
+
+
+def _strip_active(pdf: pikepdf.Pdf) -> dict[str, int]:
+    """Bütün nesneleri gezip etkin içeriği siler; ne kadar silindiğini sayar. Her dolaylı nesne
+    `pdf.objects`'te bir kez gezilir, içindeki doğrudan nesneler ona bağlı gezilir: döngü olmaz.
+    Yetim kalan nesneler kaydedilirken yazılmaz."""
+    found = dict.fromkeys(("actions", "triggers", "attachments", "thumbs", "private"), 0)
+    containers = (pikepdf.Dictionary, pikepdf.Stream, pikepdf.Array)
+
+    def clean(d: pikepdf.Object) -> None:
+        for key in ("/A", "/OpenAction"):
+            if key in d and _is_active(d[key]):
+                del d[key]
+                found["actions"] += 1
+        nxt = d.get("/Next") if "/S" in d else None
+        if nxt is not None:
+            chain = list(nxt) if isinstance(nxt, pikepdf.Array) else [nxt]
+            kept = [a for a in chain if not _is_active(a)]
+            if len(kept) != len(chain):
+                found["actions"] += len(chain) - len(kept)
+                if kept:
+                    d.Next = pikepdf.Array(kept)
+                else:
+                    del d.Next
+        for key, kind in (("/AA", "triggers"), ("/Thumb", "thumbs"), ("/Metadata", "private"),
+                          ("/PieceInfo", "private")):
+            if key in d:
+                del d[key]
+                found[kind] += 1
+        if "/XFA" in d and "/Fields" in d:  # XFA formu kendi betiğini taşır
+            del d.XFA
+            found["actions"] += 1
+        annots = d.get("/Annots")
+        if isinstance(annots, pikepdf.Array):
+            kept = [a for a in annots if not (isinstance(a, pikepdf.Dictionary)
+                                              and str(a.get("/Subtype", "")) in _ACTIVE_ANNOTS)]
+            if len(kept) != len(annots):
+                found["attachments"] += len(annots) - len(kept)
+                d.Annots = pikepdf.Array(kept)
+
+    def visit(obj: pikepdf.Object) -> None:
+        if isinstance(obj, pikepdf.Array):
+            children = list(obj)
+        elif isinstance(obj, pikepdf.Dictionary | pikepdf.Stream):
+            clean(obj)
+            children = [obj[k] for k in list(obj.keys())]  # noqa: SIM118
+        else:
+            return
+        for child in children:
+            if isinstance(child, containers) and not child.is_indirect:
+                visit(child)
+
+    for obj in pdf.objects:
+        visit(obj)
+    return found
+
+
 def clean_metadata(src: Path, output: Path, password: str | None = None) -> SecurityResult:
-    """Yazar, oluşturan program, XMP, gömülü dosyalar, belge JavaScript'i ve sayfa düzeyi
-    özel veriler (PieceInfo) silinir. Görünen içerik değişmez."""
+    """Yazar, oluşturan program, XMP, gömülü dosyalar, belge JavaScript'i, etkin içerik
+    (program açan, form gönderen, başka dosyaya giden eylemler, tetikleyiciler, dosya eki
+    notları), küçük resimler ve nesne düzeyi özel veri/meta veri silinir. Görünen içerik ve web
+    bağlantıları değişmez."""
     removed: list[str] = []
     with _open(src, password) as pdf:
         info_keys = [str(k).lstrip("/") for k in pdf.docinfo.keys()]  # noqa: SIM118
@@ -162,20 +238,15 @@ def clean_metadata(src: Path, output: Path, password: str | None = None) -> Secu
                 if key in names:
                     del names[key]
                     removed.append(label)
-        if "/OpenAction" in root and root.OpenAction.get("/S") == "/JavaScript":
-            del root.OpenAction
-            removed.append("açılış JavaScript'i")
-        for key in ("/PieceInfo", "/AA"):
-            if key in root:
-                del root[key]
-        pieces = 0
-        for page in pdf.pages:
-            for key in ("/PieceInfo", "/Metadata"):
-                if key in page.obj:
-                    del page.obj[key]
-                    pieces += 1
-        if pieces:
-            removed.append(f"sayfa düzeyi özel veri ({pieces})")
+        found = _strip_active(pdf)
+        for key, label in (("actions", "etkin içerik: program/JavaScript çalıştıran, form "
+                                       "gönderen ya da başka dosya açan eylemler"),
+                           ("triggers", "otomatik tetikleyiciler"),
+                           ("attachments", "dosya eki notları"),
+                           ("thumbs", "küçük resimler"),
+                           ("private", "nesne düzeyi özel veri ve meta veri")):
+            if found[key]:
+                removed.append(f"{label} ({found[key]})")
         with atomic_output(output) as tmp:
             pdf.save(tmp, fix_metadata_version=False, deterministic_id=True)
     notes = ["Silinenler: " + "; ".join(removed)] if removed else ["Temizlenecek meta veri yoktu."]

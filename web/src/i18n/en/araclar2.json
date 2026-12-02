@@ -40,7 +40,7 @@
   "Şifre kaldır": "Remove password",
   "Şifresini bildiğin dosyadan şifreyi kaldırır.": "Removes the password from a file whose password you know.",
   "Meta veri temizle": "Clean metadata",
-  "Yazar, program, XMP, gömülü dosyalar, JavaScript.": "Author, producer, XMP, embedded files, JavaScript.",
+  "Yazar, program, XMP, gömülü dosyalar, JavaScript ve etkin bağlantılar.": "Author, producer, XMP, embedded files, JavaScript and active links.",
   "Onar": "Repair",
   "Açılmayan ya da hatalı PDF'i yeniden yazar.": "Rewrites a PDF that won't open or has errors.",
   "Şifreler kaydedilmez; unutursan dosya açılamaz. İzin kısıtlarına her okuyucu uymaz, asıl koruma açılış şifresidir.": "Passwords aren't saved; if you forget yours, the file can't be opened. Not every reader honors permission restrictions; the open password is the real protection.",

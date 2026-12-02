@@ -11,6 +11,10 @@
   Toolia'ya oturumla istek atamıyor. Telefon modunda bağlantısı kesilen cihaz canlı iş
   durumunu almayı hemen bırakıyor; cihaz bilgisayarın önizleme resimlerine ulaşamıyor ve
   önizleme önbelleğini boşaltamıyor.
+- "Meta veriyi temizle" artık PDF'teki etkin içeriği de siliyor: program ya da JavaScript
+  çalıştıran, form verisini dışarı gönderen ve başka dosya açan bağlantılar ve eylemler, sayfa
+  açılınca kendiliğinden çalışan tetikleyiciler, dosya ekleri, küçük resimler ve resimlerin
+  meta verisi. Web bağlantıları ve sayfa içi bağlantılar yerinde kalıyor.
 - Kaldırma, kurulum klasörünü artık sabit bir PowerShell komutuyla siliyor; klasör yolunda `%`
   ya da Türkçe dışı karakter olunca eski betik yanlış yolu deneyebiliyordu. CI'daki GitHub
   eylemleri değişmez sürümlere sabitlendi.

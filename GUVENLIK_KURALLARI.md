@@ -228,9 +228,8 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   dosya/imza kotası yok.
 - **M-02 (kalan):** LaTeX ve `proc.run_lines`'ta sınırsız okuma/kuyruk; OCR, `pdf2docx` ve iş
   kuyruğu üst sınırları.
-- **M-04, M-05:** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir), PDF aktif
-  içerik temizliği (`/Launch`, `/URI`, ekler), CSV formül enjeksiyonu (karar Çağrı'da: hücre
-  değişir).
+- **M-04, M-05 (kalan):** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir),
+  CSV formül enjeksiyonu (karar Çağrı'da: hücre değişir).
 - **M-06 (kalan):** geliştirici kurulumundaki masaüstü kısayolu `%*` geçiren `baslat.bat`'ı
   hedefliyor.
 - **D-01 (kalan):** hata iletilerinde host yolu, `<a id="__sonuc">` DOM clobbering, taslakların

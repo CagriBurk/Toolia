@@ -438,3 +438,12 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     kanıtlar: cihaz bilgisayarın dosyasını `delete` ile sildi, bilgisayarın önizleme belirtecini
     çözdü, cihaz bağlantısı kesildikten sonra 8 olay daha aldı; Origin'siz POST ve same-site/
     cross-site GET/POST geçti.
+  - **M-05 (PDF kısmı kapandı, 2026-12-02):** `clean_metadata` bütün nesneleri gezip
+    (`security._strip_active`) `/JavaScript`, `/Launch`, `/SubmitForm`, `/ImportData`, `/GoToR`,
+    `/GoToE`, `/Rendition` vb. eylemleri (`/A`, `/OpenAction`, `/Next` zinciri, yer imleri),
+    web dışı `/URI` (file:, UNC), bütün `/AA` tetikleyicileri, `/Thumb`, nesne düzeyi
+    `/Metadata` ve `/PieceInfo`, XFA ve dosya eki/çoklu ortam notlarını siliyor. Web
+    bağlantıları (http, https, mailto) ve sayfa içi bağlantılar kalıyor: rapor `/URI`'nin
+    tamamını öneriyordu, ama bu görünür içeriği değiştirirdi. Eski kodla etkin içerikli
+    PDF'te altı eylem türü kaldı (testte); 3.000 sayfalık PDF 1,7 sn. Kalan: CSV formül
+    koruması (karar Çağrı'da).
