@@ -1132,6 +1132,25 @@ def test_m02_huge_glossary_aux_is_skipped(tmp_path: Path, monkeypatch):
     assert jobs == [] and any("çok büyük" in n for n in notes)
 
 
+@pytest.mark.parametrize(("tool", "mode"), [("pdflatex", "p"), ("xelatex", "p"),
+                                            ("lualatex", "r"), ("makeindex", "r"),
+                                            ("bibtex", "p")])
+def test_texlive_openin_mode_per_tool(tmp_path: Path, monkeypatch, tool, mode):
+    """TeX Live'da `openin_any=p` mutlak yolu yasaklar; pdfTeX/XeTeX TeX ağacındaki dosyalara
+    "genişletilmiş denetimle" izin verir, ama LuaTeX'in `io.open`'ı (luaotfload
+    ScriptExtensions.txt'i mutlak yoldan açar) ve makeindex (`-s nomencl.ist`) vermez: LuaLaTeX
+    hiç başlamıyor, nomencl boş kalıyordu (CI, TeX Live 2025). Bunlara `r` (nokta dosyaları
+    yine kapalı)."""
+    monkeypatch.setattr(latex.engines, "is_miktex", lambda _t: False)
+    runner = latex._Runner(tmp_path / "bin" / "pdflatex", tmp_path, lambda f, m: None)
+    seen = {}
+    monkeypatch.setattr(latex.proc, "run_lines",
+                        lambda args, **kw: seen.update(kw["env"]) or (0, ""))
+    runner.run(tmp_path / "bin" / tool, [], tool)
+    assert seen["openin_any"] == mode
+    assert seen["openout_any"] == "p"
+
+
 def test_m02_compile_stops_when_folder_grows_too_much(tmp_path: Path, monkeypatch):
     """M-02: belge 15 dakika boyunca `\\loop\\write` ile diski doldurabiliyordu; derleme
     klasörünün büyümesine bakılmıyordu."""

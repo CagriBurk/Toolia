@@ -505,3 +505,15 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     saniyede bir klasörün büyümesine (en çok 2 GB) ve boş alana (en az 256 MB) bakıyor; aşılınca
     süreç ağacı durduruluyor, açık Türkçe hata. Kullanıcının iptali aynen çalışıyor. Eski kodla
     20 MB yazan alt süreç (sınır 1 MB) sonuna kadar çalıştı (testte).
+  - **CI gerilemeleri (2026-12-02, main'e birleştirdikten sonra fark edildi):** dalın CI'ı
+    `481b852`'den beri iki işte kırmızıydı, yerelde görünmüyordu. (1) L-05'in `openin_any=p`'si
+    Linux'ta LuaLaTeX'i tamamen (luaotfload `ScriptExtensions.txt`'i mutlak yoldan `io.open`
+    ile açıyor) ve nomencl'i (makeindex `-s nomencl.ist`, "no extended check") bozuyordu; WSL
+    TeX Live 2025'te yeniden üretildi. Düzeltme: yalnız lualatex ve makeindex `openin_any=r`
+    (`latex._OPENIN_RESTRICTED`); LuaLaTeX'in mutlak yoldan okuması bilinen borçta. (2) Kısayol
+    testi CI'da (cp1252) düştü: WScript.Shell kısayol hedefini kod sayfasına çeviriyordu;
+    İngilizce Windows'ta `Çağrı` → `Cagri` (yanlış hedef), kod sayfasında olmayan harfte
+    (`ł`, `Ω`) hata. Önceden var olan ürün hatası. Kısayollar artık IShellLinkW ile
+    (`kurulum._SHELL_LINK_TYPE`, betik sabit, değerler ortamdan); test `.lnk`'yi dosya
+    biçiminden okuyor (WScript.Shell okurken de çeviriyor). Ders: yerel takım yeşil diye CI'a
+    bakmadan birleştirme yapılmaz.
