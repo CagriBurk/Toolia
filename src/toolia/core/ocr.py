@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,7 +32,14 @@ from toolia.errors import BrokenPdfError, EncryptedPdfError, TooliaError
 Mode = Literal["skip", "redo", "force"]
 PAGE_TIMEOUT_S = 30  # Tesseract'ın tek sayfaya ayırabileceği süre
 BASE_TIMEOUT_S = 120
+# Sayfa sayısından hesaplanan süre bu üst sınırı aşmaz (M-02): yavaş bir dizüstünde 1.000
+# sayfalık taranmış kitap sığar; sınırsız olsaydı sayfa sayısı şişirilmiş küçük bir PDF OCR
+# sırasını günlerce tutardı.
+MAX_TIMEOUT_S = 6 * 3600
 WAIT_EXIT_S = 30  # stderr kapandıktan sonra sürecin çıkması için
+LOG_LINES = 200  # hata iletisi için yalnız son satırlar tutulur
+LINE_BYTES = 64 * 1024  # stderr satırı en çok bu kadar okunur (fazlası sonraki parça)
+LOG_LINE_CHARS = 500
 
 
 # Eski ad: iptal artık bütün alt süreçlerde ortak (`proc.Cancelled`).
@@ -74,14 +82,19 @@ def _follow(child: subprocess.Popen, page_count: int, report: Progress,
     lines: queue.Queue[str | None] = queue.Queue()
 
     def pump() -> None:
-        assert child.stderr is not None  # noqa: S101 — yalnız tür daraltma
-        for raw in child.stderr:
-            lines.put(raw.decode("utf-8", errors="replace").rstrip())
-        lines.put(None)
+        stream = child.stderr
+        assert stream is not None  # noqa: S101 — yalnız tür daraltma
+        try:
+            # Sınırlı readline: tek satırlık dev çıktı belleğe bir kerede alınmaz (M-02).
+            for raw in iter(lambda: stream.readline(LINE_BYTES), b""):
+                lines.put(raw.decode("utf-8", errors="replace").rstrip())
+        finally:
+            lines.put(None)  # okuma hatasında da izleyici süre sınırını beklemesin
 
     threading.Thread(target=pump, daemon=True).start()
-    deadline = time.monotonic() + BASE_TIMEOUT_S + page_count * PAGE_TIMEOUT_S * 2
-    log: list[str] = []
+    deadline = time.monotonic() + min(MAX_TIMEOUT_S,
+                                      BASE_TIMEOUT_S + page_count * PAGE_TIMEOUT_S * 2)
+    log: deque[str] = deque(maxlen=LOG_LINES)
     error: dict | None = None
     skipped = 0
     report(0.02, "OCR başlıyor")
@@ -97,19 +110,28 @@ def _follow(child: subprocess.Popen, page_count: int, report: Progress,
         if line is None:
             break
         if not line.startswith(PREFIX):
-            log.append(line)
+            log.append(line[:LOG_LINE_CHARS])
             if "skipping all processing" in line or "already has text" in line:
                 skipped += 1
             continue
-        data = json.loads(line[len(PREFIX):])
+        try:
+            data = json.loads(line[len(PREFIX):])
+        except ValueError:  # json.JSONDecodeError: bozuk ilerleme satırı yok sayılır
+            continue
+        if not isinstance(data, dict):
+            continue
         if "error" in data:
             error = data
         elif "step" in data and data.get("total"):
-            step, total = data["step"], data["total"]
-            frac = min(1.0, float(data["done"]) / float(total))
+            step = data["step"]
+            try:
+                done, total = float(data["done"]), float(data["total"])
+                frac = min(1.0, max(0.0, done / total))
+                pages = f"{int(done)}/{int(total)}"
+            except (KeyError, TypeError, ValueError, OverflowError, ZeroDivisionError):
+                continue
             if step == "OCR":
-                report(0.05 + 0.85 * frac,
-                       f"Metin tanınıyor: {int(data['done'])}/{int(total)} sayfa")
+                report(0.05 + 0.85 * frac, f"Metin tanınıyor: {pages} sayfa")
             elif step == "Scanning contents":
                 report(0.02 + 0.03 * frac, "Sayfalar inceleniyor")
             else:
@@ -120,7 +142,7 @@ def _follow(child: subprocess.Popen, page_count: int, report: Progress,
     except subprocess.TimeoutExpired:
         raise OcrError("OCR süreci bitmesi gerekirken kapanmadı; durduruldu. Yeniden dene."
                        ) from None
-    return code, error, log, skipped
+    return code, error, list(log), skipped
 
 
 def _env(tools: Sequence[str | None]) -> dict[str, str]:

@@ -472,10 +472,12 @@ def test_shutdown_kills_child_processes(settings):
 
 
 def test_ocr_exit_wait_timeout_is_friendly(monkeypatch):
+    import io
+
     from toolia.core import ocr
 
     class Stuck:
-        stderr = iter([])  # çıktı bitti ama süreç kapanmıyor
+        stderr = io.BytesIO(b"")  # çıktı bitti ama süreç kapanmıyor
 
         def wait(self, timeout=None):
             raise subprocess.TimeoutExpired("ocr", timeout)

@@ -36,6 +36,10 @@ LIMITS = {"md_to_pdf": 1, "office_to_pdf": 1, "convert": 1, "ocr": 1, "compress"
           "tex_to_pdf": 1, "install_engine": 1}
 GENERAL_WORKERS = 4
 KEEP_JOBS = 200  # bellekte ve diskte tutulan en fazla kayıt
+# Bir sahibin (bu bilgisayar ya da eşleşmiş bir cihaz) aynı anda bitmemiş en fazla iş sayısı
+# (M-02). Arayüz her eylemde tek iş açar; sınır yalnız sıraya sınırsız iş yığılmasını (bellek,
+# disk kaydı, temizlikten korunan dosyalar) önler. Sahip başına: cihaz bilgisayarı kilitleyemez.
+MAX_PENDING_JOBS = 100
 # Yanıtlarda `request`in yalnızca küçük alanları gider (arayüz `file` vb. kullanır); sayfa
 # listesi ya da işlem listesi gibi büyük alanlar her yoklamada gönderilmez.
 SUMMARY_MAX_STR = 300
@@ -196,8 +200,14 @@ class JobManager:
                   request=dumped, owner=access.current(), _held=set(held))
         self.store.hold(held)
         with self._lock:
-            self._jobs[job.id] = job
-            self._cancel[job.id] = threading.Event()
+            waiting = sum(1 for j in self._jobs.values() if j.owner == job.owner and not j.done)
+            if waiting < MAX_PENDING_JOBS:
+                self._jobs[job.id] = job
+                self._cancel[job.id] = threading.Event()
+        if waiting >= MAX_PENDING_JOBS:
+            self.store.release(held)
+            raise TooliaError(f"Sırada çok fazla iş var (en fazla {MAX_PENDING_JOBS}). "
+                              "Bazılarının bitmesini bekle ya da iptal et.")
         self._persist(job)
         pool = self._limited.get(req.type, self._pool)
         try:

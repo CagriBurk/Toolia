@@ -12,6 +12,8 @@ from toolia.formats import ALL_CONVERT_TARGETS
 
 FileId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Passwords = dict[FileId, str]
+# Çıktı adı (dosya adı 80 karaktere kısaltılır; sınır yalnız iş kaydının şişmesini önler, M-02).
+OutputName = Annotated[str, Field(max_length=1000)]
 
 
 class _Base(BaseModel):
@@ -43,7 +45,7 @@ class ComposeRequest(_Base):
     items: list[PageItem] = Field(min_length=1, max_length=20_000)
     target: Literal["version", "new"] = "new"
     base_file: FileId | None = None  # target="version" ise sürümü eklenecek dosya
-    name: str | None = None
+    name: OutputName | None = None
     keep_bookmarks: bool = True
 
     @model_validator(mode="after")
@@ -57,7 +59,7 @@ class MergeRequest(_Base):
     type: Literal["merge"]
     files: list[FileId] = Field(min_length=2, max_length=500)
     bookmark_per_file: bool = False
-    name: str | None = None
+    name: OutputName | None = None
 
 
 class SplitRequest(_Base):
@@ -74,7 +76,7 @@ class ImagesToPdfRequest(_Base):
     page_size: Literal[(*PAPERS, "resim")] = "A4"  # type: ignore[valid-type]
     orientation: Literal["otomatik", "dikey", "yatay"] = "otomatik"
     margin_mm: float = Field(default=0, ge=0, le=50)
-    name: str | None = None
+    name: OutputName | None = None
 
 
 class PdfToImagesRequest(_Base):
@@ -117,7 +119,7 @@ class MdToPdfRequest(_Base):
     file: FileId | None = None  # ya yüklenmiş .md ...
     # ... ya da düzenlenmiş metin. Kayda yazılmaz (5 MB'a kadar; her yoklamada gönderilirdi).
     text: str | None = Field(default=None, max_length=5_000_000, exclude=True)
-    name: str = "belge.md"
+    name: OutputName = "belge.md"
     attachments: list[FileId] = Field(default_factory=list, max_length=2000)
     options: MdOptionsModel = Field(default_factory=MdOptionsModel)
 
@@ -136,7 +138,7 @@ class OfficeToPdfRequest(_Base):
     files: list[FileId] = Field(min_length=1, max_length=500)
     pdfa: bool = False
     merge: bool = False
-    name: str | None = None
+    name: OutputName | None = None
 
 
 class ApplyRequest(_Base):
@@ -147,7 +149,7 @@ class ApplyRequest(_Base):
     file: FileId
     ops: list[Op] = Field(min_length=1, max_length=MAX_OPS)
     target: Literal["version", "new"] = "version"
-    name: str | None = None
+    name: OutputName | None = None
 
     @model_validator(mode="after")
     def _check(self) -> ApplyRequest:
@@ -169,7 +171,7 @@ class OcrRequest(_Base):
     file: FileId
     mode: Literal["skip", "redo", "force"] = "skip"
     langs: list[Literal["tur", "eng"]] = Field(default_factory=lambda: ["tur", "eng"],
-                                               min_length=1)
+                                               min_length=1, max_length=2)
     target: Literal["version", "new"] = "new"
 
 
@@ -250,7 +252,7 @@ class TexToPdfRequest(_Base):
     files: list[FileId] = Field(min_length=1, max_length=500)
     main: str | None = Field(default=None, max_length=300)
     engine: Literal["auto", "pdflatex", "xelatex", "lualatex"] = "auto"
-    name: str | None = None
+    name: OutputName | None = None
 
 
 class InstallEngineRequest(_Base):

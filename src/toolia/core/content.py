@@ -61,7 +61,9 @@ def _rgb(color: str) -> tuple[float, float, float]:
 
 
 class _Op(BaseModel):
-    model_config = {"extra": "forbid"}
+    # NaN / sonsuz hiçbir sayı alanında kabul edilmez (M-02): sınırsız açılar (`rotation`,
+    # `angle`) `math.cos(inf)` ve `Image.rotate(nan)` ile işi düşürüyordu.
+    model_config = {"extra": "forbid", "allow_inf_nan": False}
 
 
 class _PageOp(_Op):

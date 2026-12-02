@@ -10,7 +10,10 @@ Testler sınırları küçülterek çalışır (gerçek boyutta dosya üretmek y
 
 from __future__ import annotations
 
+import io
 import sys
+import threading
+import time
 import zipfile
 
 import pytest
@@ -260,6 +263,166 @@ def test_m02_office_zip_bomb_needs_only_one_condition(tmp_path, monkeypatch):
     liar.write_bytes(bytes(data))
     with pytest.raises(office.OfficeConversionError, match="bombası"):
         office.check_not_zip_bomb(liar, "yalan.docx")
+
+
+# --- M-02 (kalan): OCR, PDF → Word, iş kuyruğu, istek şemaları ---------------------------------
+
+class _FakeOcr:
+    """OCR alt süreci yerine: stderr verilen satırlardan okunur, süreç hemen çıkar. `delay` her
+    satırdan önce beklenir (uzun süren OCR taklidi)."""
+
+    def __init__(self, data: bytes, delay: float = 0.0) -> None:
+        self._buf = io.BytesIO(data)
+        self._delay = delay
+        self.stderr = self
+
+    def readline(self, size: int = -1) -> bytes:
+        if self._delay:
+            time.sleep(self._delay)
+        return self._buf.readline(size)
+
+    def __iter__(self):
+        return iter(self.readline, b"")
+
+    def wait(self, timeout=None) -> int:
+        return 0
+
+
+def test_m02_ocr_log_is_bounded():
+    """OCR'ın stderr'indeki her satır sınırsız bir listede tutuluyordu; tek satır da sınırsızdı."""
+    from toolia.core import ocr
+
+    data = b"".join(b"uyari %d\n" % i for i in range(5000)) + b"x" * (300 * 1024) + b"\nson\n"
+    code, error, log, _ = ocr._follow(_FakeOcr(data), 1, lambda f, m: None, lambda: False)
+    assert code == 0 and error is None
+    assert len(log) <= 200, len(log)
+    assert max(len(line) for line in log) <= 1000
+    assert log[-1] == "son"
+
+
+def test_m02_ocr_bad_progress_line_is_ignored():
+    """Bozuk ilerleme satırı (`json.JSONDecodeError`, eksik alan) işi anlaşılmaz bir hatayla
+    düşürüyordu."""
+    from toolia.core import ocr
+
+    p = ocr.PREFIX.encode()
+    bad = [b"{bozuk", b"[1, 2]", b'{"step": "OCR", "total": "x", "done": 1}',
+           b'{"step": "OCR", "total": 4}', b'{"step": "OCR", "total": 4, "done": NaN}',
+           b'{"step": "OCR", "total": 4, "done": 2}']
+    data = b"".join(p + line + b"\n" for line in bad)
+    seen: list[str] = []
+    code, error, _, _ = ocr._follow(_FakeOcr(data), 4, lambda f, m: seen.append(m), lambda: False)
+    assert code == 0 and error is None
+    assert "Metin tanınıyor: 2/4 sayfa" in seen
+
+
+def test_m02_ocr_deadline_has_upper_bound(monkeypatch):
+    """Süre sınırı sayfa sayısıyla sınırsız büyüyordu (1 milyon sayfa: ~2 yıl)."""
+    from toolia.core import ocr
+
+    monkeypatch.setattr(ocr, "MAX_TIMEOUT_S", 0.3, raising=False)
+    child = _FakeOcr(b"satir\n" * 150, delay=0.02)  # ~3 sn sürer
+    t0 = time.monotonic()
+    with pytest.raises(ocr.OcrError, match="zaman aşımı"):
+        ocr._follow(child, 1_000_000, lambda f, m: None, lambda: False)
+    assert time.monotonic() - t0 < 2.5
+
+
+def test_m02_pdf_to_word_has_deadline(tmp_path, monkeypatch):
+    """pdf2docx kendi sürecimizde sınırsız süre çalışıyordu (genel havuzdaki bir işçiyi tutar)."""
+    from tests.fixtures import make_fixtures as fx
+    from toolia.convert import to_word
+    from toolia.errors import TooliaError
+
+    src = fx.numbered(tmp_path / "n.pdf", 3)
+    monkeypatch.setattr(to_word, "BASE_SECONDS", -1, raising=False)
+    monkeypatch.setattr(to_word, "PAGE_SECONDS", 0, raising=False)
+    with pytest.raises(TooliaError, match="uzun sürdü"):
+        to_word.pdf_to_word(src, tmp_path / "o.docx")
+    assert not (tmp_path / "o.docx").exists()
+
+
+def test_m02_pending_jobs_are_bounded(settings, tmp_path, monkeypatch):
+    """Sıraya sınırsız iş girebiliyordu: her biri bellekte ve diskte kayıt, dosyaları tutuyor."""
+    from tests.fixtures import make_fixtures as fx
+    from toolia.jobs import manager, workers
+
+    gate = threading.Event()
+
+    def blocked_ocr(store, settings, req, report, tmp, job_id):
+        gate.wait(30)
+        return workers.WorkResult([])
+
+    monkeypatch.setattr(workers, "ocr", blocked_ocr)
+    monkeypatch.setattr(manager, "MAX_PENDING_JOBS", 3, raising=False)
+    pdf = fx.numbered(tmp_path / "a.pdf", 1).read_bytes()
+    with _client(settings) as c:
+        fid = _upload(c, "a.pdf", pdf)
+        try:
+            rs = [c.post("/api/jobs", json={"type": "ocr", "file": fid}) for _ in range(5)]
+            assert [r.status_code for r in rs] == [200, 200, 200, 400, 400], rs[-1].text
+            assert "Sırada" in rs[-1].json()["detail"]
+            # İptal edilen iş yer açar.
+            c.post(f"/api/jobs/{rs[2].json()['id']}/cancel")
+            assert c.post("/api/jobs", json={"type": "ocr", "file": fid}).status_code == 200
+        finally:
+            gate.set()
+
+
+def test_m02_upload_file_count_is_bounded(settings):
+    """Tek yüklemedeki dosya sayısı: Starlette'in `max_files` (1.000) sınırı. Sürüm yükseltmesi
+    bu varsayılanı kaldırırsa yakalansın diye kilit testi."""
+    with _client(settings) as c:
+        r = c.post("/api/files", files=[("files", (f"{i}.txt", b"x")) for i in range(1001)])
+        assert r.status_code == 400, r.status_code
+        assert c.get("/api/files").json() == []
+
+
+def test_m02_job_request_names_and_langs_are_bounded():
+    """`name` ve `langs` sınırsızdı: 60 MB'lık ad iş kaydına yazılıp her güncellemede diske
+    yeniden yazılıyordu; `langs` 1 milyon öğeyle Tesseract'a gidiyordu."""
+    from pydantic import TypeAdapter, ValidationError
+
+    from toolia.jobs import models
+
+    adapter = TypeAdapter(models.JobRequest)
+    fid = "0" * 32
+    long = "a" * 100_000
+    bad = [
+        {"type": "compose", "items": [{"blank": True}], "name": long},
+        {"type": "merge", "files": [fid, fid], "name": long},
+        {"type": "images_to_pdf", "files": [fid], "name": long},
+        {"type": "md_to_pdf", "text": "x", "name": long},
+        {"type": "office_to_pdf", "files": [fid], "name": long},
+        {"type": "apply", "file": fid, "ops": [{"type": "watermark", "text": "x"}], "name": long},
+        {"type": "tex_to_pdf", "files": [fid], "name": long},
+        {"type": "ocr", "file": fid, "langs": ["tur"] * 1000},
+    ]
+    for payload in bad:
+        with pytest.raises(ValidationError):
+            adapter.validate_python(payload)
+    adapter.validate_python({"type": "merge", "files": [fid, fid], "name": "ç" * 300})
+    adapter.validate_python({"type": "md_to_pdf", "text": "x", "name": "B" * 500 + ".md"})
+    adapter.validate_python({"type": "ocr", "file": fid, "langs": ["tur", "eng"]})
+
+
+def test_m02_content_angles_must_be_finite():
+    """Açılarda NaN / sonsuz kabul ediliyordu: `math.cos(inf)` ve `Image.rotate(nan)` işi
+    anlaşılmaz bir hatayla düşürüyor, NaN matrisi PDF'e yazılabiliyordu."""
+    from pydantic import TypeAdapter, ValidationError
+
+    from toolia.core import content
+
+    adapter = TypeAdapter(content.Op)
+    box = {"page": 0, "rect": [0, 0, 10, 10]}
+    for value in (float("nan"), float("inf"), "-inf"):
+        for op in ({**box, "type": "text", "text": "x", "rotation": value},
+                   {**box, "type": "image", "asset": "ab", "rotation": value},
+                   {**box, "type": "rect", "rotation": value},
+                   {"type": "watermark", "text": "x", "angle": value}):
+            with pytest.raises(ValidationError):
+                adapter.validate_python(op)
+    adapter.validate_python({**box, "type": "text", "text": "x", "rotation": 725.5})
 
 
 # --- D-01 -------------------------------------------------------------------------------------
