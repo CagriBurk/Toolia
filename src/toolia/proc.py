@@ -25,6 +25,10 @@ import psutil
 log = logging.getLogger("toolia.proc")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 POLL_S = 0.2
+# run_lines: satır sonu olmayan dev çıktı parçalara bölünür; okunup işlenmeyen satır sayısı
+# sınırlı (motor belgenin etkisiyle sınırsız çıktı üretebilir; M-02).
+MAX_LINE_BYTES = 64 * 1024
+MAX_QUEUED_LINES = 1024
 
 
 class Cancelled(Exception):
@@ -184,35 +188,50 @@ def run_lines(args: Sequence[str], *, timeout: float, on_line: Callable[[str], N
     import queue
 
     check = should_cancel or cancel_check()
-    lines: queue.Queue[str | None] = queue.Queue()
+    lines: queue.Queue[str | None] = queue.Queue(maxsize=MAX_QUEUED_LINES)
+    stopped = threading.Event()  # okuyan taraf çıktı: dolu kuyrukta beklemeden bırak
     last: list[str] = []
     deadline = time.monotonic() + timeout
+
+    def put(item: str | None) -> bool:
+        while not stopped.is_set():
+            try:
+                lines.put(item, timeout=POLL_S)
+                return True
+            except queue.Full:
+                continue
+        return False
+
     with spawn(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **popen) as proc:
         def pump() -> None:
             assert proc.stdout is not None  # noqa: S101 — yalnız tür daraltma
             try:
-                for raw in iter(proc.stdout.readline, b""):
-                    lines.put(raw.decode("utf-8", "replace").rstrip())
+                while raw := proc.stdout.readline(MAX_LINE_BYTES):
+                    if not put(raw.decode("utf-8", "replace").rstrip()):
+                        return
             finally:
-                lines.put(None)
+                put(None)
 
         threading.Thread(target=pump, daemon=True, name="cikti").start()
-        while True:
-            try:
-                line = lines.get(timeout=POLL_S)
-            except queue.Empty:
-                if proc.poll() is not None and lines.empty():
+        try:
+            while True:
+                try:
+                    line = lines.get(timeout=POLL_S)
+                except queue.Empty:
+                    if proc.poll() is not None and lines.empty():
+                        break
+                    line = ""
+                if line is None:
                     break
-                line = ""
-            if line is None:
-                break
-            if line:
-                last = [*last[-(tail - 1):], line]
-                on_line(line)
-            if check():
-                raise Cancelled()
-            if time.monotonic() > deadline:
-                raise TimedOut()
+                if line:
+                    last = [*last[-(tail - 1):], line]
+                    on_line(line)
+                if check():
+                    raise Cancelled()
+                if time.monotonic() > deadline:
+                    raise TimedOut()
+        finally:
+            stopped.set()
         return proc.wait(), "\n".join(last)
 
 

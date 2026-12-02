@@ -226,8 +226,8 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
 - **M-01 (kalan):** eşleşmiş cihaz oturumu süresince sayısal bir dosya kotası yok (disk payı
   `DISK_RESERVE_MB` korunuyor; dosyalar oturum bitince siliniyor). Kota boyutu ürün kararı.
-- **M-02 (kalan):** LaTeX ve `proc.run_lines`'ta sınırsız okuma/kuyruk; OCR, `pdf2docx` ve iş
-  kuyruğu üst sınırları.
+- **M-02 (kalan):** TeX derlemesi sırasında klasör disk kotası yok (belge 15 dakika boyunca
+  dosya yazabilir); OCR, `pdf2docx` ve iş kuyruğu üst sınırları.
 - **M-04, M-05 (kalan):** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir),
   CSV formül enjeksiyonu (karar Çağrı'da: hücre değişir).
 - **M-06 (kalan):** geliştirici kurulumundaki masaüstü kısayolu `%*` geçiren `baslat.bat`'ı

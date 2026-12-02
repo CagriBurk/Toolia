@@ -455,3 +455,11 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     cihaz dosyasını sabitlerse dosya bilgisayarın oluyor. Eski kodla: 40 MB boş payla 80 MB
     chunked yükleme kabul edildi, sabitli cihaz dosyası temizlikten ve bağlantı kesmeden
     sonra kaldı (testte). Kalan: oturum süresince sayısal cihaz kotası (ürün kararı).
+  - **M-02 (LaTeX ve run_lines, 2026-12-02):** `proc.run_lines` satırı en çok 64 KB okuyor
+    (`MAX_LINE_BYTES`), kuyruk 1.024 satır; okuyan taraf çıkınca pompa dolu kuyrukta
+    takılmıyor. LaTeX `.log` ve `.blg`'nin yalnız son 16 MB'ı okunuyor (`_read_tail`, evrensel
+    satır sonu korunuyor); sözlük `.aux`'u `MAX_SCAN_BYTES`'ı aşarsa sözlük atlanıyor ve not
+    düşülüyor; aynı sözlük kaydı tekilleşiyor; makeindex en çok 20 dizin + 20 sözlük
+    (`MAX_AUX_JOBS`, ana dizin önde). Büyük `.aux`'ta kaynakça notu korunuyor. Eski kodla dört
+    test kırmızı (3 MB'lık satırsız çıktı tek satır, 60 sözlük 61 iş). Kalan: TeX derleme
+    klasörü disk kotası; OCR, `pdf2docx`, iş kuyruğu sınırları.

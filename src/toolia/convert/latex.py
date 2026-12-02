@@ -65,6 +65,10 @@ MAX_ZIP_BYTES = 1024 * 1024 * 1024
 MAX_ZIP_RATIO = 100  # büyük ve aşırı sıkıştırılmış zip: sıkıştırma bombası (office.py ile aynı)
 MAX_PATH_CHARS = 240  # Windows'ta MAX_PATH (260) ve geçici klasör payı
 MAX_SCAN_BYTES = 4 * 1024 * 1024  # ana dosya ararken okunacak en büyük .tex
+# Belge `\loop\message` ile dev .log/.blg yazabilir: yalnız sonu (hatalar orada) okunur. Belge
+# yüzlerce sözlük/dizin bildirebilir: en çok bu kadar makeindex çalışır (M-02).
+MAX_LOG_BYTES = 16 * 1024 * 1024
+MAX_AUX_JOBS = 20
 
 Progress = Callable[[float, str], None]
 
@@ -635,9 +639,21 @@ class _Runner:
         return self.run(exe, [*args, main.name], exe.stem)
 
 
+def _read_tail(path: Path) -> str:
+    """Motorun yazdığı günlüğün en çok son `MAX_LOG_BYTES` baytı (yoksa "")."""
+    try:
+        with path.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - MAX_LOG_BYTES))
+            data = f.read(MAX_LOG_BYTES)
+    except OSError:
+        return ""
+    # read_text gibi evrensel satır sonu: MiKTeX günlüğü CRLF, ayrıştırıcılar "\n" bekler.
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _read_log(main: Path, unwrap: bool = False) -> str:
-    p = main.with_suffix(".log")
-    text = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+    text = _read_tail(main.with_suffix(".log"))
     return _unwrap(text) if unwrap else text
 
 
@@ -952,7 +968,11 @@ def _index_jobs(main: Path, log: str) -> list[tuple[str, list[str]]]:
             jobs.setdefault(name, [])
     if main.with_suffix(".idx").is_file():
         jobs.setdefault(main.stem + ".idx", [])
-    return [(name, opts) for name, opts in jobs.items() if (main.parent / name).is_file()]
+    found = [(name, opts) for name, opts in jobs.items() if (main.parent / name).is_file()]
+    # Belge yüzlerce dizin bildirebilir: ana dizin önde, en çok MAX_AUX_JOBS.
+    found.sort(key=lambda job: job[0] != main.stem + ".idx")
+    return found[:MAX_AUX_JOBS]
+
 
 
 _NEWGLOSSARY = re.compile(r"\\@newglossary\{([^}]*)\}\{([^}]*)\}\{([^}]*)\}\{([^}]*)\}")
@@ -965,8 +985,16 @@ def _glossary_jobs(main: Path) -> tuple[list[list[str]], list[str]]:
     sözlük uzantıları ve klasörsüz `.ist` adı alınır; program adı ve ek seçenekler yok sayılır.
     Dönüş: (argüman listeleri, uyarılar)."""
     aux = main.with_suffix(".aux")
-    text = aux.read_text(encoding="utf-8", errors="replace") if aux.is_file() else ""
-    entries = _NEWGLOSSARY.findall(text)
+    try:
+        if not aux.is_file():
+            return [], []
+        if aux.stat().st_size > MAX_SCAN_BYTES:
+            return [], [f"{aux.name} çok büyük; sözlük oluşturulmadı."]
+        text = aux.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return [], []
+    # Aynı sözlük birden çok kez bildirilebilir: bir kez işlenir.
+    entries = list(dict.fromkeys(_NEWGLOSSARY.findall(text)))
     if not entries:
         return [], []
     notes = []
@@ -993,7 +1021,10 @@ def _glossary_jobs(main: Path) -> tuple[list[list[str]], list[str]]:
         args += ["-t", f"{main.stem}.{exts[0]}", "-o", f"{main.stem}.{exts[1]}",
                  f"{main.stem}.{exts[2]}"]
         jobs.append(args)
-    return jobs, notes
+    if len(jobs) > MAX_AUX_JOBS:
+        notes.append(f"Belge {len(jobs)} sözlük bildiriyor; yalnız ilk {MAX_AUX_JOBS} "
+                     "oluşturuldu.")
+    return jobs[:MAX_AUX_JOBS], notes
 
 
 # biber .bcf'teki kaynakları indirebilir ve mutlak yoldan okuyabilir. Yalnız projedeki göreli
@@ -1105,7 +1136,7 @@ def _biber_env(runner: _Runner) -> dict[str, str]:
 
 
 def _bib_errors(blg: Path, biber: bool) -> list[str]:
-    text = blg.read_text(encoding="utf-8", errors="replace") if blg.is_file() else ""
+    text = _read_tail(blg)
     if biber:
         # "[366] Utils.pm:479> ERROR - BibTeX subsystem: C:\...\biber_tmp_x\<özet>.utf8, line 8,
         # syntax error: ..." — geçici kopyanın yerine (tek kaynak varsa) .bib'in adı yazılır.
@@ -1158,9 +1189,12 @@ def _aux_tools(runner: _Runner, main: Path, log: str, state: _AuxState, *,
         if main.with_suffix(".bcf").is_file():  # biblatex
             ran = _run_biber(runner, main, state)
         else:
+            # Sınırı aşan .aux okunmaz; unsafe_bibtex_refs onu "çok büyük" diye reddeder ve
+            # kullanıcıya not düşülür.
             aux = main.with_suffix(".aux")
-            text = aux.read_text(encoding="utf-8", errors="replace") if aux.is_file() else ""
-            if _BIBDATA.search(text):
+            text = _read(aux)
+            too_big = not text and aux.is_file() and aux.stat().st_size > MAX_SCAN_BYTES
+            if too_big or _BIBDATA.search(text):
                 if bad := unsafe_bibtex_refs(main):
                     state.bib_failed = True
                     shown = ", ".join(bad[:3]) + (" …" if len(bad) > 3 else "")

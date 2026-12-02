@@ -1078,3 +1078,50 @@ def test_l05_lualatex_cannot_read_user_secrets(tmp_path: Path, tex: Path, monkey
 ])
 def test_l05_outside_project_hint(log: str, hint: bool):
     assert bool(latex.outside_project_hint(log)) is hint
+
+
+# --- M-02: motor çıktısı okumalarında sınır -----------------------------------------------------
+
+def test_m02_log_and_blg_reads_are_bounded(tmp_path: Path, monkeypatch):
+    r"""Belge `\loop\message` ile dev .log/.blg yazabilir; ikisi de tamamen belleğe okunuyordu.
+    Hata satırları sonda olduğundan son kısım okunur."""
+    monkeypatch.setattr(latex, "MAX_LOG_BYTES", 1000)
+    main = tmp_path / "main.tex"
+    main.with_suffix(".log").write_text("x" * 5000 + "\n! Son hata.\n", encoding="utf-8")
+    log = latex._read_log(main)
+    assert len(log) <= 1000 and log.endswith("! Son hata.\n")
+    blg = tmp_path / "main.blg"
+    blg.write_text("y" * 5000 + "\nERROR - son\n", encoding="utf-8")
+    assert latex._bib_errors(blg, biber=True) == ["son"]
+    monkeypatch.setattr(latex, "MAX_LOG_BYTES", 100)
+    assert len(latex._read_log(main)) <= 100
+
+
+def test_m02_aux_tool_jobs_are_bounded(tmp_path: Path):
+    r"""`.aux`'ta yüzlerce \@newglossary (ya da günlükte yüzlerce .idx) yüzlerce makeindex
+    çalıştırıyordu; aynı kayıt tekrar edince iş de tekrar ediyordu."""
+    main = tmp_path / "main.tex"
+    lines = []
+    for i in range(60):
+        lines.append(rf"\@newglossary{{g{i}}}{{l{i}}}{{o{i}}}{{i{i}}}")
+        (tmp_path / f"main.i{i}").write_text("", encoding="utf-8")
+    lines += [r"\@newglossary{main}{glg}{gls}{glo}"] * 50
+    (tmp_path / "main.glo").write_text("", encoding="utf-8")
+    main.with_suffix(".aux").write_text("\n".join(lines), encoding="utf-8")
+    jobs, _notes = latex._glossary_jobs(main)
+    assert len(jobs) <= latex.MAX_AUX_JOBS
+    assert len({tuple(j) for j in jobs}) == len(jobs)
+    log = "".join(f"Writing index file idx{i}.idx\n" for i in range(60))
+    for i in range(60):
+        (tmp_path / f"idx{i}.idx").write_text("", encoding="utf-8")
+    assert len(latex._index_jobs(main, log)) <= latex.MAX_AUX_JOBS
+
+
+def test_m02_huge_glossary_aux_is_skipped(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(latex, "MAX_SCAN_BYTES", 100)
+    main = tmp_path / "main.tex"
+    (tmp_path / "main.glo").write_text("", encoding="utf-8")
+    main.with_suffix(".aux").write_text(r"\@newglossary{main}{glg}{gls}{glo}" + "%" * 200,
+                                        encoding="utf-8")
+    jobs, notes = latex._glossary_jobs(main)
+    assert jobs == [] and any("çok büyük" in n for n in notes)

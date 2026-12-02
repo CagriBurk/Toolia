@@ -11,6 +11,8 @@
   Toolia'ya oturumla istek atamıyor. Telefon modunda bağlantısı kesilen cihaz canlı iş
   durumunu almayı hemen bırakıyor; cihaz bilgisayarın önizleme resimlerine ulaşamıyor ve
   önizleme önbelleğini boşaltamıyor.
+- LaTeX derlemesinde belgenin ürettiği dev günlükler ve yüzlerce sözlük/dizin bildirimi
+  artık belleği ve süreyi tüketmiyor; dış araçların çok uzun çıktı satırları bölünüyor.
 - Telefon modunda cihazın yüklediği ve sabitlediği dosyalar (imzalar dahil) artık
   bilgisayarda kalıcı yer kaplamıyor: "Bağlantıları kes" onları siliyor, kesilmezse cihaz
   oturumu bittikten sonra temizlik siliyor. Bilgisayarda sabitlenen dosya kalır. Boyutu
