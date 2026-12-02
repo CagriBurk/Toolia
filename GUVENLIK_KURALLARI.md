@@ -157,6 +157,12 @@ engel).
 - Belirteç `secrets` ile üretilir, `secrets.compare_digest` ile karşılaştırılır. PDF parolası
   yalnız bellekte tutulur, günlüğe yazılmaz.
 - Hata iletisinde ve telefona giden yanıtta host dosya yolu ve kullanıcı adı gösterilmez.
+  Cihaza giden hata ve iş iletileri `access.redact`'tan geçer (`app._app_error`, `_unexpected`,
+  `routes_jobs.job_view`); yeni bir yanıt kapısı da aynısını yapar.
+- Yüklenen belgeyi tarayıcıda açan kod onu `file://` adresinden değil sanal kökenden sunar
+  (`browser.VIRTUAL_ORIGIN`): belgenin betiği `location.href` ile yolu okuyabilir.
+- Sayfa betiğinin sonucu `window` üzerinde aranırken yalnız kendi özelliğe bakılır
+  (`hasOwnProperty`); belgedeki `id`'li öğe aynı adla görünür (DOM clobbering).
 
 ### K11. Dağıtım zinciri
 
@@ -232,8 +238,9 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   CSV formül enjeksiyonu (karar Çağrı'da: hücre değişir).
 - **M-06 (kalan):** geliştirici kurulumundaki masaüstü kısayolu `%*` geçiren `baslat.bat`'ı
   hedefliyor.
-- **D-01 (kalan):** hata iletilerinde host yolu, `<a id="__sonuc">` DOM clobbering, taslakların
-  `localStorage`'da düz metin durması.
+- **D-01 (kalan):** taslakların `localStorage`'da düz metin durması (ortak tarayıcı profili;
+  çözüm biçimi kullanıcı kararı). Bu bilgisayarın kendi kullanıcısına giden iletilerde yol
+  kalıyor (kendi dosyası, bilerek).
 - **Yalıtım katmanı yok:** motorlar kullanıcı hesabının tüm yetkisiyle çalışıyor. Uzun vadeli
   hedef: ağsız ve dosya erişimi kısıtlı süreç (Windows AppContainer, Linux bubblewrap).
 

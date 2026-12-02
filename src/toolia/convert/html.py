@@ -15,7 +15,12 @@ from pathlib import Path
 import pymupdf
 
 from toolia import proc
-from toolia.convert.browser import OfflineBrowser, blocked_warnings, new_offline_page
+from toolia.convert.browser import (
+    VIRTUAL_ORIGIN,
+    OfflineBrowser,
+    blocked_warnings,
+    new_offline_page,
+)
 from toolia.convert.markdown.render import BrowserNotFoundError
 from toolia.core.pdfio import atomic_output
 from toolia.core.textio import decode_text
@@ -77,14 +82,22 @@ def print_html(
     def allow_file(path: Path) -> bool:
         return path == source_path or (not confine and path.is_relative_to(source_path.parent))
 
+    # Yüklenen belge yalnız kendisini açar: sanal kökenden sunulur, betik bilgisayardaki yolu
+    # göremez (D-01). Komut satırındaki belge kardeş dosyalarını (resim, CSS) kullanır: file://.
+    if confine:
+        url = VIRTUAL_ORIGIN + "belge" + source_path.suffix.lower()
+        serve = {url: source_path}
+    else:
+        url, serve = source_path.as_uri(), None
+
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
     stuck = TooliaError(f"'{name}' {PRINT_TIMEOUT_S} saniyede basılamadı; belgedeki bir betik "
                            "takılmış (sonsuz döngü) olabilir.")
     try:
         with OfflineBrowser(browser_path) as ob, ob.guard(PRINT_TIMEOUT_S):
-            page = new_offline_page(ob.browser, allow_file, blocked)
-            page.goto(source_path.as_uri(), wait_until="load", timeout=TIMEOUT_MS)
+            page = new_offline_page(ob.browser, allow_file, blocked, serve)
+            page.goto(url, wait_until="load", timeout=TIMEOUT_MS)
             page.evaluate("document.fonts.ready.then(() => true)")
             pdf_bytes = page.pdf(
                 format=paper, landscape=landscape, print_background=True, outline=True,

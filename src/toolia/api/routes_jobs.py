@@ -40,7 +40,13 @@ def job_view(request: Request, job, files_cache: dict[str, dict] | None = None) 
             files.append(meta_dict)
         except FileNotInStoreError:
             continue
-    return job.view() | {"files": files}
+    view = job.view() | {"files": files}
+    if access.is_device():  # iletilerde bilgisayarın yolları ve kullanıcı adı yok (K10)
+        for key in ("error", "message"):
+            if isinstance(view.get(key), str):
+                view[key] = access.redact(view[key])
+        view["warnings"] = [access.redact(w) for w in view.get("warnings") or []]
+    return view
 
 
 @router.post("/jobs")

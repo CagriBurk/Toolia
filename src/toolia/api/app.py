@@ -161,6 +161,7 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(SecurityHeaders, csp=app_csp(katex_script_hash()))
     app.state.settings = settings
+    access.register_host_paths(settings.data_dir, settings.vault_path)  # cihaza gösterilmez
     app.state.store = store
     app.state.jobs = jobs
     app.state.sessions = sessions
@@ -174,14 +175,15 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     async def _app_error(request: Request, exc: TooliaError):
         status = (404 if isinstance(exc, FileNotInStoreError) else
               507 if isinstance(exc, DiskFullError) else 400)
-        return JSONResponse({"detail": str(exc)}, status_code=status)
+        return JSONResponse({"detail": access.redact(str(exc))}, status_code=status)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
         eid = error_id()
         log.error("[%s] %s %s beklenmedik hata", eid, request.method, request.url.path,
                   exc_info=exc)
-        return JSONResponse({"detail": unexpected_message(exc, eid)}, status_code=500)
+        return JSONResponse({"detail": access.redact(unexpected_message(exc, eid))},
+                            status_code=500)
 
     @app.exception_handler(ValidationError)
     async def _validation_error(request: Request, exc: ValidationError):

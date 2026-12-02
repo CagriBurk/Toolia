@@ -35,6 +35,10 @@ OFFLINE_ARGS = [
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 ]
 _LOCAL_SCHEMES = ("data:", "about:", "blob:")
+# Yüklenen belge bu sanal kökenden sunulur: `file://` adresinde betik `location.href` ile
+# bilgisayardaki tam yolu (kullanıcı adı dahil) okuyup PDF'e yazabiliyordu (D-01). `.invalid`
+# alan adı hiçbir zaman çözülmez; istek `context.route`'ta karşılanır, ağa çıkmaz.
+VIRTUAL_ORIGIN = "http://belge.toolia.invalid/"
 
 
 MARKER_FLAG = "--pa-isaret"
@@ -180,14 +184,25 @@ def is_remote_file_url(url: str) -> bool:
         return True
 
 
-def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[str]):
-    """Kendi bağlamında sayfa açar. Engellenen adresler `blocked`'a eklenir. İşin bitince
-    `page.context.close()` çağır."""
+def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[str],
+                     serve: dict[str, Path] | None = None):
+    """Kendi bağlamında sayfa açar. Engellenen adresler `blocked`'a eklenir. `serve`: sanal
+    kökendeki (`VIRTUAL_ORIGIN`) adres → sunulacak dosya; başka sanal adres engellenir. İşin
+    bitince `page.context.close()` çağır."""
     context = browser.new_context(service_workers="block")
     page = context.new_page()
 
     def route(r) -> None:
         url = r.request.url
+        if url.startswith(VIRTUAL_ORIGIN):
+            path = (serve or {}).get(url.split("#", 1)[0])
+            if path is not None:
+                r.fulfill(path=str(path))
+                return
+            if url != VIRTUAL_ORIGIN + "favicon.ico":  # tarayıcı kendisi ister; uyarı olmasın
+                blocked.append(url)
+            r.abort()
+            return
         if url.startswith(_LOCAL_SCHEMES):
             r.continue_()
             return
@@ -215,7 +230,10 @@ def blocked_warnings(blocked: list[str], prefix: str = "") -> list[str]:
     """Engellenen adresler için kullanıcıya gösterilecek uyarılar."""
     out = []
     for url in dict.fromkeys(blocked):
-        if is_remote_file_url(url):
+        if url.startswith(VIRTUAL_ORIGIN):
+            name = url[len(VIRTUAL_ORIGIN):].split("?", 1)[0].split("#", 1)[0] or url
+            out.append(f"{prefix}Belgenin dışındaki yerel dosya güvenlik için açılmadı: {name}")
+        elif is_remote_file_url(url):
             out.append(f"{prefix}Başka bir bilgisayardaki dosya güvenlik için açılmadı: {url}")
         elif url.startswith("file:"):
             path = file_url_path(url)

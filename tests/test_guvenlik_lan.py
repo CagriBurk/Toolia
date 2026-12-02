@@ -386,6 +386,44 @@ def test_m03_job_events_stop_when_session_is_revoked(lan_app):
     assert len(after) <= 1, f"oturum kesildikten sonra {len(after)} olay gitti"
 
 
+# --- D-01: cihaza giden iletilerde bilgisayarın yolları ------------------------------------------
+
+def test_d01_device_messages_hide_host_paths(lan_app, monkeypatch):
+    """Hata ve iş iletileri bilgisayardaki tam yolu (kullanıcı adı dahil) cihaza gösteriyordu
+    (K10). Bilgisayar tam iletiyi görmeye devam eder."""
+    import getpass
+    import time
+
+    from toolia.errors import TooliaError
+    from toolia.jobs.manager import Job
+
+    data = str(lan_app.state.settings.data_dir)
+    user = getpass.getuser()
+    leaks = [data, r"C:\Users\Ayse\Desktop\gizli.pdf", "C:/Users/Ayse/Belgeler/x.pdf",
+             "/home/ayse/belge.pdf", f"kullanici {user} burada"]
+    text = " | ".join(leaks)
+
+    def boom():
+        raise TooliaError(text)
+
+    from fastapi.routing import APIRoute
+
+    lan_app.router.routes.insert(0, APIRoute("/api/deneme-hata", boom))  # SPA rotasından önce
+    phone, pc = _phone(lan_app), _pc(lan_app)
+    owner = lan_app.state.sessions.identify(phone.cookies["pa_oturum"], PHONE[0])[1]
+    job = Job(id="b" * 32, type="split", status="hata", created=time.time(), request={},
+              owner=owner, error=text, warnings=[text], message=text)
+    lan_app.state.jobs._jobs[job.id] = job
+    seen = [phone.get("/api/deneme-hata").json()["detail"],
+            *(phone.get(f"/api/jobs/{job.id}").json()[k] for k in ("error", "message")),
+            *phone.get(f"/api/jobs/{job.id}").json()["warnings"]]
+    for shown in seen:
+        for leak in (data, "Ayse", "ayse", user):
+            assert leak not in shown, (leak, shown)
+    assert pc.get("/api/deneme-hata").json()["detail"] == text
+    assert pc.get(f"/api/jobs/{job.id}").json()["error"] == text
+
+
 # --- M-01 kalanı: cihaz dosyaları ve parçalı yükleme ---------------------------------------------
 
 def test_m01_device_pins_do_not_outlive_the_device(lan_app, tmp_path, monkeypatch):

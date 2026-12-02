@@ -463,3 +463,14 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     (`MAX_AUX_JOBS`, ana dizin önde). Büyük `.aux`'ta kaynakça notu korunuyor. Eski kodla dört
     test kırmızı (3 MB'lık satırsız çıktı tek satır, 60 sözlük 61 iş). Kalan: TeX derleme
     klasörü disk kotası; OCR, `pdf2docx`, iş kuyruğu sınırları.
+  - **D-01 (büyük ölçüde kapandı, 2026-12-02):** (1) Cihaza giden `TooliaError`, beklenmeyen
+    hata ve iş iletileri (`error`, `message`, `warnings`; SSE dahil) `access.redact`'tan geçiyor:
+    ev, geçici, veri ve kasa klasörü, `X:\Users\<ad>`/`/home/<ad>` biçimleri, kullanıcı adı ve
+    profil klasörü adı gizleniyor (bu makinede kullanıcı adı ile profil klasörü farklı:
+    ikisi de). LaTeX zaten cihaza kapalı. (2) Yüklenen HTML (`confine=True`) `file://` yerine
+    `browser.VIRTUAL_ORIGIN`'den sunuluyor; eski kodla betik `location.href` ile tam yolu PDF'e
+    yazdı. Komut satırı (`confine=False`) kardeş dosyalar için `file://`'de kaldı; SMB testleri
+    iki kipte de çalışıyor (sanal kökende Chromium `file:` isteğini route'a gelmeden durduruyor).
+    (3) `__sonuc` DOM clobbering: "sonuç hazır" koşulu `hasOwnProperty` (render.py ve
+    PreviewFrame). Uçtan uca yarışı genelde betik kazandığı için kanıt koşulun kendisiyle:
+    eski koşul `<a id="__sonuc">` ile kandırıldı. Kalan: taslakların `localStorage`'ı.

@@ -11,6 +11,9 @@
   Toolia'ya oturumla istek atamıyor. Telefon modunda bağlantısı kesilen cihaz canlı iş
   durumunu almayı hemen bırakıyor; cihaz bilgisayarın önizleme resimlerine ulaşamıyor ve
   önizleme önbelleğini boşaltamıyor.
+- Telefon modunda cihaza giden hata ve iş iletileri artık bilgisayarın klasör yollarını ve
+  kullanıcı adını göstermiyor. Yüklenen bir HTML dosyasındaki betik, PDF'e bilgisayardaki dosya
+  yolunu yazamıyor.
 - LaTeX derlemesinde belgenin ürettiği dev günlükler ve yüzlerce sözlük/dizin bildirimi
   artık belleği ve süreyi tüketmiyor; dış araçların çok uzun çıktı satırları bölünüyor.
 - Telefon modunda cihazın yüklediği ve sabitlediği dosyalar (imzalar dahil) artık
