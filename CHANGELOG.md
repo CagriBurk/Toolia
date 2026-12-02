@@ -22,7 +22,8 @@
   kullanıcı adını göstermiyor. Yüklenen bir HTML dosyasındaki betik, PDF'e bilgisayardaki dosya
   yolunu yazamıyor.
 - LaTeX derlemesinde belgenin ürettiği dev günlükler ve yüzlerce sözlük/dizin bildirimi
-  artık belleği ve süreyi tüketmiyor; dış araçların çok uzun çıktı satırları bölünüyor.
+  artık belleği ve süreyi tüketmiyor; dış araçların çok uzun çıktı satırları bölünüyor. Diski
+  dolduran bir belgenin derlemesi duruyor.
 - Telefon modunda cihazın yüklediği ve sabitlediği dosyalar (imzalar dahil) artık
   bilgisayarda kalıcı yer kaplamıyor: "Bağlantıları kes" onları siliyor, kesilmezse cihaz
   oturumu bittikten sonra temizlik siliyor. Bilgisayarda sabitlenen dosya kalır. Boyutu

@@ -501,3 +501,7 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     reddediliyor); üç ayrı kopya `safepath.is_reserved_name`'de birleşti. `_convert_eps` çıktıyı
     göreli sabit adla veriyor (klasör yolunda `%` olunca bozuluyordu, D-01). Eski kodla beş ad
     testi ve `%`'li klasör testi kırmızı.
+  - **M-02 (TeX disk kotası, 2026-12-02):** her derleme adımı sürerken `latex._DiskGuard` 2
+    saniyede bir klasörün büyümesine (en çok 2 GB) ve boş alana (en az 256 MB) bakıyor; aşılınca
+    süreç ağacı durduruluyor, açık Türkçe hata. Kullanıcının iptali aynen çalışıyor. Eski kodla
+    20 MB yazan alt süreç (sınır 1 MB) sonuna kadar çalıştı (testte).

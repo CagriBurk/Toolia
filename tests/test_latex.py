@@ -1132,6 +1132,24 @@ def test_m02_huge_glossary_aux_is_skipped(tmp_path: Path, monkeypatch):
     assert jobs == [] and any("çok büyük" in n for n in notes)
 
 
+def test_m02_compile_stops_when_folder_grows_too_much(tmp_path: Path, monkeypatch):
+    """M-02: belge 15 dakika boyunca `\\loop\\write` ile diski doldurabiliyordu; derleme
+    klasörünün büyümesine bakılmıyordu."""
+    import sys
+    import time
+
+    monkeypatch.setattr(latex, "MAX_COMPILE_GROWTH_BYTES", 1_000_000)
+    monkeypatch.setattr(latex, "DISK_CHECK_S", 0.1)
+    runner = latex._Runner(tmp_path / "bin" / "pdflatex.exe", tmp_path, lambda f, m: None)
+    script = ("import time; f = open('dolgu.bin', 'wb')\n"
+              "for _ in range(200):\n    f.write(b'0' * 100_000); f.flush(); time.sleep(0.05)")
+    started = time.monotonic()
+    with pytest.raises(TooliaError, match="disk"):
+        runner.run(Path(sys.executable), ["-I", "-c", script], "dolgu")
+    assert time.monotonic() - started < 8
+    assert (tmp_path / "dolgu.bin").stat().st_size < 10_000_000
+
+
 # --- XeLaTeX'in Ghostscript çağrısı ve çalışma klasöründeki programlar ----------------------------
 # Kanıt (2026-12-02, MiKTeX 26.5): zip'le gelen projeye konan `mgs.exe`, XeLaTeX derlemesinde
 # çalıştı. xdvipdfmx EPS'yi "mgs.exe …" komutuyla çevirir, MiKTeX programı önce çalışma

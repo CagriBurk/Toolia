@@ -238,8 +238,7 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
 - **M-01 (kalan):** eşleşmiş cihaz oturumu süresince sayısal bir dosya kotası yok (disk payı
   `DISK_RESERVE_MB` korunuyor; dosyalar oturum bitince siliniyor). Kota boyutu ürün kararı.
-- **M-02 (kalan):** TeX derlemesi sırasında klasör disk kotası yok (belge 15 dakika boyunca
-  dosya yazabilir); `pdf2docx`'te tek sayfanın içi kesilemiyor (aynı süreçte çalışıyor).
+- **M-02 (kalan):** `pdf2docx`'te tek sayfanın içi kesilemiyor (aynı süreçte çalışıyor).
   Arayüz 1.000'den fazla dosyayı tek istekte yüklüyor, sunucu 1.000'de kesiyor (parti hâlinde
   yükleme kararı Çağrı'da).
 - **M-04, M-05 (kalan):** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir),

@@ -69,6 +69,12 @@ MAX_SCAN_BYTES = 4 * 1024 * 1024  # ana dosya ararken okunacak en büyük .tex
 # yüzlerce sözlük/dizin bildirebilir: en çok bu kadar makeindex çalışır (M-02).
 MAX_LOG_BYTES = 16 * 1024 * 1024
 MAX_AUX_JOBS = 20
+# Belge 15 dakika boyunca `\loop\write` ile dosya yazabilir: derleme klasörü bundan çok
+# büyürse ya da diskte bu kadar yer kalmazsa adım durdurulur (M-02). Gerçek bir derleme
+# (PDF, ara dosyalar, çevrilmiş şekiller) bunun çok altında kalır.
+MAX_COMPILE_GROWTH_BYTES = 2 * 1024 * 1024 * 1024
+MIN_FREE_BYTES = 256 * 1024 * 1024
+DISK_CHECK_S = 2.0
 
 Progress = Callable[[float, str], None]
 
@@ -620,6 +626,38 @@ def _short_path(path: str) -> str:
     return buf.value if 0 < n < len(buf) else path
 
 
+class _DiskGuard:
+    """Bir derleme adımı sürerken klasörün büyümesine ve boş alana belirli aralıkla bakar."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.start = self._size()
+        self.next = time.monotonic() + DISK_CHECK_S
+        self.problem: str | None = None
+
+    def _size(self) -> int:
+        total = 0
+        for p in self.folder.rglob("*"):
+            with contextlib.suppress(OSError):
+                if p.is_file() and not p.is_symlink():
+                    total += p.stat().st_size
+        return total
+
+    def exceeded(self) -> bool:
+        if self.problem or time.monotonic() < self.next:
+            return self.problem is not None
+        self.next = time.monotonic() + DISK_CHECK_S
+        grown = self._size() - self.start
+        free = shutil.disk_usage(self.folder).free if self.folder.exists() else None
+        if grown > MAX_COMPILE_GROWTH_BYTES:
+            self.problem = (f"Derleme {grown // 2**20} MB dosya yazdı ve durduruldu; belge "
+                            "diski dolduruyor olabilir (sonsuz \\write döngüsü).")
+        elif free is not None and free < MIN_FREE_BYTES:
+            self.problem = ("Diskte yer kalmadı; derleme durduruldu. Biraz yer açıp yeniden "
+                            "dene.")
+        return self.problem is not None
+
+
 class _Runner:
     """Derleme adımlarını tek süre sınırı içinde çalıştırır."""
 
@@ -649,11 +687,18 @@ class _Runner:
             env: dict[str, str] | None = None) -> tuple[int, str]:
         self.steps += 1
         self.report(min(0.9, 0.05 + 0.13 * self.steps), f"{label} ({self.steps}. adım)")
+        guard = _DiskGuard(self.cwd)
+        cancelled = proc.cancel_check()
         try:
             # stdin kapalı: TeX hiçbir durumda girdi beklerken takılmasın.
             return proc.run_lines([str(exe), *args], timeout=self.remaining(),
                                   on_line=lambda _l: None, cwd=self.cwd, env=env or self.env,
-                                  stdin=subprocess.DEVNULL)
+                                  stdin=subprocess.DEVNULL,
+                                  should_cancel=lambda: cancelled() or guard.exceeded())
+        except proc.Cancelled:
+            if guard.problem:
+                raise TooliaError(guard.problem) from None
+            raise
         except FileNotFoundError as e:
             raise TooliaError(f"{exe.name} başlatılamadı: {exe}") from e
 
