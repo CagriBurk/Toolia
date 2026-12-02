@@ -224,8 +224,8 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   (`<meta http-equiv=refresh>` çerçeveyi uygulamanın bir ucuna yönlendirebilir). Çözüm `nh3`
   ile temizlik ve `postMessage`'lı çerçeve; yeni bağımlılık ve arayüz değişikliği, karar Çağrı'da.
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
-- **M-01 (kalan):** parçalı (chunked) yüklemede disk alanı ön denetimi yok; telefon cihazı için
-  dosya/imza kotası yok.
+- **M-01 (kalan):** eşleşmiş cihaz oturumu süresince sayısal bir dosya kotası yok (disk payı
+  `DISK_RESERVE_MB` korunuyor; dosyalar oturum bitince siliniyor). Kota boyutu ürün kararı.
 - **M-02 (kalan):** LaTeX ve `proc.run_lines`'ta sınırsız okuma/kuyruk; OCR, `pdf2docx` ve iş
   kuyruğu üst sınırları.
 - **M-04, M-05 (kalan):** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir),

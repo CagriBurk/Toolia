@@ -29,6 +29,10 @@ __all__ = ["KINDS", "FileMeta", "FileStore", "FileNotInStoreError", "Version", "
 
 CHUNK = 1024 * 1024
 SCHEMA = 1  # meta.json biçim sürümü; yeni sürüm bilinmeyen alanları yok sayar
+# Eşleşmiş cihazın oturumu en çok `api.security.DEVICE_TTL_S` (8 sa) yaşar ve her eşleşmede yeni
+# kimlik alır: bundan sonra cihazın dosyalarını kimse kullanamaz. Son erişimden bu kadar sonra
+# sabitlenmiş olsalar da silinirler, yoksa telefon diski kalıcı doldurabilirdi (M-01).
+DEVICE_FILE_TTL_S = 9 * 3600
 log = logging.getLogger("toolia.storage")
 
 
@@ -323,8 +327,24 @@ class FileStore:
         with self._lock:
             meta = self.get(file_id)
             meta.pinned = pinned
+            if pinned and not access.is_device():
+                meta.owner = None  # bilgisayar cihazın dosyasını sabitledi: artık onun
             self._save_meta(meta)
             return meta
+
+    def forget_devices(self) -> int:
+        """Bağlantılar kesildi: cihazların dosyalarını (imzalar dahil) siler; bir işin
+        kullandığı dosya kalır, temizlik sonra siler. Silinen dosya sayısı."""
+        removed = 0
+        with access.acting_as(None):
+            for meta in self.list():
+                with self._lock:
+                    if meta.owner is None or self.in_use(meta.id):
+                        continue
+                    shutil.rmtree(self._dir(meta.id), ignore_errors=True)
+                    self._accessed.pop(meta.id, None)
+                removed += 1
+        return removed
 
     def rename(self, file_id: str, name: str) -> FileMeta:
         """Görünen adı değiştirir; uzantı korunur. Yazılan ad bilinen bir türün uzantısıyla
@@ -409,7 +429,10 @@ class FileStore:
                 continue
             with self._lock:  # hold() ile yarışmasın: iş tam bu anda dosyayı almak üzere olabilir
                 last = max(meta.current.created, self._accessed.get(meta.id, 0.0))
-                if meta.pinned or last >= limit or self.in_use(meta.id):
+                if self.in_use(meta.id):
+                    continue
+                device_gone = meta.owner is not None and last < now - DEVICE_FILE_TTL_S
+                if not device_gone and (meta.pinned or last >= limit):
                     continue
                 shutil.rmtree(d, ignore_errors=True)
                 self._accessed.pop(meta.id, None)

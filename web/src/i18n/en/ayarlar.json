@@ -37,6 +37,7 @@
   "Kod tek kullanımlık; her cihaz için yenisi çıkar.": "The code is single-use; a new one is created for each device.",
   "Bağlı cihazlar: {ips}": "Connected devices: {ips}",
   "Hepsinin bağlantısını kes": "Disconnect all",
+  "Cihazların yüklediği dosyalar, imzalar ve şablonlar da silinir.": "Files, signatures and templates uploaded by the devices are deleted too.",
   "Ayar kaydedildi, ama uygulama yeniden başlatılamadı. Telefon modu, uygulama yeniden açılınca {durum}.": "The setting was saved, but the app could not restart. Phone mode will {durum} when the app reopens.",
   "açılır": "turn on",
   "kapanır": "turn off",

@@ -384,3 +384,59 @@ def test_m03_job_events_stop_when_session_is_revoked(lan_app):
             if revoked.is_set() and chunk.strip():
                 after.append(chunk)
     assert len(after) <= 1, f"oturum kesildikten sonra {len(after)} olay gitti"
+
+
+# --- M-01 kalanı: cihaz dosyaları ve parçalı yükleme ---------------------------------------------
+
+def test_m01_device_pins_do_not_outlive_the_device(lan_app, tmp_path, monkeypatch):
+    """Cihaz oturumu en çok 8 saat yaşar, her eşleşmede yeni kimlik alır: oturum bitince
+    sabitlediği dosyaları kimse kullanamaz ama temizlik onları hiç silmiyordu (disk dolar)."""
+    from toolia import storage
+
+    # Oturum hâlâ geçerliyken cihazın sabitlediği silinmesin.
+    assert storage.DEVICE_FILE_TTL_S > security.DEVICE_TTL_S
+    store = lan_app.state.store
+    phone, pc = _phone(lan_app), _pc(lan_app)
+    dev = _upload(phone, fx.numbered(tmp_path / "tel.pdf", 1))
+    assert phone.post(f"/api/files/{dev['id']}/pin", json={"pinned": True}).status_code == 200
+    adopted = _upload(phone, fx.numbered(tmp_path / "tel2.pdf", 1))
+    assert pc.post(f"/api/files/{adopted['id']}/pin", json={"pinned": True}).status_code == 200
+    mine = _upload(pc, fx.numbered(tmp_path / "pc.pdf", 1))
+    assert pc.post(f"/api/files/{mine['id']}/pin", json={"pinned": True}).status_code == 200
+    monkeypatch.setattr(storage, "DEVICE_FILE_TTL_S", 0)
+    store.cleanup(retention_hours=1000)
+    ids = {m.id for m in store.list()}
+    assert dev["id"] not in ids
+    assert {adopted["id"], mine["id"]} <= ids  # bilgisayarın sabitledikleri kalır
+
+
+def test_m01_revoking_devices_deletes_their_files(lan_app, tmp_path):
+    store = lan_app.state.store
+    phone, pc = _phone(lan_app), _pc(lan_app)
+    dev = _upload(phone, fx.numbered(tmp_path / "tel.pdf", 1))
+    phone.post(f"/api/files/{dev['id']}/pin", json={"pinned": True})
+    mine = _upload(pc, fx.numbered(tmp_path / "pc.pdf", 1))
+    assert pc.delete("/api/lan/devices").status_code == 200
+    ids = {m.id for m in store.list()}
+    assert dev["id"] not in ids and mine["id"] in ids
+
+
+def test_m01_chunked_upload_checks_disk_space(lan_app, monkeypatch):
+    """Uzunluk bildirmeyen (chunked) yükleme disk ön denetimini atlıyordu."""
+    from toolia.api import limits
+
+    monkeypatch.setattr(limits, "free_bytes", lambda _p: (limits.DISK_RESERVE_MB + 40) * limits.MB)
+    pc = _pc(lan_app)
+    boundary = "sinir"
+
+    def body():
+        yield (f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; "
+               f"filename=\"b.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
+        for _ in range(80):
+            yield b"\0" * limits.MB
+        yield f"\r\n--{boundary}--\r\n".encode()
+
+    r = pc.post("/api/files", content=body(),
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    assert r.status_code == 507, (r.status_code, r.text[:200])
+    assert lan_app.state.store.list() == []

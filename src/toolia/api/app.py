@@ -284,6 +284,7 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
             raise TooliaError("Bağlantıları yalnızca sunucunun çalıştığı bilgisayar kesebilir.")
         revoked = sessions.revoke_devices()
         routes_snippets.forget_devices(settings.data_dir)  # cihazların şablonları (G-11)
+        store.forget_devices()  # dosyaları ve imzaları (M-01)
         return {"revoked": revoked}
 
     app.include_router(routes_files.router)

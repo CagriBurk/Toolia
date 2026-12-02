@@ -11,6 +11,10 @@
   Toolia'ya oturumla istek atamıyor. Telefon modunda bağlantısı kesilen cihaz canlı iş
   durumunu almayı hemen bırakıyor; cihaz bilgisayarın önizleme resimlerine ulaşamıyor ve
   önizleme önbelleğini boşaltamıyor.
+- Telefon modunda cihazın yüklediği ve sabitlediği dosyalar (imzalar dahil) artık
+  bilgisayarda kalıcı yer kaplamıyor: "Bağlantıları kes" onları siliyor, kesilmezse cihaz
+  oturumu bittikten sonra temizlik siliyor. Bilgisayarda sabitlenen dosya kalır. Boyutu
+  önceden bildirilmeyen yüklemede de disk dolmadan duruluyor.
 - "Meta veriyi temizle" artık PDF'teki etkin içeriği de siliyor: program ya da JavaScript
   çalıştıran, form verisini dışarı gönderen ve başka dosya açan bağlantılar ve eylemler, sayfa
   açılınca kendiliğinden çalışan tetikleyiciler, dosya ekleri, küçük resimler ve resimlerin

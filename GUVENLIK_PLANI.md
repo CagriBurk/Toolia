@@ -447,3 +447,11 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     tamamını öneriyordu, ama bu görünür içeriği değiştirirdi. Eski kodla etkin içerikli
     PDF'te altı eylem türü kaldı (testte); 3.000 sayfalık PDF 1,7 sn. Kalan: CSV formül
     koruması (karar Çağrı'da).
+  - **M-01 (büyük ölçüde kapandı, 2026-12-02):** uzunluk bildirmeyen (chunked) yüklemede
+    `RequestLimits` her 16 MB'ta diski yokluyor (`received_space_problem`), yer bitince 507.
+    Cihaz dosyaları: oturum en çok 8 saat ve her eşleşmede yeni kimlik olduğundan cihazın
+    sabitledikleri (imzalar dahil) son erişimden `storage.DEVICE_FILE_TTL_S` (9 sa) sonra
+    temizlikte siliniyor; "Bağlantıları kes" cihaz dosyalarını hemen siliyor; bilgisayar bir
+    cihaz dosyasını sabitlerse dosya bilgisayarın oluyor. Eski kodla: 40 MB boş payla 80 MB
+    chunked yükleme kabul edildi, sabitli cihaz dosyası temizlikten ve bağlantı kesmeden
+    sonra kaldı (testte). Kalan: oturum süresince sayısal cihaz kotası (ürün kararı).

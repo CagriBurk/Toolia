@@ -21,12 +21,31 @@ JSON_LIMIT_MB = 64  # yükleme dışı istekler (not metni 5 MB, sayfa listesi..
 DISK_RESERVE_MB = 256  # yükleme sonrası diskte en az bu kadar yer kalsın
 
 
-class _TooLarge(HTTPException):
-    """Gövde okunurken sınır aşıldı. HTTPException: FastAPI gövde ayrıştırma hatalarını 400'e
-    çevirir ama HTTPException'ı olduğu gibi geçirir (413 ve Türkçe mesaj kalsın)."""
+CHUNKED_CHECK_BYTES = 16 * MB  # uzunluk bildirmeyen yüklemede disk bu aralıkla yoklanır
 
-    def __init__(self, detail: str) -> None:
-        super().__init__(status_code=413, detail=detail)
+
+class _TooLarge(HTTPException):
+    """Gövde okunurken sınır aşıldı ya da disk doldu. HTTPException: FastAPI gövde ayrıştırma
+    hatalarını 400'e çevirir ama HTTPException'ı olduğu gibi geçirir (413/507 ve Türkçe mesaj
+    kalsın)."""
+
+    def __init__(self, detail: str, status: int = 413) -> None:
+        super().__init__(status_code=status, detail=detail)
+
+
+def received_space_problem(received: int, data_dir: Path) -> str | None:
+    """Uzunluğu bilinmeyen yükleme sürerken: okunan `received` bayt geçici klasöre yazıldı
+    (boş alandan zaten düştü), depoya kopyası için veri sürücüsünde o kadar yer daha ve her iki
+    sürücüde pay kalmalı."""
+    data = Path(data_dir)
+    for path, extra in ((Path(tempfile.gettempdir()), 0), (data, received)):
+        probe = path if path.exists() else Path(path.anchor or path)
+        f = free_bytes(probe)
+        if f is not None and f < DISK_RESERVE_MB * MB + extra:
+            return (f"Diskte yer kalmadı: yükleme {received // MB} MB'ta durduruldu. Biraz yer "
+                    "aç (İşler ve dosyalar sayfasından eski dosyaları silebilirsin) ve yeniden "
+                    "dene.")
+    return None
 
 
 def free_bytes(path: Path) -> int | None:
@@ -85,15 +104,22 @@ class RequestLimits:
                 return
 
         received = 0
+        checked = 0
         started = False
+        # Uzunluk bildirmeyen (chunked) yükleme ön denetimi atlar: okunurken yoklanır (M-01).
+        watch_disk = multipart and length is None
 
         async def counted_receive() -> Message:
-            nonlocal received
+            nonlocal received, checked
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > limit:
                     raise _TooLarge(too_large)
+                if watch_disk and received - checked >= CHUNKED_CHECK_BYTES:
+                    checked = received
+                    if problem := received_space_problem(received, self.data_dir):
+                        raise _TooLarge(problem, 507)
             return message
 
         async def tracked_send(message: Message) -> None:
@@ -104,9 +130,9 @@ class RequestLimits:
 
         try:
             await self.app(scope, counted_receive, tracked_send)
-        except _TooLarge:
+        except _TooLarge as e:
             if not started:
-                await _reply(send, 413, too_large)
+                await _reply(send, e.status_code, e.detail)
 
 
 async def _reply(send: Send, status: int, detail: str) -> None:
