@@ -47,7 +47,8 @@ export default function PreviewFrame({ html }: { html: string }) {
       const win = frame?.contentWindow as PreviewWindow | null | undefined;
       const el = frame?.contentDocument?.scrollingElement;
       if (!win || !el) return;
-      if (win.__sonuc === undefined && Date.now() - started < 3000) {
+      // Kendi özellik: nottaki <a id="__sonuc"> öğesi sonuç sayılmasın (DOM clobbering).
+      if (!Object.prototype.hasOwnProperty.call(win, "__sonuc") && Date.now() - started < 3000) {
         window.setTimeout(restore, 50);
         return;
       }

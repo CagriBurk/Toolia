@@ -318,8 +318,8 @@ def test_md_preview_with_attachment(client, tmp_path):
 
 def test_md_preview_cannot_read_arbitrary_files(client):
     r = client.post("/api/md/preview", json={"text": "![](../../../../Windows/win.ini)"})
-    assert "/api/md/asset/" not in r.json()["html"]
-    assert client.get("/api/md/asset/deadbeef").status_code == 400
+    assert 'src="/api/md/asset/' not in r.json()["html"]
+    assert client.get("/api/md/asset/deadbeef").status_code == 404
 
 
 @pytest.mark.skipif(not BROWSER, reason="Edge/Chrome yok")

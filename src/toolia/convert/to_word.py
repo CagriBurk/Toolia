@@ -10,6 +10,7 @@ Bu, pdf2docx'in iç yapısına bağlıdır: sürüm `pyproject.toml`'da 0.5.x'e 
 from __future__ import annotations
 
 import logging
+import time
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,6 +25,13 @@ log = logging.getLogger("toolia.word")
 
 # Aşamaların toplam süredeki yaklaşık payları (ölçüm: metin + tablo ağırlıklı belgeler).
 _ANALYZE, _PARSE, _WRITE = 0.35, 0.45, 0.15
+
+# Süre sınırı (M-02). pdf2docx bu süreçte çalışır ve genel iş havuzundaki bir işçiyi tutar;
+# sayfa başına ~1-2 sn süren normal belgeye göre çok cömert: 10 dk + sayfa başına 1 dk, en çok
+# 6 saat. Sınır sayfa aralarında denetlenir (tek bir sayfanın içi kesilemez).
+BASE_SECONDS = 600
+PAGE_SECONDS = 60
+MAX_SECONDS = 6 * 3600
 
 
 @dataclass
@@ -71,8 +79,15 @@ def pdf_to_word(
     on_progress: Progress | None = None,
 ) -> WordResult:
     Converter, Document, Fonts, RawPageFactory = _import_pdf2docx()
-    report = on_progress or (lambda f, m: None)
+    progress = on_progress or (lambda f, m: None)
     input, output = Path(input), Path(output)
+    deadline = time.monotonic() + MAX_SECONDS
+
+    def report(fraction: float, message: str) -> None:
+        if time.monotonic() > deadline:
+            raise TooliaError("PDF → Word dönüşümü çok uzun sürdü ve durduruldu. Daha az sayfa "
+                              "seçip yeniden dene.")
+        progress(fraction, message)
 
     # Şifre ve bozuk dosya hataları uygulamanın Türkçe mesajlarıyla çıksın.
     with opened(input, password) as doc:
@@ -88,6 +103,7 @@ def pdf_to_word(
         total = len(pages)
         if not pages or total == 0:
             raise PageRangeError("Seçilen aralıkta sayfa bulunamadı.")
+        deadline = min(deadline, time.monotonic() + BASE_SECONDS + PAGE_SECONDS * total)
         failed: list[int] = []
 
         # 2. aşama (pdf2docx `Pages.parse`): ham sayfa, yazı tipleri, kenar boşluğu, bölümler.
@@ -132,7 +148,7 @@ def pdf_to_word(
             except Exception:
                 log.exception("PDF → Word: %d. sayfa yazılamadı", page.id + 1)
                 failed.append(page.id)
-        report(0.97, "Kaydediliyor")
+        progress(0.97, "Kaydediliyor")  # bütün sayfalar bitti: süre sınırı artık işlemez
         with atomic_output(output) as tmp:
             docx.save(str(tmp))
     finally:

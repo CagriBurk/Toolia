@@ -24,6 +24,7 @@ Biçim dönüştürme (`convert_office_format`) aynı çağrı düzenini kullan�
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import shutil
 import subprocess
@@ -52,6 +53,8 @@ BATCH_TIMEOUT_PER_FILE_S = 60
 MAX_XML_MEMBER = 64 * 1024 * 1024
 MAX_UNPACKED = 1024 ** 3
 MAX_RATIO = 100
+RATIO_FLOOR = 100 * 1024**2  # bunun altındaki dosyada oran tek başına reddettirmez
+MAX_RATIO_BIG = 10  # MAX_UNPACKED'ın üstünde izin verilen en çok sıkıştırma oranı
 
 
 class LibreOfficeNotFoundError(TooliaError):
@@ -110,7 +113,26 @@ HARDENING: tuple[tuple[str, str, str, str], ...] = (
     ("/org.openoffice.Office.Calc/Content/Update", "Link", "xs:int", "1"),
     ("/org.openoffice.Office.Calc/Formula/Load", "OOXMLRecalcMode", "xs:int", "1"),
     ("/org.openoffice.Office.Calc/Formula/Load", "ODFRecalcMode", "xs:int", "1"),
+    # Derinlemesine savunma: bir filtre açığı ya da eski sürüm ağa çıkmak isterse ölü vekile
+    # gider (127.0.0.1:9 dinlenmez). 2 = elle ayarlı vekil; istisna listesi taze profilde boş
+    # (G-12). LibreOffice 26.2'de FTP vekili ve Writer/Web bağlantı ayarı yok (yok sayıyor).
+    ("/org.openoffice.Inet/Settings", "ooInetProxyType", "xs:int", "2"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPProxyName", "xs:string", "127.0.0.1"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPProxyPort", "xs:int", "9"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPSProxyName", "xs:string", "127.0.0.1"),
+    ("/org.openoffice.Inet/Settings", "ooInetHTTPSProxyPort", "xs:int", "9"),
 )
+DEAD_PROXY = "http://127.0.0.1:9"
+
+
+def _soffice_env() -> dict[str, str]:
+    """LibreOffice'in ortamı: vekil değişkenleri ölü vekile (G-12)."""
+    env = dict(os.environ)
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY",
+                "http_proxy", "https_proxy", "ftp_proxy", "all_proxy"):
+        env[key] = DEAD_PROXY
+    env["NO_PROXY"] = env["no_proxy"] = ""
+    return env
 
 
 def harden_profile(profile: Path) -> Path:
@@ -150,7 +172,7 @@ def _run_soffice(soffice: str, inputs: list[Path], outdir: Path, export: str,
         # Çıkışta da öldürülür: arkada kalan soffice.bin profili kilitlemesin.
         try:
             done = proc.run(args, timeout=timeout, marker=Path(profile).name,
-                            marker_name="soffice")
+                            marker_name="soffice", env=_soffice_env())
         except proc.TimedOut:
             raise _Timeout() from None
         return (done.stderr or done.stdout or b"").decode("utf-8", errors="replace")
@@ -180,11 +202,19 @@ def check_not_zip_bomb(path: Path, name: str) -> None:
         if not zipfile.is_zipfile(path):
             return
         with zipfile.ZipFile(path) as zf:
-            total = sum(i.file_size for i in zf.infolist())
+            infos = zf.infolist()
+        total = sum(i.file_size for i in infos)
         packed = max(Path(path).stat().st_size, 1)
     except (OSError, zipfile.BadZipFile):
         return  # bozuk dosya: LibreOffice kendi hatasını verir
-    if total > MAX_UNPACKED and total / packed > MAX_RATIO:
+    # Başlıktaki açık boyut belgeden gelir: sıkıştırılmış veri taşıyan ama açık boyutu 0 yazan
+    # üye yalan söylüyordur. Önceden yalnız "1 GB'ın üstü VE 100 kat" aranıyordu; 1 GB'ın altında
+    # 1.000 kat sıkışan dosya geçiyordu (M-02). Sıkışmamış büyük dosya (gömülü video) bomba
+    # değildir: açılınca büyümez, diskteki boyutuyla zaten yüklenmiştir.
+    lying = any(i.file_size == 0 and i.compress_size > 64 for i in infos)
+    ratio = total / packed
+    if (lying or (total > RATIO_FLOOR and ratio > MAX_RATIO)
+            or (total > MAX_UNPACKED and ratio > MAX_RATIO_BIG)):
         raise OfficeConversionError(
             f"'{name}' açıldığında {total / 1024 ** 3:.1f} GB'a çıkan, aşırı sıkıştırılmış bir "
             "dosya (sıkıştırma bombası olabilir); güvenlik için çevrilmedi.")

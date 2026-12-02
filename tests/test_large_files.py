@@ -98,6 +98,18 @@ def test_run_lines_returns_code_and_tail():
     assert code == 3 and tail.splitlines() == ["a", "b"]
 
 
+def test_m02_run_lines_bounds_line_length():
+    """M-02: satır sonu olmayan dev çıktı (TeX belgesi `\\message` ile üretebilir) tek satır
+    olarak belleğe alınıyordu; kuyruk da sınırsızdı."""
+    script = "import sys; sys.stdout.write('x' * 3_000_000); sys.stdout.flush()"
+    longest = []
+    code, tail = proc.run_lines([sys.executable, "-I", "-c", script], timeout=60,
+                                on_line=lambda line: longest.append(len(line)))
+    assert code == 0 and sum(longest) == 3_000_000
+    assert max(longest) <= proc.MAX_LINE_BYTES
+    assert len(tail) <= proc.MAX_LINE_BYTES * 40 + 40
+
+
 def _client(tmp_path: Path) -> TestClient:
     s = Settings(data_dir=tmp_path / "veri", allowed_hosts=["127.0.0.1", "localhost", "testserver"])
     c = TestClient(app_module.create_app(s, start_background=False), client=("127.0.0.1", 5000))

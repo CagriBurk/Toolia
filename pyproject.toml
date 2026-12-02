@@ -55,4 +55,13 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+# S: güvenlik kuralları (bandit). Bilerek yapılan istisna satırında `# noqa: Sxxx` ve gerekçe
+# yazılır (GUVENLIK_KURALLARI.md, "Otomatik engeller").
+select = ["E", "F", "I", "UP", "B", "SIM", "S"]
+# S603 her alt süreç çağrısını işaretler; onun yerine tests/test_guvenlik_kurallari.py alt
+# süreç açabilen modülleri izin listesiyle denetler.
+ignore = ["S603"]
+
+[tool.ruff.lint.per-file-ignores]
+# Testler bilerek tehlikeli girdi ve alt süreç kullanır.
+"tests/**" = ["S"]

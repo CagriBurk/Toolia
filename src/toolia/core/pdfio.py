@@ -11,6 +11,7 @@ from pathlib import Path, PureWindowsPath
 import pymupdf
 
 from toolia.errors import BrokenPdfError, EncryptedPdfError, UnsupportedFileError
+from toolia.safepath import is_reserved_name
 
 # MuPDF onarılabilir hatalar için konsola uyarı basar; bunları kullanıcıya biz anlatıyoruz.
 pymupdf.TOOLS.mupdf_display_errors(False)
@@ -99,8 +100,6 @@ def unique_path(path: Path) -> Path:
 
 
 _FORBIDDEN = set('<>:"/\\|?*') | {chr(i) for i in range(32)}
-_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
-             *(f"LPT{i}" for i in range(1, 10))}
 
 
 def base_name(name: str) -> str:
@@ -114,7 +113,7 @@ def safe_filename(name: str, fallback: str = "dosya", max_len: int = 80) -> str:
     Uzantılı ad için `safe_name_with_ext` kullan: bu fonksiyon uzun adda uzantıyı da keser."""
     cleaned = "".join("_" if c in _FORBIDDEN else c for c in name).strip(" .")
     cleaned = " ".join(cleaned.split())[:max_len].rstrip(" .")
-    if not cleaned or cleaned.upper() in _RESERVED:
+    if not cleaned or is_reserved_name(cleaned):  # "CON.foo" de aygıttır (M-04)
         return fallback
     return cleaned
 

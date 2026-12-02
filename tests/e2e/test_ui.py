@@ -518,7 +518,8 @@ def test_jobs_have_turkish_names_and_files_can_be_renamed(server, page, tmp_path
                                     "eski ad.pdf", source="upload")
     page.goto(base)
     r = page.request.post(f"{base}/api/jobs", data={"type": "compress", "files": [meta.id],
-                                                     "level": "kayipsiz"})
+                                                     "level": "kayipsiz"},
+                          headers={"Origin": base})
     assert r.ok, r.text()
     app.state.jobs.wait(r.json()["id"], 60)
     page.goto(f"{base}/#/isler")

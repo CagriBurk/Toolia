@@ -164,3 +164,59 @@ def test_ocr_cancel(tmp_path: Path):
     with pytest.raises(ocr.OcrCancelled):
         ocr.ocr(src, tmp_path / "o.pdf", tesseract=TESSERACT.path, should_cancel=lambda: True)
     assert not (tmp_path / "o.pdf").exists()
+
+
+def test_ocr_child_ignores_modules_in_working_directory(tmp_path: Path, monkeypatch):
+    """G-07: `python -m` çalışma klasörünü modül yolunun başına koyar; komut satırı
+    İndirilenler'de çalışırken oraya bırakılmış `ocrmypdf.py` yüklenirdi. Alt süreç `-P` ile ve
+    geçici klasörde başlar; göreli girdi yolu yine tam yola çevrilir."""
+    import json
+    import subprocess
+    import sys
+
+    fx.numbered(tmp_path / "a.pdf", 1)
+    monkeypatch.chdir(tmp_path)
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_spawn(args, **kw):
+        seen.update(args=args, **kw)
+        raise Stop
+
+    monkeypatch.setattr(ocr.proc, "spawn", fake_spawn)
+    with pytest.raises(Stop):
+        ocr.ocr(Path("a.pdf"), tmp_path / "b.pdf")
+    assert seen["args"][:4] == [sys.executable, "-P", "-m", "toolia.core._ocr_run"]
+    assert Path(seen["cwd"]) != tmp_path and Path(seen["cwd"]).name.startswith("pa-ocr-")
+    assert seen["env"]["PYTHONSAFEPATH"] == "1"
+    assert json.loads(seen["args"][4])["input"] == str(tmp_path / "a.pdf")
+    # -P gerçekten işe yarıyor: çalışma klasöründeki modül yüklenmez
+    (tmp_path / "zz_ocr_kacirma.py").write_text("raise SystemExit(7)", encoding="utf-8")
+    r = subprocess.run([sys.executable, "-P", "-c", "import zz_ocr_kacirma"], cwd=tmp_path,
+                       capture_output=True)
+    assert r.returncode == 1 and b"ModuleNotFoundError" in r.stderr
+
+
+@pytest.mark.skipif(not GHOSTSCRIPT.path, reason="Ghostscript yok")
+@pytest.mark.parametrize("name", ["@belge.pdf", "-dNOSAFER.pdf", "yuzde%d.pdf"])
+def test_g08_ghostscript_takes_odd_names_as_files(tmp_path: Path, monkeypatch, name: str):
+    """G-08: girdi `str(src)` olarak veriliyordu: `@belge.pdf` seçenek dosyası, `-dNOSAFER.pdf`
+    seçenek sayılırdı. Çıktı yolundaki `%` da biçim belirtecidir. Artık `-f` ve tam yol."""
+    work = tmp_path / "yuzde%d klasor"
+    out_dir = tmp_path / "cikti"
+    work.mkdir()
+    out_dir.mkdir()
+    fx.numbered(work / name, 2)
+    monkeypatch.chdir(work)
+    seen = []
+    real = compress.proc.run_lines
+    monkeypatch.setattr(compress.proc, "run_lines",
+                        lambda args, **kw: seen.append((args, kw)) or real(args, **kw))
+    assert compress._ghostscript(GHOSTSCRIPT.path, Path(name), out_dir / "gs.pdf")
+    args, kw = seen[0]
+    assert args[-2:] == ["-f", str(work / name)] and "-sOutputFile=gs.pdf" in args
+    assert kw["cwd"] == out_dir
+    with pymupdf.open(out_dir / "gs.pdf") as doc:
+        assert doc.page_count == 2

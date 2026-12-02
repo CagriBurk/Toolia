@@ -1,5 +1,8 @@
 # Güvenlik sertleştirme planı (2026-11-21)
 
+> Bu dosya geçmiş ve gerekçe günlüğüdür. Yeni kodun uyacağı kalıcı kurallar
+> `GUVENLIK_KURALLARI.md`'de (2026-11-30'dan beri).
+
 Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` dalında sürdü.
 
 ## Çalışma kuralları
@@ -243,6 +246,13 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
   istemci ucundaki sürecin sahibi denetlenir (`native.loopback_peer_is_same_user`, ~2,5 ms);
   başka kullanıcının süreci (sahibi okunamaz) reddedilir. Gerçek soketle ve e2e'de (Edge) denendi.
   (3) Dosya kimliği, sürüm (`v=`) ve ZIP adı oynama denemeleri testlendi; açık bulunmadı.
+  **Sonradan kapatılan atlatma (2026-11-29, GUVENLIK_DENETIM_RAPORU.md G-02):** uvicorn
+  varsayılanı `proxy_headers=True` idi; loopback'ten gelen `X-Forwarded-For: 127.0.0.1`
+  istemciyi `("127.0.0.1", 0)` yapıyor, bağlantı tabloda bulunamayınca denetim izin veriyordu
+  (`1.2.3.4` ile hiç yapılmıyordu). Artık `proxy_headers=False`, denetim kapalı başarısız
+  (port 0 ya da tabloda olmayan bağlantı reddedilir) ve Linux'ta da çalışır (başka kullanıcının
+  soketinin pid'i görünmez). Testler gerçek soket açmadığı için conftest'te taklit edilir;
+  gerçek uvicorn sunucusuna sahte başlık gönderen test `test_guvenlik_yerel.py`'de.
 - **Adım 9, yapılan:** `paket/derle.py` zip'in yanına `<zip>.sha256` (sha256sum biçimi) yazar;
   CI artifact'ına da eklenir. README kurulum adımında doğrulama (`Get-FileHash`) anlatılıyor.
   Sürüm yayımlarken `.sha256` dosyası da Release'e yüklenmeli.
@@ -289,3 +299,209 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     (2) MiKTeX, belgenin istediği eksik paketleri CTAN aynalarından indirir
     (`--enable-installer`); belgenin içeriği gönderilmez ama başkasından gelen bir .tex
     kullanıcının MiKTeX'ine paket kurdurabilir. Edge'in Microsoft trafiği gibi belgelendi.
+- **Kapsamlı denetim (2026-11-29, `GUVENLIK_DENETIM_RAPORU.md`), `guvenlik-denetimi` dalı:**
+  - **G-02:** süreç sahibi denetiminin `X-Forwarded-For` ile atlatılması kapatıldı (bkz. adım 8).
+  - **G-03, oturumsuz UNC sızıntısı:** SPA ucu (`GET /{path}`, oturum istemez) `dist / path`
+    ile dosya arıyordu; Windows'ta `/%5c%5csunucu%5cpay%5ca` ya da `///sunucu/pay/a` UNC yolu
+    oluyor, `resolve()`/`is_file()` daha klasör denetiminden önce SMB bağlantısı açıp NTLMv2
+    özetini sızdırıyordu. Herhangi bir web sitesi `<img>` ile tetikleyebiliyordu. Arayüz
+    dosyaları artık açılışta bir sözlüğe toplanıyor, istekteki yol yalnız orada aranıyor
+    (`%00` de artık 500 vermiyor). `/assets`'i Starlette sunuyor; mutlak yolları kendisi
+    reddediyor, testte doğrulandı. Not: geliştirmede `web/public`'e yeni dosya eklenirse
+    sunucu yeniden başlatılmalı.
+  - **G-01, PowerShell enjeksiyonu:** `native.pick_folder`, `kurulum.create_shortcuts` ve
+    `paket/derle.py:check_signature` değerleri `'` ikilenerek betiğe gömüyordu; Windows
+    PowerShell 5.1 `‘ ’ ‚ ‛` (U+2018–U+201B) karakterlerini de dize sonu sayar. `’` içeren yol
+    dizeden çıkıp `-ExecutionPolicy Bypass` altında komut çalıştırıyordu (kısayol testinde
+    eski kodla `ni pwned` gerçekten çalıştı). Betikler artık sabit, değerler ortam
+    değişkeniyle (`$env:TOOLIA_...`) geçiyor. `/api/pick-folder` zaten `require_local` ve
+    oturum istiyordu: tek başına değil, oturum çalma ya da XSS ile zincirde tehlikeliydi.
+    Linux'ta kdialog'a başlangıç klasörü tam yol olarak veriliyor (`-` ile başlayan ad seçenek
+    sanılmasın).
+  - **Ortak UNC bekçisi (`src/toolia/safepath.py`):** belgeden, istekten ya da ayardan gelen
+    yol, dosya sistemine verilmeden ÖNCE yalnız yazımıyla denetlenir (`is_network_path`,
+    `safe_relative`). Uygulanan yerler:
+    - **G-04:** Markdown `AssetResolver.resolve` (ağ yolu adı hiç çözülmez; kasa ağ
+      paylaşımındaysa göreli adlar yine çalışır) ve `browser.file_url_path` /
+      `is_remote_file_url` (`file:////sunucu/...`, `file://localhost//sunucu/...` ve yüzde
+      kodlu biçimler artık uzak sayılır).
+    - **L-02:** LaTeX `find_main` (`_ref_targets`) ve `_engine_sources`: `\input`, `\include`,
+      `\usepackage`, `\documentclass` adları; paket adlarında proje sınırı denetimi de yoktu.
+    - **L-01:** `.bcf` regex yerine `xml.etree` ile ayrıştırılıyor, kapalı başarısız: büyük,
+      UTF-8 olmayan, DOCTYPE/ENTITY/XInclude içeren ya da okunamayan `.bcf` reddedilir. Ad alanı
+      ön ekinden bağımsız her `datasource` denetlenir; `location`≠local, `glob=true`,
+      `type`≠file da reddedilir. CDATA, yorum, `</bcf:datasource >`, öznitelikte `>`, UTF-16/32
+      ve varsayılan ad alanı atlatmaları testte.
+    - **L-03 (bibtex kısmı):** bibtex öncesinde `.aux`'taki `\bibdata`, `\bibstyle` ve iç içe
+      `\@input` adları (en çok 200 dosya) denetleniyor; güvensizse bibtex çalışmıyor.
+    - **G-10 (kısmen):** klasör seçme penceresine ağ yolu başlangıç klasörü olarak verilmiyor.
+      **Bilerek yapılmayan:** `PUT /api/settings`'te `vault_path` UNC yolu reddedilmedi:
+      `require_local` ve oturum istiyor (dışarıdan tetiklenemez) ve kasasını ağ paylaşımında
+      tutan kullanıcının kurulumunu bozardı. İstenirse "ağ yolu yerine sürücü harfi kullan"
+      iletisiyle reddedilebilir; karar kullanıcıda.
+  - **Hâlâ açık (L-03'ün kök nedeni):** TeX motorunun kendisi Windows'ta `\input{//sunucu/...}`
+    ya da `\includegraphics` ile UNC yolu açabilir; bu Toolia'nın Python kodundan değil
+    MiKTeX/TeX Live'ın içinden olur. TeX Live'da `openin_any=p` ile kısılabilir (L-05); MiKTeX
+    için ağ erişimi kapalı bir AppContainer ya da açık bir belge uyarısı gerekiyor. Karar
+    kullanıcıda.
+  - **Ucuz sertleştirmeler:**
+    - **G-05:** başsız tarayıcıda denetim `page.route` yerine `context.route`: eski kodla
+      `window.open('file://192.0.2.1/...')` Edge'den gerçekten SMB bağlantısı açtı (testte
+      görüldü); artık açmıyor.
+    - **G-07:** OCR alt süreci `python -P -m ...`, `cwd=` geçici klasör, `PYTHONSAFEPATH=1`.
+      Windows paketinde `._pth` zaten çalışma klasörünü eklemiyordu; geliştirme kurulumu ve
+      Linux paketi açıktı.
+    - **L-04 (kısmen):** lualatex `--nosocket` ile (MiKTeX LuaTeX 1.25.7'de denendi).
+      **Yapılmayan:** LuaTeX sürüm denetimi (< 1.17 CVE-2023-32700 ile `-no-shell-escape`
+      atlatılır; < 1.18 `lfs`/`os.rename` `openout_any` denetimsiz). `engines.detect_latex`'e
+      eklenip eski sürümde lualatex engellenebilir.
+    - **L-06:** biber `--output-directory=.` ve `--logfile=<ad>.blg`; `_check_part` baştaki
+      boşluğu ve `NUL .tex` biçimini reddediyor; ana dosya boşluk/nokta ile başlayamaz, kökü
+      `..` olamaz.
+  - **Kalıcı kurallar ve engeller (2026-11-30):** `GUVENLIK_KURALLARI.md` (K1–K12, tehdit
+    modeli, yeni özellik soruları, bilinen borç) yazıldı; depodaki `CLAUDE.md` ve `GEMINI.md`
+    onu içe aktarıyor, yerel `AGENTS.md` ona yönlendiriyor. Otomatik engeller: ruff `S`
+    kuralları açıldı (S603 yerine izin listesi; bilinçli istisnalar `noqa` ve gerekçeyle) ve
+    `tests/test_guvenlik_kurallari.py` (alt süreç ve ağ izin listeleri, kabuk satırına değer
+    gömme, elle tırnak kaçışı, API ucu sınıflandırması). Bu test G-01'in eski kodunu yakalıyor
+    (denendi).
+    - **G-09:** Windows programları (`powershell`, `cmd`, `explorer`, `ie4uinit`) tam yolla
+      (`engines.windows_program`); `find_on_path` Windows'ta yalnız `.exe`/`.com` döndürüyor.
+    - **D-01 (kısmen):** Linux `.desktop` `Exec=` satırında `%` → `%%`, satır sonu reddi.
+  - **L-05 (2026-11-30):** TeX araçlarının ortamı izin listesiyle kuruluyor (`latex.tex_environment`):
+    sırlar, `TEXMFCNF`/`TEXINPUTS`/`DVIPDFMXINPUTS`/`PERL5*`/`GS_OPTIONS` taşınmıyor; TeX Live için
+    `openin_any=p`, `openout_any=p`, `shell_escape=f`. Kanıt: eski kodla LuaLaTeX
+    `os.getenv` ile ortamdaki sırrı PDF'e yazdı (testte). WSL TeX Live'da `openin_any=p` ile
+    `\input{/etc/hostname}` engellendi, proje içi `\input` çalıştı; alt klasördeki ana dosyanın
+    `../` başvurusu da engelleniyor, kullanıcıya ipucu gösteriliyor (`outside_project_hint`).
+    MiKTeX `openin_any`'yi yok sayar (Windows'ta TeX'in dosya okuması açık kalan risk). Projeye
+    konan `dvipdfmx.cfg` ile komut çalıştırma MiKTeX'te denendi, çalışmadı.
+  - **G-08 (2026-11-30):** `compress._ghostscript` girdiyi `-f <tam yol>`, çıktıyı geçici
+    klasörde `-sOutputFile=gs.pdf` (cwd) ile veriyor. Eski kodla `@belge.pdf`, `-dNOSAFER.pdf` ve
+    `%` içeren klasörde derleme başarısızdı (testte); yenisinde üçü de sıkıştırılıyor.
+  - **G-11 (2026-11-30):** şablon uçları cihaz için `sablonlar/_cihazlar/<sha256(kimlik)[:16]>`
+    klasöründe çalışıyor, host yolu cihaza `""` dönüyor; `DELETE /api/lan/devices` cihaz
+    şablonlarını siliyor. Eski kodla telefon bilgisayarın şablonunu ve klasör yolunu gördü
+    (testte).
+  - **G-12 (2026-11-30):** LibreOffice profiline ölü HTTP/HTTPS vekili (`ooInetProxyType=2`,
+    `127.0.0.1:9`) ve sürece ölü vekil ortam değişkenleri. Gerçek LibreOffice 26.2 ayarları kabul
+    edip sakladı; FTP vekili ve raporun önerdiği Writer/Web `Content/Update/Link` bu sürümde yok
+    (LibreOffice yok sayıyor), eklenmedi. Kanıt testi yok: bağlantı ayarları zaten istek
+    çıkarmadığından derinlemesine savunma.
+  - **G-06 (kısmen, 2026-11-30):** önizleme CSP'sinde `img-src` artık `<köken>/api/md/asset/`
+    (önceden `'self'`); `toolia md --html` çıktısı `print_csp` ve nonce ile. Gerçek sunucu + Edge
+    testinde eski CSP ile notun `<img src="/api/files?kanit=1">`'i sunucuya ulaştı, yenisinde
+    CSP'de durdu; notun kendi resmi yükleniyor. Kalan: ham HTML temizliği (`nh3`, yeni bağımlılık)
+    ve `allow-same-origin`'in kaldırılması (arayüz); karar Çağrı'da.
+  - **M-01 (kısmen, 2026-11-30):** küçük resimde yükseklik sınırı (2.400 px); ZIP'te kimlik
+    tekilleştirme, 1.000 dosya / 4 GB sınırı ve `space_problem`; imzada uzantı izin listesi ve
+    okurken 20 MB sınırı; gerdirilen resimde 25 milyon piksel / 12.000 px kenar sınırı. Testler
+    büyük ayırmayı yapmadan durduran casuslarla yazıldı; eski kodla dördü de kırmızı (makine
+    kilitlenmeden). Kalan: parçalı yükleme ve telefon cihazı kotası.
+  - **M-03 (kısmen, 2026-11-30):** `RequestLimits` artık `SessionGuard`'ın içinde (oturumsuz
+    istemci 507'den sürücü/boş alan öğrenemiyor); cihaz için `/api/engines` ve `/api/settings`
+    host yolu döndürmüyor, `?refresh=true` yok sayılıyor, `/api/update` hata veriyor
+    (`access.is_device`); `/api/client-error` dakikada 30 kayıt, ileti tek satır, yığın
+    girintili. Eski kodla üç test de kırmızı. Kalan: PreviewAssets sahip/kilit/anahtar, Origin'siz
+    değiştiren istek ve Sec-Fetch-Site, SSE'de oturumun yeniden denetimi, FileStore.delete.
+  - **M-02 (kısmen, 2026-11-30):** sayfa aralığı en çok 20.000 sayfa / 2.000 parça ("tümü" hariç);
+    çok kareli resimde 1.000 kare, iptal denetimi ve her karede piksel denetimi (Pillow yalnız
+    ilk kareye bakıyor); PDF'den resim çıkarırken saydamlık birleştirmesi piksel sınırında;
+    Office zip bombası: yalan söyleyen üye (açık boyutu 0) ya da 100 MB üstü ve 100 kat ya da
+    1 GB üstü ve 10 kat (sıkışmamış büyük dosya hâlâ geçiyor). Eski kodla üç test de kırmızı.
+  - **D-01 (kısmen, 2026-11-30):** `update.check` yalnız `RELEASES_PAGE/…` bağlantısını kullanıyor;
+    TOML yazıcısı U+007F'yi kaçırıyor (önceden ayar dosyası okunamaz oluyordu); kilitteki port
+    `type(p) is int` ve 1–65535; KaTeX `maxSize: 20, maxExpand: 1000`. Eski kodla üç test kırmızı.
+  - **M-06 (kısmen, 2026-11-30):** kaldırma `%TEMP%\toolia-kaldir.cmd` yerine sabit PowerShell
+    komutu + `$env:TOOLIA_KALDIR` (`Remove-Item -LiteralPath`); gerçek PowerShell testinde
+    `%USERNAME%` ve `’` içeren klasör siliniyor, komşusu kalıyor. GitHub Actions dört eylemi
+    `git ls-remote` ile çözülen commit SHA'larına sabitlendi; kural testi sabitlenmemiş `uses:`
+    satırını yakalıyor (eski ci.yml ile kırmızı).
+  - **L-04 (kapandı, 2026-12-02):** `engines.MIN_LUATEX = (1, 17, 0)`, `SAFE_LUATEX =
+    (1, 18, 0)`; sürüm `lualatex --version`'dan okunuyor (`engines.luatex_version`). < 1.17 ya da
+    okunamayan sürümde lualatex hiç çalışmıyor (CVE-2023-32700); 1.17.x'te belge `% !TEX
+    program`/`\directlua` ile lualatex'i kendiliğinden seçtiremiyor, kullanıcı elle seçerse
+    uyarı notuyla çalışıyor (TeX Live 2023'ü, ör. Debian 12, tamamen kapatmamak için). Ayarlar'da
+    uyarı. Eski kodla sekiz red testinin hepsi kırmızı; gerçek MiKTeX (LuaHBTeX 1.25.7) ile
+    `\directlua` belgesi derlendi. Bu bilgisayarda eski LuaTeX yok (WSL'de 1.22), eski sürüm
+    yalnız sahte `--version` çıktısıyla denendi.
+  - **M-03 (kapandı, 2026-12-02):** `SessionGuard` Origin'siz değiştiren isteği ve
+    `Sec-Fetch-Site: same-site/cross-site` taşıyan her isteği (GET dahil) reddediyor; önceden
+    `127.0.0.1:3000`'deki bir sayfa Strict çerezle GET atabiliyordu (`?refresh=true`, `/api/zip`).
+    Chromium bu başlığı yalnız güvenli kökenlere gönderir; telefon modundaki düz HTTP'de Origin
+    denetimi kalıyor. Eski `test_no_origin_header_still_works` ("komut satırı, eski tarayıcı")
+    tersine çevrildi: uygulamayı çağıran tarayıcı dışı istemci yok (yalnız `/api/health` GET).
+    Testler `conftest._browser_origin` ile tarayıcı gibi Origin gönderiyor. `PreviewAssets`:
+    kendi rastgele anahtarı, kilit, sahip başına tablo (en çok 16 cihaz); bulunamayan resim
+    404. `FileStore.delete` sahip denetimini ve "kullanımda mı" denetimini silmeyle aynı kilitte
+    yapıyor (`FileInUseError` → 409). SSE akışı her turda oturumu yeniden denetliyor. Eski kodla
+    kanıtlar: cihaz bilgisayarın dosyasını `delete` ile sildi, bilgisayarın önizleme belirtecini
+    çözdü, cihaz bağlantısı kesildikten sonra 8 olay daha aldı; Origin'siz POST ve same-site/
+    cross-site GET/POST geçti.
+  - **M-05 (PDF kısmı kapandı, 2026-12-02):** `clean_metadata` bütün nesneleri gezip
+    (`security._strip_active`) `/JavaScript`, `/Launch`, `/SubmitForm`, `/ImportData`, `/GoToR`,
+    `/GoToE`, `/Rendition` vb. eylemleri (`/A`, `/OpenAction`, `/Next` zinciri, yer imleri),
+    web dışı `/URI` (file:, UNC), bütün `/AA` tetikleyicileri, `/Thumb`, nesne düzeyi
+    `/Metadata` ve `/PieceInfo`, XFA ve dosya eki/çoklu ortam notlarını siliyor. Web
+    bağlantıları (http, https, mailto) ve sayfa içi bağlantılar kalıyor: rapor `/URI`'nin
+    tamamını öneriyordu, ama bu görünür içeriği değiştirirdi. Eski kodla etkin içerikli
+    PDF'te altı eylem türü kaldı (testte); 3.000 sayfalık PDF 1,7 sn. Kalan: CSV formül
+    koruması (karar Çağrı'da).
+  - **M-01 (büyük ölçüde kapandı, 2026-12-02):** uzunluk bildirmeyen (chunked) yüklemede
+    `RequestLimits` her 16 MB'ta diski yokluyor (`received_space_problem`), yer bitince 507.
+    Cihaz dosyaları: oturum en çok 8 saat ve her eşleşmede yeni kimlik olduğundan cihazın
+    sabitledikleri (imzalar dahil) son erişimden `storage.DEVICE_FILE_TTL_S` (9 sa) sonra
+    temizlikte siliniyor; "Bağlantıları kes" cihaz dosyalarını hemen siliyor; bilgisayar bir
+    cihaz dosyasını sabitlerse dosya bilgisayarın oluyor. Eski kodla: 40 MB boş payla 80 MB
+    chunked yükleme kabul edildi, sabitli cihaz dosyası temizlikten ve bağlantı kesmeden
+    sonra kaldı (testte). Kalan: oturum süresince sayısal cihaz kotası (ürün kararı).
+  - **M-02 (LaTeX ve run_lines, 2026-12-02):** `proc.run_lines` satırı en çok 64 KB okuyor
+    (`MAX_LINE_BYTES`), kuyruk 1.024 satır; okuyan taraf çıkınca pompa dolu kuyrukta
+    takılmıyor. LaTeX `.log` ve `.blg`'nin yalnız son 16 MB'ı okunuyor (`_read_tail`, evrensel
+    satır sonu korunuyor); sözlük `.aux`'u `MAX_SCAN_BYTES`'ı aşarsa sözlük atlanıyor ve not
+    düşülüyor; aynı sözlük kaydı tekilleşiyor; makeindex en çok 20 dizin + 20 sözlük
+    (`MAX_AUX_JOBS`, ana dizin önde). Büyük `.aux`'ta kaynakça notu korunuyor. Eski kodla dört
+    test kırmızı (3 MB'lık satırsız çıktı tek satır, 60 sözlük 61 iş). Kalan: TeX derleme
+    klasörü disk kotası; OCR, `pdf2docx`, iş kuyruğu sınırları.
+  - **D-01 (büyük ölçüde kapandı, 2026-12-02):** (1) Cihaza giden `TooliaError`, beklenmeyen
+    hata ve iş iletileri (`error`, `message`, `warnings`; SSE dahil) `access.redact`'tan geçiyor:
+    ev, geçici, veri ve kasa klasörü, `X:\Users\<ad>`/`/home/<ad>` biçimleri, kullanıcı adı ve
+    profil klasörü adı gizleniyor (bu makinede kullanıcı adı ile profil klasörü farklı:
+    ikisi de). LaTeX zaten cihaza kapalı. (2) Yüklenen HTML (`confine=True`) `file://` yerine
+    `browser.VIRTUAL_ORIGIN`'den sunuluyor; eski kodla betik `location.href` ile tam yolu PDF'e
+    yazdı. Komut satırı (`confine=False`) kardeş dosyalar için `file://`'de kaldı; SMB testleri
+    iki kipte de çalışıyor (sanal kökende Chromium `file:` isteğini route'a gelmeden durduruyor).
+    (3) `__sonuc` DOM clobbering: "sonuç hazır" koşulu `hasOwnProperty` (render.py ve
+    PreviewFrame). Uçtan uca yarışı genelde betik kazandığı için kanıt koşulun kendisiyle:
+    eski koşul `<a id="__sonuc">` ile kandırıldı. Kalan: taslakların `localStorage`'ı.
+  - **M-02 (LaTeX dışı kapandı, 2026-12-02, alt ajan):** OCR süre sınırı sayfa sayısıyla büyüse
+    de en çok 6 saat; stderr 64 KB'lık parçalarla okunuyor, günlükte son 200 satır (500
+    karakter); bozuk ilerleme satırı (JSONDecodeError, eksik/NaN alan) yok sayılıyor. PDF →
+    Word: 10 dk + sayfa başına 1 dk, en çok 6 saat (sayfa aralarında; tek sayfanın içi
+    kesilemez). Sahip başına en çok 100 bitmemiş iş. İş isteklerinde `name` ≤ 1.000 karakter,
+    OCR `langs` ≤ 2; içerik işlemlerinde NaN/sonsuz red. Tek yüklemede dosya sayısı zaten
+    Starlette `max_files=1000` (kilit testi). Eski kodla yedi test kırmızı. Açık: arayüz
+    1.000'den fazla dosyayı tek istekte yüklüyor (şema 2.000'e izin veriyor); parti hâlinde
+    yükleme kararı Çağrı'da.
+  - **L-07 (YENİ, kritik, kapandı, 2026-12-02):** zip'le gelen LaTeX projesine konan
+    `mgs.exe`, XeLaTeX derlemesinde çalıştı (zararsız kanıt: yalnız `calisti.txt` yazan
+    program; argümanları xdvipdfmx'in EPS çevirme komutu). Neden: MiKTeX xdvipdfmx EPS/PS'yi
+    `mgs.exe …` ile çevirir ve programı önce çalışma klasöründe (projede) arar; XeLaTeX de
+    sürücüsünü adıyla çağırır. `NoDefaultCurrentDirectoryInExePath=1` işe yaramadı (MiKTeX
+    kendi arıyor). Ayrıca MiKTeX'in kendi mgs'si 9.25 (2018, -dSAFER atlatma açıkları bilinen
+    sürüm). Belge XeLaTeX'i kendisi seçtirebildiği ve `%!PS` dosyasını derlerken kendisi
+    yazabildiği için proje taraması tek başına yetmezdi. Düzeltme: (1) XeLaTeX `-no-pdf`;
+    xdvipdfmx tam yolla ve `-D` ile Toolia'nın sürüm denetimli Ghostscript'i tam (Windows'ta
+    kısa 8.3) yolla, `-dSAFER`; Ghostscript yoksa var olmayan tam yol (EPS dahil edilmez). MiKTeX
+    şablonda tırnaklı program yolunu çözmüyor, `"%o"`/`"%i"` tırnağı çalışıyor (boşluklu EPS adı
+    denendi). (2) Derleme klasöründe `.exe/.com/.dll/.bat/.cmd/...` varsa derleme reddi. Eski
+    kodla sekiz test kırmızı; gerçek XeLaTeX + EPS (boşluklu ad) bizim Ghostscript'le derlendi.
+  - **M-04 (küçükler, 2026-12-02):** `safe_filename` aygıt adını ilk noktadan önceki kökten ve
+    sondaki boşluğu atarak denetliyor (`CON.foo.tex`, `nul .txt`, `COM¹`, `CONOUT$` artık
+    reddediliyor); üç ayrı kopya `safepath.is_reserved_name`'de birleşti. `_convert_eps` çıktıyı
+    göreli sabit adla veriyor (klasör yolunda `%` olunca bozuluyordu, D-01). Eski kodla beş ad
+    testi ve `%`'li klasör testi kırmızı.
+  - **M-02 (TeX disk kotası, 2026-12-02):** her derleme adımı sürerken `latex._DiskGuard` 2
+    saniyede bir klasörün büyümesine (en çok 2 GB) ve boş alana (en az 256 MB) bakıyor; aşılınca
+    süreç ağacı durduruluyor, açık Türkçe hata. Kullanıcının iptali aynen çalışıyor. Eski kodla
+    20 MB yazan alt süreç (sınır 1 MB) sonuna kadar çalıştı (testte).

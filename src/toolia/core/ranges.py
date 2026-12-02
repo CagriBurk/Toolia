@@ -24,6 +24,10 @@ _ALL = {"tümü", "tumu", "hepsi", "all", "*"}
 _PART = re.compile(r"^(?P<a>[^-]*)(?P<dash>-)?(?P<b>[^-]*)$")
 _DIGITS = re.compile(r"[0-9]+")  # yalnız ASCII rakam: "²" ya da "٣" sayfa numarası sayılmaz
 _MAX_DIGITS = 9  # bundan uzun bir sayı hiçbir belgede sayfa olamaz; int() sınırına da takılmaz
+# Bir aralığın üretebileceği en çok sayfa ve parça (bölmede dosya): "*,*,…" × 500 sayfa sayısının
+# 1.000 katı sayfa ya da dosya üretiyordu (GUVENLIK_DENETIM_RAPORU.md, M-02).
+MAX_RANGE_PAGES = 20_000
+MAX_RANGE_GROUPS = 2_000
 
 
 def _key(text: str) -> str:
@@ -59,12 +63,22 @@ def parse_range_groups(spec: str, page_count: int) -> list[list[int]]:
         return [list(range(page_count))]
 
     groups: list[list[int]] = []
+    total = 0
+
+    def add(group: list[int]) -> None:
+        nonlocal total
+        total += len(group)
+        if total > MAX_RANGE_PAGES or len(groups) >= MAX_RANGE_GROUPS:
+            raise PageRangeError(f"Sayfa aralığı çok uzun: en çok {MAX_RANGE_PAGES} sayfa ve "
+                                 f"{MAX_RANGE_GROUPS} parça.")
+        groups.append(group)
+
     for raw in re.split(r"[,;]", text):
         part = raw.strip()
         if not part:
             continue
         if _key(part) in _ALL:
-            groups.append(list(range(page_count)))
+            add(list(range(page_count)))
             continue
         # Boşluklar silinmez, yalnız uçlardan kırpılır: "1 3" on üçüncü sayfa değil, hatadır.
         m = _PART.match(part)
@@ -75,12 +89,12 @@ def parse_range_groups(spec: str, page_count: int) -> list[list[int]]:
             raise _unclear(part)  # tek başına "-" ne başı ne sonu belirtir
         if not m["dash"]:
             n = _number(a, page_count, part)
-            groups.append([n - 1])
+            add([n - 1])
             continue
         start = _number(a, page_count, part) if a else 1
         end = _number(b, page_count, part) if b else page_count
         step = 1 if end >= start else -1
-        groups.append([p - 1 for p in range(start, end + step, step)])
+        add([p - 1 for p in range(start, end + step, step)])
 
     if not groups:
         raise PageRangeError("Sayfa aralığı boş.")

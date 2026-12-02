@@ -22,7 +22,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -81,16 +80,31 @@ def _ask(question: str) -> bool:
 
 # --- Windows kısayolları (WScript.Shell) ------------------------------------------------------
 
-def _powershell(script: str) -> None:
+class _PsValues:
+    """PowerShell betiğine değer gömmeden geçirir: her değer bir ortam değişkenine konur, betikte
+    `$env:TOOLIA_PS_<n>` yazılır. Önceden tek tırnak ikilenerek gömülüyordu; PowerShell `’`
+    (U+2018–U+201B) karakterlerini de dize sonu sayar, kurulum klasörünün yolunda böyle bir
+    karakter dizeden çıkıp komut çalıştırabilirdi (GUVENLIK_DENETIM_RAPORU.md, G-01)."""
+
+    def __init__(self) -> None:
+        self.env: dict[str, str] = {}
+
+    def __call__(self, value: str | Path) -> str:
+        name = f"TOOLIA_PS_{len(self.env)}"
+        self.env[name] = str(value)
+        return f"$env:{name}"
+
+
+def _powershell(script: str, values: _PsValues) -> None:
+    from toolia import engines
+
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     # PowerShell 7'den devralınan PSModulePath Windows PowerShell'in modüllerini bozar.
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
-    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+    env.update(values.env)
+    subprocess.run([engines.windows_program(engines.POWERSHELL), "-NoProfile", "-NonInteractive",
+                    "-EncodedCommand", encoded],
                    check=True, creationflags=NO_WINDOW, capture_output=True, env=env)
-
-
-def _ps_str(value: str | Path) -> str:
-    return "'" + str(value).replace("'", "''") + "'"
 
 
 def shortcut_paths() -> dict[str, Path]:
@@ -138,9 +152,11 @@ def icon_path(target: Path) -> Path:
 def refresh_icon_cache() -> None:
     """Windows'un simge önbelleğini yeniler (kısayollar yeni simgeyi hemen göstersin). Olmazsa
     sorun değil: sürüm adlı simge yolu zaten yeni."""
+    from toolia import engines
+
     with contextlib.suppress(OSError, subprocess.SubprocessError):
-        subprocess.run(["ie4uinit.exe", "-show"], timeout=30, creationflags=NO_WINDOW,
-                       capture_output=True)
+        subprocess.run([engines.windows_program(engines.IE4UINIT), "-show"], timeout=30,
+                       creationflags=NO_WINDOW, capture_output=True)
 
 
 def create_shortcuts(target: Path) -> None:
@@ -153,25 +169,26 @@ def create_shortcuts(target: Path) -> None:
     for key, path in links.items():
         if key.startswith("eski_"):
             path.unlink(missing_ok=True)
+    v = _PsValues()
     lines = ["$s = New-Object -ComObject WScript.Shell"]
     for key in ("masaustu", "baslat"):
-        lines += [f"$l = $s.CreateShortcut({_ps_str(links[key])})",
-                  f"$l.TargetPath = {_ps_str(pyw)}",
-                  "$l.Arguments = '-I -m toolia uygulama'",
-                  f"$l.WorkingDirectory = {_ps_str(target)}",
-                  f"$l.IconLocation = {_ps_str(str(icon) + ',0')}",
-                  "$l.Description = 'Toolia: çevrimdışı PDF ve dosya araçları'",
+        lines += [f"$l = $s.CreateShortcut({v(links[key])})",
+                  f"$l.TargetPath = {v(pyw)}",
+                  f"$l.Arguments = {v('-I -m toolia uygulama')}",
+                  f"$l.WorkingDirectory = {v(target)}",
+                  f"$l.IconLocation = {v(str(icon) + ',0')}",
+                  f"$l.Description = {v('Toolia: çevrimdışı PDF ve dosya araçları')}",
                   "$l.Save()"]
     for key, (kind, description) in SENDTO_COMMANDS.items():
-        lines += [f"$l = $s.CreateShortcut({_ps_str(links[key])})",
-                  f"$l.TargetPath = {_ps_str(py)}",
-                  f"$l.Arguments = {_ps_str(sendto_arguments(kind))}",
-                  f"$l.WorkingDirectory = {_ps_str(target)}",
-                  f"$l.IconLocation = {_ps_str(str(icon) + ',0')}",
+        lines += [f"$l = $s.CreateShortcut({v(links[key])})",
+                  f"$l.TargetPath = {v(py)}",
+                  f"$l.Arguments = {v(sendto_arguments(kind))}",
+                  f"$l.WorkingDirectory = {v(target)}",
+                  f"$l.IconLocation = {v(str(icon) + ',0')}",
                   "$l.WindowStyle = 7",
-                  f"$l.Description = {_ps_str(description)}",
+                  f"$l.Description = {v(description)}",
                   "$l.Save()"]
-    _powershell("\n".join(lines))
+    _powershell("\n".join(lines), v)
     refresh_icon_cache()
 
 
@@ -211,8 +228,14 @@ def linux_shortcut_paths(home: Path | None = None) -> dict[str, Path]:
 
 
 def _desktop_exec_quote(arg: str) -> str:
-    """Freedesktop Desktop Entry Exec= alanı için güvenli kaçış."""
-    if not any(ch in arg for ch in ' \t\n"\'\\><~|&;$*?#()`'):
+    """Freedesktop Desktop Entry Exec= alanı için güvenli kaçış. Kabuk değil, belirtimi olan
+    ayrı bir biçim (GUVENLIK_KURALLARI.md, K2'nin bilinen istisnası). `%` alan kodu sayılır,
+    `%%` yazılır; satır sonu dosyaya yeni satır sokardı, reddedilir (GUVENLIK_DENETIM_RAPORU.md,
+    D-01)."""
+    if "\n" in arg or "\r" in arg:
+        raise ValueError(f"Kurulum yolunda satır sonu olamaz: {arg!r}")
+    arg = arg.replace("%", "%%")
+    if not any(ch in arg for ch in ' \t"\'\\><~|&;$*?#()`'):
         return arg
     escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
     return f'"{escaped}"'
@@ -382,8 +405,9 @@ def _check_linux_engines() -> None:
     if os.environ.get("TOOLIA_KURULUM_MOTOR_SORMA") == "0":
         return
     if _ask("Bu komutu şimdi sudo ile çalıştırayım mı?"):
+        # S607: Linux'ta çalışma klasörü aranmaz; kullanıcının onayıyla, kendi PATH'iyle çalışır.
         if mgr == "apt":
-            subprocess.run(["sudo", "apt-get", "update"], check=False)
+            subprocess.run(["sudo", "apt-get", "update"], check=False)  # noqa: S607
         subprocess.run(cmd, check=False)
 
 
@@ -513,9 +537,15 @@ def install(source: Path, target: Path, *, launch: bool = True, shortcuts: bool 
     return 0
 
 
+# Kurulum klasörünü, onu kullanan Python çıktıktan sonra siler; yol $env:TOOLIA_KALDIR'da.
+REMOVE_LATER_SCRIPT = ("Start-Sleep -Seconds 2; Remove-Item -LiteralPath $env:TOOLIA_KALDIR "
+                       "-Recurse -Force -ErrorAction SilentlyContinue")
+
+
 def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | None = None,
               data_dir: Path | None = None) -> int:
     """`data_dir` verilmezse ayarlardaki veri klasörü (kullanıcıya sorulur)."""
+    from toolia import engines
     from toolia.settings import load_settings
 
     if not assume_yes and not _ask(f"{APP_NAME} kaldırılsın mı?"):
@@ -537,14 +567,15 @@ def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | Non
         _say("Veriler silindi.")
     else:
         _say(f"Veriler korundu: {data_dir}")
-    # Çalışan Python kurulum klasöründe: klasörü, bu süreç çıktıktan sonra ayrı bir kabuk siler.
+    # Çalışan Python kurulum klasöründe: klasörü, bu süreç çıktıktan sonra ayrı bir süreç siler.
     if os.name == "nt":
-        script = Path(tempfile.gettempdir()) / "toolia-kaldir.cmd"
-        script.write_text(
-            "@echo off\r\n"
-            f"timeout /t 2 /nobreak >nul\r\nrmdir /s /q \"{target}\"\r\n"
-            "del \"%~f0\"\r\n", encoding="mbcs")
-        spawn_detached(["cmd", "/c", str(script)])
+        # Sabit betik, yol ortam değişkeniyle (K2). Önceden %TEMP%'te sabit adlı bir .cmd
+        # yazılıyordu: yoldaki %DEĞİŞKEN% çift tırnakta da genişliyor, Türkçe dışı karakterler
+        # (mbcs) bozuluyordu (GUVENLIK_DENETIM_RAPORU.md, M-06).
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env["TOOLIA_KALDIR"] = str(target)
+        spawn_detached([engines.windows_program(engines.POWERSHELL), "-NoProfile",
+                        "-NonInteractive", "-Command", REMOVE_LATER_SCRIPT], env=env)
     else:
         spawn_detached(["sh", "-c", 'sleep 1; rm -rf -- "$1"', "toolia-kaldir", str(target)])
     _say(f"{APP_NAME} kaldırıldı.")

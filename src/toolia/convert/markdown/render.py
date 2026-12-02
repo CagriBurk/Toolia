@@ -42,6 +42,10 @@ from toolia.core.textio import decode_text
 from toolia.errors import TooliaError
 
 RENDER_TIMEOUT_MS = 90_000
+# Betiğin yazdığı sonuç window'un kendi özelliğidir. Nottaki `<a id="__sonuc">` yalnız
+# prototip zincirinde "adlı özellik" olur: onu sonuç sanmamak için yalnız kendi özelliğe
+# bakılır (DOM clobbering, D-01). Arayüzdeki önizleme de aynı denetimi yapar (PreviewFrame).
+RESULT_READY_JS = "Object.prototype.hasOwnProperty.call(window, '__sonuc')"
 # Tek notun bütün baskısının (iki geçişli içindekiler dahil) üst süresi; dolunca tarayıcı
 # öldürülür, sonraki not için yeniden açılır.
 PRINT_TIMEOUT_S = 300
@@ -183,15 +187,19 @@ class MarkdownPrinter:
         html_path.write_text(build_html(parsed, opts, csp=print_csp(nonce), nonce=nonce),
                              encoding="utf-8")
         if html_out:
-            Path(html_out).write_text(build_html(parsed, opts, katex_dir=(
-                ASSETS / "katex").as_uri()), encoding="utf-8")
+            # Baskıyla aynı politika: tarayıcıda açılınca notun <script>'i çalışmasın, ağa
+            # çıkılmasın (önceden CSP'siz yazılıyordu; GUVENLIK_DENETIM_RAPORU.md, G-06).
+            html_nonce = secrets.token_urlsafe(16)
+            Path(html_out).write_text(build_html(
+                parsed, opts, katex_dir=(ASSETS / "katex").as_uri(),
+                csp=print_csp(html_nonce), nonce=html_nonce), encoding="utf-8")
 
         blocked: list[str] = []
         page = new_offline_page(self._ob.browser,
                                 lambda p: p.is_relative_to(tmp_root) or p in images, blocked)
         try:
             page.goto(html_path.as_uri(), wait_until="load", timeout=RENDER_TIMEOUT_MS)
-            page.wait_for_function("window.__sonuc !== undefined", timeout=RENDER_TIMEOUT_MS)
+            page.wait_for_function(RESULT_READY_JS, timeout=RENDER_TIMEOUT_MS)
             result = page.evaluate("window.__sonuc")
             if result.get("fatal"):
                 raise TooliaError(f"Formül motoru başlatılamadı: {result['fatal']}")

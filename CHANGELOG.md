@@ -1,5 +1,97 @@
 # Değişiklikler
 
+## Yayımlanmamış
+
+### Güvenlik
+- Kritik: başkasından gelen bir LaTeX projesine konmuş bir program, XeLaTeX derlemesi sırasında
+  çalışabiliyordu. XeLaTeX artık şekilleri yalnız Toolia'nın güncel Ghostscript'iyle çeviriyor
+  ve içinde program dosyası bulunan klasör derlenmiyor.
+- OCR ve PDF → Word dönüşümü artık en çok 6 saat sürebiliyor; sıraya aynı anda en çok 100 iş
+  girebiliyor ve bozuk değerli (çok uzun ad, geçersiz açı) istekler en baştan reddediliyor.
+- `CON.rapor.pdf` gibi Windows'un aygıt saydığı adlar artık dosya adı olarak kullanılmıyor;
+  klasör yolunda `%` olan LaTeX projelerinde EPS şekiller çevriliyor.
+- Güvenlik açığı bilinen eski LuaTeX sürümlerinde (TeX Live 2022 ve öncesi, eski MiKTeX)
+  LuaLaTeX artık çalıştırılmıyor; bu sürümlerde bir belge komut çalıştırabiliyordu. TeX Live
+  2023'te belge LuaLaTeX'i kendiliğinden seçtiremiyor, motoru elle seçmek gerekiyor. Ayarlar'da
+  uyarı çıkıyor.
+- Aynı bilgisayarda çalışan başka bir yerel sitenin sayfası (ör. `127.0.0.1:3000`) artık
+  Toolia'ya oturumla istek atamıyor. Telefon modunda bağlantısı kesilen cihaz canlı iş
+  durumunu almayı hemen bırakıyor; cihaz bilgisayarın önizleme resimlerine ulaşamıyor ve
+  önizleme önbelleğini boşaltamıyor.
+- Telefon modunda cihaza giden hata ve iş iletileri artık bilgisayarın klasör yollarını ve
+  kullanıcı adını göstermiyor. Yüklenen bir HTML dosyasındaki betik, PDF'e bilgisayardaki dosya
+  yolunu yazamıyor.
+- LaTeX derlemesinde belgenin ürettiği dev günlükler ve yüzlerce sözlük/dizin bildirimi
+  artık belleği ve süreyi tüketmiyor; dış araçların çok uzun çıktı satırları bölünüyor. Diski
+  dolduran bir belgenin derlemesi duruyor.
+- Telefon modunda cihazın yüklediği ve sabitlediği dosyalar (imzalar dahil) artık
+  bilgisayarda kalıcı yer kaplamıyor: "Bağlantıları kes" onları siliyor, kesilmezse cihaz
+  oturumu bittikten sonra temizlik siliyor. Bilgisayarda sabitlenen dosya kalır. Boyutu
+  önceden bildirilmeyen yüklemede de disk dolmadan duruluyor.
+- "Meta veriyi temizle" artık PDF'teki etkin içeriği de siliyor: program ya da JavaScript
+  çalıştıran, form verisini dışarı gönderen ve başka dosya açan bağlantılar ve eylemler, sayfa
+  açılınca kendiliğinden çalışan tetikleyiciler, dosya ekleri, küçük resimler ve resimlerin
+  meta verisi. Web bağlantıları ve sayfa içi bağlantılar yerinde kalıyor.
+- Kaldırma, kurulum klasörünü artık sabit bir PowerShell komutuyla siliyor; klasör yolunda `%`
+  ya da Türkçe dışı karakter olunca eski betik yanlış yolu deneyebiliyordu. CI'daki GitHub
+  eylemleri değişmez sürümlere sabitlendi.
+- Küçük sağlamlaştırmalar: güncelleme denetimi yalnız Toolia'nın kendi sürüm sayfasına bağlantı
+  veriyor; ayarlarda denetim karakteri olunca ayar dosyası bozulmuyor; formüllerde boyut ve
+  makro genişletme sınırı var.
+- Aşırı uzun sayfa aralıkları, çok sayıda kare içeren ya da sonraki karesi dev olan resimler ve
+  sıkıştırma bombası Office dosyaları artık bilgisayarı yormadan reddediliyor.
+- Telefon modunda eşleşmiş cihaz artık bilgisayarın klasör yollarını (kullanıcı adı dahil)
+  görmüyor, motorları yeniden yoklatamıyor ve bilgisayara güncelleme denetimi yaptıramıyor.
+  Oturumu olmayan bir istemci disk doluluğunu öğrenemiyor; arayüz hata günlüğü taşırılamıyor.
+- Bilgisayarın belleğini ya da diskini doldurmaya yarayan istekler sınırlandı: çok uzun bir
+  sayfanın küçük resmi, aynı dosyanın yüzlerce kez istendiği ZIP, büyük imza yüklemesi ve aşırı
+  oranlı bir kutuya gerdirilen resim (özellikle telefon modunda önemli).
+- Markdown önizlemesinde not, resim etiketiyle uygulamanın başka uçlarına istek
+  attırabiliyordu; resimler artık yalnız notun kendi resimlerinden yükleniyor. `toolia md --html`
+  çıktısı da artık betik çalıştırmayan bir güvenlik politikasıyla yazılıyor.
+- LibreOffice artık ağ ayarlarında da çevrimdışı: bir belge ya da LibreOffice'in kendisi
+  internete çıkmak isterse istek kapalı bir adrese gidip düşüyor (ek güvenlik katmanı).
+- Telefon modunda eşleşmiş bir cihaz bilgisayardaki Markdown şablonlarını görebiliyor,
+  silip değiştirebiliyordu. Artık her cihazın kendi şablonları var; bağlantılar kesilince silinir.
+- Güçlü sıkıştırmada Ghostscript, `@` ya da `-` ile başlayan dosya adını seçenek sanabiliyordu;
+  yolda `%` olunca çıktı bozuluyordu. Dosya artık her zaman dosya olarak veriliyor.
+- LaTeX derlemesi artık kullanıcının ortam değişkenlerini (ör. API anahtarları) TeX'e
+  geçirmiyor; bir belge LuaLaTeX ile bunları okuyup PDF'e yazabiliyordu. Linux'ta (TeX Live) TeX
+  artık proje dışındaki dosyaları (`/etc/...`, `../`) okuyamıyor; alt klasördeki ana dosya üst
+  klasöre başvuruyorsa ne yapılacağı söyleniyor.
+- Kalıcı güvenlik kuralları (`GUVENLIK_KURALLARI.md`) ve bunları denetleyen otomatik engeller
+  (ruff güvenlik kuralları, kural testleri) eklendi; kod yazan ajanlar kuralları her oturumda
+  görüyor.
+- Windows'un kendi programları (PowerShell, cmd, Gezgin) artık tam yolla çağrılıyor: komut satırı
+  bir klasörde çalışırken oraya bırakılmış aynı adlı sahte program çalışabiliyordu. PATH'te
+  `.bat`/`.cmd` sarmalayıcıları motor olarak kullanılmıyor.
+- Paylaşılan bilgisayarda başka bir kullanıcının oturum çerezini alması engellendi: süreç
+  sahibi denetimi `X-Forwarded-For` başlığıyla atlatılabiliyordu. Sunucu artık bu başlığa
+  bakmıyor; denetim emin olamadığında reddediyor ve Linux'ta da çalışıyor.
+- Tarayıcıda açılan herhangi bir web sitesi, uygulamanın adresine özel bir yol isteyerek
+  Windows'un ağ paylaşımına bağlanmasını ve parola özetini (NTLMv2) göndermesini
+  sağlayabiliyordu. Arayüz dosyaları artık açılışta bir kez listeleniyor; istekteki yol
+  dosya sisteminde hiç aranmıyor.
+- Klasör seçme penceresi, masaüstü kısayolları ve paket imza denetimi PowerShell'e yolları
+  artık betiğin içine yazarak değil ayrı değer olarak veriyor. Yolda tipografik kesme işareti
+  (`’`) olunca PowerShell onu dize sonu sayıyor ve yolun geri kalanını komut olarak
+  çalıştırabiliyordu.
+- Başkasından gelen bir Markdown notu ya da LaTeX projesi, ağ paylaşımını gösteren bir resim,
+  `\input`, `\usepackage` ya da kaynakça yoluyla (`//sunucu/pay/...`) Windows'un o
+  bilgisayara bağlanıp parola özetini göndermesine yol açabiliyordu. Bu yollar artık dosya
+  sistemine hiç verilmeden eleniyor. Kasa ağ paylaşımındaysa göreli resim yolları yine
+  çalışır; ağdaki bir kaynakçayı kullanmak için `.bib` dosyasını projeye ekle.
+- biblatex'in kaynak listesi (`.bcf`) artık biber gibi XML olarak okunuyor; okunamazsa
+  kaynakça oluşturulmuyor. Eski denetim, kaynağın XML'in farklı biçimlerine saklandığı
+  durumları görmüyordu.
+- HTML → PDF'te belgenin betikle açtığı yeni pencere (`window.open`) çevrimdışı denetimin
+  dışında kalıyordu ve başka bir bilgisayara bağlanabiliyordu; denetim artık bütün pencereleri
+  kapsıyor.
+- OCR, komut satırının çalıştığı klasöre bırakılmış Python dosyalarını yükleyebiliyordu (ör.
+  İndirilenler'de `toolia ocr` çalıştırınca). Artık yüklemiyor.
+- LuaLaTeX ağ erişimi (`--nosocket`) kapalı çalışıyor; biber'in çıktı klasörü ve günlük dosyası
+  sabit. Boşlukla, noktayla başlayan ya da `...tex` gibi ana dosya adları reddediliyor.
+
 ## 0.15.0 — 2026-11-28
 
 LaTeX → PDF: Overleaf projelerini bilgisayarında, süre sınırına takılmadan derle.

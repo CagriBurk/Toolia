@@ -5,7 +5,8 @@
    DNS ön yükleme, tarayıcının kendi arka plan istekleri) oraya gider ve düşer. WebSocket
    `page.route`'a takılmadığı için asıl koruması budur. (`page.route_web_socket` kullanılmaz:
    Playwright'ın eşzamanlı API'sinde sayfa açılışını kilitliyor.)
-2. `page.route` her isteği denetler: yalnızca `allow_file`'ın izin verdiği yerel dosyalar açılır.
+2. `context.route` her isteği (açılır pencereler dahil) denetler: yalnızca `allow_file`'ın izin
+   verdiği yerel dosyalar açılır.
    Bir belge `<iframe src="file:///...">` ile diskteki başka bir dosyayı PDF'e gömemez.
    Sunucu adlı `file://SUNUCU/...` adresleri hiç yerel sayılmaz: tarayıcı onları UNC yolu
    olarak açar ve SMB bağlantısı proxy'den geçmez (`file_url_path`).
@@ -18,6 +19,8 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import url2pathname
+
+from toolia.safepath import is_network_path
 
 # 9 numaralı port (discard) dinlenmez; bağlantı hemen reddedilir. Tarayıcı varsayılan olarak
 # loopback'i vekilden muaf tutar; `<-loopback>` bu muafiyeti kaldırır.
@@ -32,6 +35,10 @@ OFFLINE_ARGS = [
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 ]
 _LOCAL_SCHEMES = ("data:", "about:", "blob:")
+# Yüklenen belge bu sanal kökenden sunulur: `file://` adresinde betik `location.href` ile
+# bilgisayardaki tam yolu (kullanıcı adı dahil) okuyup PDF'e yazabiliyordu (D-01). `.invalid`
+# alan adı hiçbir zaman çözülmez; istek `context.route`'ta karşılanır, ağa çıkmaz.
+VIRTUAL_ORIGIN = "http://belge.toolia.invalid/"
 
 
 MARKER_FLAG = "--pa-isaret"
@@ -148,31 +155,54 @@ def file_url_path(url: str) -> Path | None:
     Sunucu adı atılıp yalnızca yola bakılırsa betik, kendi yolunu (`location.pathname`) bir
     sunucu adının arkasına ekleyerek denetimi geçerdi: `file://saldirgan/C:/.../belge.html`
     "belgenin kendisi" sayılır, tarayıcı ise onu UNC yolu olarak açıp proxy'yi atlayarak SMB ile
-    bağlanırdı (NTLM özeti sızar; GUVENLIK_PLANI.md, adım 3)."""
+    bağlanırdı (NTLM özeti sızar; GUVENLIK_PLANI.md, adım 3).
+
+    Sunucu adı yola da saklanabilir: `file:////sunucu/pay/a` (boş sunucu adı) ve
+    `file://localhost//sunucu/pay/a` yolu `\\\\sunucu\\pay\\a` UNC yoluna çözülür; çağıranın
+    `resolve()`'u SMB bağlantısı açardı (GUVENLIK_DENETIM_RAPORU.md, G-04). Onlar da None."""
     try:
         parsed = urlparse(url)
         if parsed.netloc.lower() not in LOCAL_FILE_HOSTS:
             return None
-        return Path(url2pathname(parsed.path))
+        if is_network_path(parsed.path):
+            return None
+        path = url2pathname(parsed.path)
+        return None if is_network_path(path) else Path(path)
     except (ValueError, OSError):
         return None
 
 
 def is_remote_file_url(url: str) -> bool:
+    """Başka bir bilgisayarı gösteren file: adresi (sunucu adı adreste ya da yolda)."""
     try:
-        return url.startswith("file:") and urlparse(url).netloc.lower() not in LOCAL_FILE_HOSTS
-    except ValueError:
+        if not url.startswith("file:"):
+            return False
+        parsed = urlparse(url)
+        return (parsed.netloc.lower() not in LOCAL_FILE_HOSTS or is_network_path(parsed.path)
+                or is_network_path(url2pathname(parsed.path)))
+    except (ValueError, OSError):
         return True
 
 
-def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[str]):
-    """Kendi bağlamında sayfa açar. Engellenen adresler `blocked`'a eklenir. İşin bitince
-    `page.context.close()` çağır."""
+def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[str],
+                     serve: dict[str, Path] | None = None):
+    """Kendi bağlamında sayfa açar. Engellenen adresler `blocked`'a eklenir. `serve`: sanal
+    kökendeki (`VIRTUAL_ORIGIN`) adres → sunulacak dosya; başka sanal adres engellenir. İşin
+    bitince `page.context.close()` çağır."""
     context = browser.new_context(service_workers="block")
     page = context.new_page()
 
     def route(r) -> None:
         url = r.request.url
+        if url.startswith(VIRTUAL_ORIGIN):
+            path = (serve or {}).get(url.split("#", 1)[0])
+            if path is not None:
+                r.fulfill(path=str(path))
+                return
+            if url != VIRTUAL_ORIGIN + "favicon.ico":  # tarayıcı kendisi ister; uyarı olmasın
+                blocked.append(url)
+            r.abort()
+            return
         if url.startswith(_LOCAL_SCHEMES):
             r.continue_()
             return
@@ -189,7 +219,10 @@ def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[
         blocked.append(url)
         r.abort()
 
-    page.route("**/*", route)
+    # Bağlamın tamamına: `window.open(...)` ya da `<a target=_blank>` ile açılan yeni sayfanın
+    # kendi `page.route`'u yoktu; `file://sunucu/...` isteği denetimsiz çıkıp SMB ile
+    # bağlanabiliyordu (GUVENLIK_DENETIM_RAPORU.md, G-05).
+    context.route("**/*", route)
     return page
 
 
@@ -197,7 +230,10 @@ def blocked_warnings(blocked: list[str], prefix: str = "") -> list[str]:
     """Engellenen adresler için kullanıcıya gösterilecek uyarılar."""
     out = []
     for url in dict.fromkeys(blocked):
-        if is_remote_file_url(url):
+        if url.startswith(VIRTUAL_ORIGIN):
+            name = url[len(VIRTUAL_ORIGIN):].split("?", 1)[0].split("#", 1)[0] or url
+            out.append(f"{prefix}Belgenin dışındaki yerel dosya güvenlik için açılmadı: {name}")
+        elif is_remote_file_url(url):
             out.append(f"{prefix}Başka bir bilgisayardaki dosya güvenlik için açılmadı: {url}")
         elif url.startswith("file:"):
             path = file_url_path(url)

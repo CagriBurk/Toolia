@@ -1,16 +1,24 @@
 """Markdown → PDF "Şablon ekle" menüsündeki kullanıcı şablonları (bkz. `toolia.snippets`).
 
-Oturum çerezi her uçta zorunlu (SessionGuard). Yazma işlemleri telefon modunda eşleşmiş cihaza da
-açık: imzalar ve dosyalar gibi kullanıcının kendi içeriğidir, yalnızca sabit şablon klasörüne
-düz metin yazılır; ayarlar gibi bilgisayarın yapılandırmasını değiştirmez.
+Oturum çerezi her uçta zorunlu (SessionGuard). Telefon modunda eşleşmiş cihaz, dosyalar ve
+imzalar gibi yalnız kendi şablonlarını görür: kendi klasöründe (`_cihazlar/<özet>`) çalışır, bu
+bilgisayarın şablonlarını okuyamaz, silemez, değiştiremez; şablon klasörünün yolu ona
+gösterilmez. Önceden tek klasör ortaktı (GUVENLIK_DENETIM_RAPORU.md, G-11).
 """
 
 from __future__ import annotations
 
+import hashlib
+import shutil
+from pathlib import Path
+
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from toolia import access
 from toolia.snippets import DIR_NAME, MAX_BODY_CHARS, SnippetStore
+
+DEVICE_DIR = "_cihazlar"  # SnippetStore yalnız kökteki .md'leri listeler: bu klasör görünmez
 
 router = APIRouter(prefix="/api/md/snippets")
 
@@ -30,13 +38,22 @@ class SnippetChange(BaseModel):
 
 
 def _store(request: Request) -> SnippetStore:
-    return SnippetStore(request.app.state.settings.data_dir / DIR_NAME)
+    root = request.app.state.settings.data_dir / DIR_NAME
+    if owner := access.current():
+        root = root / DEVICE_DIR / hashlib.sha256(owner.encode()).hexdigest()[:16]
+    return SnippetStore(root)
+
+
+def forget_devices(data_dir: Path) -> None:
+    """Cihaz bağlantıları kesilince onların şablonları da silinir."""
+    shutil.rmtree(data_dir / DIR_NAME / DEVICE_DIR, ignore_errors=True)
 
 
 @router.get("")
 def list_snippets(request: Request) -> dict:
     store = _store(request)
-    return {"folder": str(store.root), "items": [s.to_dict() for s in store.list()]}
+    folder = "" if access.is_device() else str(store.root)  # host yolu cihaza gösterilmez
+    return {"folder": folder, "items": [s.to_dict() for s in store.list()]}
 
 
 @router.post("")

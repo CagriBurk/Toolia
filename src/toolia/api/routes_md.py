@@ -6,10 +6,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import threading
 from collections import OrderedDict
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -22,33 +23,47 @@ from toolia.convert.markdown.document import (
     resolve_options,
 )
 from toolia.convert.markdown.parser import parse_markdown
-from toolia.errors import TooliaError
 from toolia.jobs.models import FileId, MdOptionsModel
 
 router = APIRouter(prefix="/api/md")
-MAX_ASSETS = 2000
+MAX_ASSETS = 2000  # sahip başına
+MAX_DEVICES = 16  # tablosu tutulan en çok cihaz (en son kullananlar)
 
 
 class PreviewAssets:
     """Önizlemedeki yerel resimler için tahmin edilemez belirteç → dosya yolu eşlemesi.
 
     Böylece istemci hiçbir zaman dosya yolu göndermez/görmez (yol geçişi saldırısı olmaz).
+    Tablo sahip başınadır (`toolia.access`): eşleşmiş cihaz bu bilgisayarın belirtecini
+    çözemez, kendi isteğiyle onun tablosunu boşaltamaz. Anahtar oturum belirteci değil,
+    yalnız buna ait rastgele bir anahtardır (GUVENLIK_DENETIM_RAPORU.md, M-03).
     """
 
-    def __init__(self, secret: str) -> None:
-        self._secret = secret.encode()
-        self._map: OrderedDict[str, Path] = OrderedDict()
+    def __init__(self) -> None:
+        self._secret = secrets.token_bytes(32)
+        self._lock = threading.Lock()
+        self._maps: OrderedDict[str | None, OrderedDict[str, Path]] = OrderedDict()
 
     def url_for(self, path: Path) -> str:
-        token = hmac.new(self._secret, str(path).encode(), hashlib.sha256).hexdigest()[:40]
-        self._map[token] = path
-        self._map.move_to_end(token)
-        while len(self._map) > MAX_ASSETS:
-            self._map.popitem(last=False)
+        owner = access.current()
+        token = hmac.new(self._secret, f"{owner or ''}\0{path}".encode(),
+                         hashlib.sha256).hexdigest()[:40]
+        with self._lock:
+            table = self._maps.setdefault(owner, OrderedDict())
+            self._maps.move_to_end(owner)
+            table[token] = path
+            table.move_to_end(token)
+            while len(table) > MAX_ASSETS:
+                table.popitem(last=False)
+            # Bağlantısı kesilmiş cihazların tabloları birikmesin (bu bilgisayarınki kalır).
+            for o in [o for o in self._maps if o is not None][:-MAX_DEVICES]:
+                del self._maps[o]
         return f"/api/md/asset/{token}"
 
     def get(self, token: str) -> Path | None:
-        return self._map.get(token)
+        with self._lock:
+            table = self._maps.get(access.current())
+            return table.get(token) if table else None
 
 
 class PreviewBody(BaseModel):
@@ -78,7 +93,8 @@ def preview(request: Request, body: PreviewBody) -> dict:
     origin = str(request.base_url).rstrip("/")
     nonce = secrets.token_urlsafe(16)
     html = build_html(parsed, opts, katex_dir=f"{origin}/api/md/katex", preview=True,
-                      csp=preview_csp(nonce, f"{origin}/api/md/katex/"), nonce=nonce)
+                      csp=preview_csp(nonce, f"{origin}/api/md/katex/", f"{origin}/api/md/asset/"),
+                      nonce=nonce)
     return {"html": html, "warnings": warnings, "title": parsed.title,
             "options": {"theme": opts.theme, "paper": opts.paper, "toc": opts.toc,
                         "cover": opts.cover, "landscape": opts.landscape}}
@@ -88,6 +104,6 @@ def preview(request: Request, body: PreviewBody) -> dict:
 def asset(request: Request, token: str):
     path = request.app.state.preview_assets.get(token)
     if path is None or not path.is_file():
-        raise TooliaError("Önizleme resmi bulunamadı.")
+        raise HTTPException(404, "Önizleme resmi bulunamadı.")
     return FileResponse(path, headers={"Cache-Control": "no-store",
                                        "Content-Security-Policy": SANDBOX_CSP})

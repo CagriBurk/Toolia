@@ -13,10 +13,12 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from toolia import engines
 from toolia.errors import TooliaError
+from toolia.safepath import is_network_path
 
 log = logging.getLogger("toolia.native")
 PICK_TIMEOUT_S = 600  # kullanıcı pencereyi açık bırakabilir; sonsuza dek beklenmez
@@ -31,9 +33,9 @@ $owner = New-Object System.Windows.Forms.Form
 $owner.TopMost = $true
 $owner.ShowInTaskbar = $false
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description = '__ACIKLAMA__'
+$d.Description = $env:TOOLIA_ACIKLAMA
 $d.ShowNewFolderButton = $false
-$start = '__BASLANGIC__'
+$start = $env:TOOLIA_BASLANGIC
 if ($start -and (Test-Path -LiteralPath $start -PathType Container)) { $d.SelectedPath = $start }
 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $d.SelectedPath }
 """
@@ -60,10 +62,6 @@ def is_available() -> bool:
     return any(engines.find_on_path(t) for t in ("zenity", "kdialog", "dbus-send", "xdg-open"))
 
 
-def _ps_literal(text: str) -> str:
-    return text.replace("'", "''")
-
-
 def _clean_env() -> dict:
     # pwsh içinden çağrılan powershell.exe devraldığı PSModulePath ile modül yükleyemez (#57).
     env = dict(os.environ)
@@ -74,7 +72,8 @@ def _clean_env() -> dict:
 def _pick_folder_linux(initial: str | None, description: str) -> str | None:
     if not _has_display():
         raise NativeUnavailableError()
-    start = initial if initial and Path(initial).is_dir() else None
+    # Tam yol: `-` ile başlayan göreli klasör adı kdialog'a seçenek gibi geçmesin.
+    start = str(Path(initial).resolve()) if initial and Path(initial).is_dir() else None
     if zenity := engines.find_on_path("zenity"):
         cmd = [str(zenity), "--file-selection", "--directory", f"--title={description}"]
         if start:
@@ -98,17 +97,29 @@ def _pick_folder_linux(initial: str | None, description: str) -> str | None:
 
 
 def pick_folder(initial: str | None = None, description: str = "Klasör seç") -> str | None:
-    """Masaüstünün klasör seçme penceresini açar; seçilen yol ya da vazgeçilirse None."""
+    """Masaüstünün klasör seçme penceresini açar; seçilen yol ya da vazgeçilirse None.
+
+    Ağ yolu (`//sunucu/pay`) başlangıç klasörü yapılmaz: varlığına bakmak (`Test-Path`) SMB
+    bağlantısı açıp NTLMv2 özetini gönderirdi (GUVENLIK_DENETIM_RAPORU.md, G-10). Pencere
+    yerel klasörden açılır; kullanıcı ağ paylaşımına yine kendisi gidebilir."""
+    if initial and is_network_path(initial):
+        initial = None
     if not engines.on_windows():
         return _pick_folder_linux(initial, description)
-    script = (_PICK_SCRIPT.replace("__ACIKLAMA__", _ps_literal(description))
-              .replace("__BASLANGIC__", _ps_literal(initial or "")))
-    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    # Değerler betiğe gömülmez, ortam değişkeniyle geçer. Önceden tek tırnak ikilenerek
+    # gömülüyordu; PowerShell `’` (U+2018–U+201B) karakterlerini de dize sonu sayar, böyle bir
+    # karakter taşıyan `initial` dizeden çıkıp komut çalıştırabiliyordu
+    # (GUVENLIK_DENETIM_RAPORU.md, G-01).
+    env = _clean_env()
+    env["TOOLIA_ACIKLAMA"] = description
+    env["TOOLIA_BASLANGIC"] = initial or ""
+    encoded = base64.b64encode(_PICK_SCRIPT.encode("utf-16-le")).decode("ascii")
     try:
         out = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy",
+            [engines.windows_program(engines.POWERSHELL), "-NoProfile", "-NonInteractive", "-STA",
+             "-ExecutionPolicy",
              "Bypass", "-EncodedCommand", encoded],
-            capture_output=True, timeout=PICK_TIMEOUT_S, env=_clean_env(),
+            capture_output=True, timeout=PICK_TIMEOUT_S, env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
     except subprocess.TimeoutExpired:
         return None
@@ -156,8 +167,8 @@ def reveal(path: Path) -> None:
 def reveal_command(path: Path) -> str:
     """Gezgin'in komut satırı. Liste yerine dize: yolda boşluk varsa (`Dışa aktarılanlar` hep
     var) Python bağımsız değişkenin tamamını tırnağa alır, Gezgin `"/select,…"` biçimini
-    tanımaz ve Belgeler'i açar. Tırnak yalnızca yolu sarmalı."""
-    return f'explorer.exe /select,"{path}"'
+    tanımaz ve Belgeler'i açar. Tırnak yalnızca yolu sarmalı. Gezgin tam yolla (G-09)."""
+    return f'"{engines.windows_program(engines.EXPLORER)}" /select,"{path}"'
 
 
 def export_copy(store, data_dir: Path, file_id: str) -> Path:
@@ -186,11 +197,18 @@ def loopback_peer_is_same_user(ip: str, port: int) -> bool:
     Sunucu loopback'te dinler; aynı bilgisayardaki BAŞKA bir Windows kullanıcısı (paylaşılan ya
     da uzak masaüstü bilgisayarı) da 127.0.0.1:8790'a bağlanıp oturum çerezini alabilirdi
     (GUVENLIK_PLANI.md, adım 8). Bağlantının istemci ucu tabloda aranır; sahibi bu kullanıcı
-    değilse ya da okunamıyorsa (başka kullanıcının süreci: erişim reddedilir) False.
-    Bağlantı tabloda yoksa (gerçek soket değil: testler) True. Windows dışında her zaman True.
+    değilse ya da okunamıyorsa (başka kullanıcının süreci: erişim reddedilir; Linux'ta pid
+    görünmez) False.
+
+    Kapalı başarısız: port 0 ya da tabloda olmayan bağlantı da reddedilir. Eskiden tabloda yoksa
+    True dönüyordu (testler gerçek soket açmıyor); uvicorn'un `X-Forwarded-For` başlığıyla
+    istemciyi `("127.0.0.1", 0)` yapması bu kapıyı açıyordu (GUVENLIK_DENETIM_RAPORU.md, G-02).
+    Testler bunu conftest'teki fikstürle taklit eder. Windows ve Linux dışında (denenmedi) True.
     """
-    if os.name != "nt":
+    if os.name != "nt" and not sys.platform.startswith("linux"):
         return True
+    if port <= 0:
+        return False
     import psutil
 
     try:
@@ -199,7 +217,7 @@ def loopback_peer_is_same_user(ip: str, port: int) -> bool:
         return False
     owners = {c.pid for c in conns if c.laddr and c.laddr.ip == ip and c.laddr.port == port}
     if not owners:
-        return True
+        return False
     try:
         me = psutil.Process().username()
         return all(pid and psutil.Process(pid).username() == me for pid in owners)

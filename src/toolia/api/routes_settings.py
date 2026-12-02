@@ -8,13 +8,16 @@ Ayar değiştirme, yeniden başlatma ve masaüstü işleri yalnızca sunucunun �
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from collections import deque
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, field_validator
 
-from toolia import lan, native
+from toolia import access, lan, native
 from toolia.convert.markdown.document import PAPERS, THEMES
 from toolia.errors import TooliaError, error_id
 from toolia.settings import NEEDS_RESTART, _read_toml, save_settings, settings_file
@@ -49,10 +52,12 @@ def settings_view(request: Request) -> dict:
     state = request.app.state
     s = state.settings
     raw = _file_values(s)
+    local = is_local(request)
+    host_paths = not access.is_device()  # telefondaki cihaz bu bilgisayarın yollarını görmez (M-03)
     return {
         "values": {
             "retention_hours": s.retention_hours,
-            "vault_path": str(s.vault_path) if s.vault_path else "",
+            "vault_path": str(s.vault_path) if s.vault_path and host_paths else "",
             "default_theme": s.default_theme,
             "default_paper": s.default_paper,
             "port": int(raw.get("port", 8790)),
@@ -62,10 +67,10 @@ def settings_view(request: Request) -> dict:
         "running": {"port": s.port, "lan": s.lan},
         "restart_pending": bool(state.restart_pending),
         "restart_available": state.restart is not None,
-        "config_file": str(settings_file(s)),
-        "local": is_local(request),
+        "config_file": str(settings_file(s)) if host_paths else "",
+        "local": local,
         # Klasör seç / dosya yöneticisinde göster: yerel bilgisayarda masaüstü aracı varsa.
-        "desktop": is_local(request) and native.is_available(),
+        "desktop": local and native.is_available(),
         "themes": list(THEMES),
         "papers": list(PAPERS),
     }
@@ -164,10 +169,30 @@ class ClientErrorBody(BaseModel):
     where: str = Field(default="", max_length=500)
 
 
+CLIENT_ERRORS_PER_MINUTE = 30
+_client_error_times: deque[float] = deque()
+_client_error_lock = threading.Lock()
+
+
+def _one_line(text: str) -> str:
+    return text.replace("\r", " ").replace("\n", " ")
+
+
 @router.post("/client-error")
 def client_error(body: ClientErrorBody) -> dict:
-    """Arayüzde yakalanan beklenmeyen hata: kullanıcıya kısa kimlik, günlüğe ayrıntı."""
+    """Arayüzde yakalanan beklenmeyen hata: kullanıcıya kısa kimlik, günlüğe ayrıntı.
+
+    Telefon modunda eşleşmiş cihaz da çağırabilir: dakikada en çok 30 kayıt (günlük taşmasın),
+    ileti tek satır, yığın satırları `| ` ile girintili (sahte günlük satırı yazılamasın; M-03)."""
     eid = error_id()
-    client_log.error("[%s] arayüz hatası (%s): %s\n%s", eid, body.where or "?", body.message,
-                     body.stack)
+    now = time.monotonic()
+    with _client_error_lock:
+        while _client_error_times and now - _client_error_times[0] > 60:
+            _client_error_times.popleft()
+        if len(_client_error_times) >= CLIENT_ERRORS_PER_MINUTE:
+            return {"id": eid}
+        _client_error_times.append(now)
+    stack = "\n".join(f"    | {line}" for line in body.stack.splitlines())
+    client_log.error("[%s] arayüz hatası (%s): %s\n%s", eid, _one_line(body.where or "?"),
+                     _one_line(body.message), stack)
     return {"id": eid}

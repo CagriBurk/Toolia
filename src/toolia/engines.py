@@ -29,6 +29,13 @@ REQUIRED_OCR_LANGS = ("tur", "eng")
 # sürüm dalı ~9 ay güncellenir; 2026 sonunda desteklenen en eski dal 26.2.
 MIN_GHOSTSCRIPT = (10, 6, 0)
 MIN_LIBREOFFICE = (26, 2)
+# LuaTeX < 1.17 (TeX Live ≤ 2022, MiKTeX < 23.5): belge `debug` kitaplığıyla kabuk yasağını
+# atlatıp komut çalıştırabilir (CVE-2023-32700); bu sürümde lualatex hiç çalıştırılmaz.
+# < 1.18 (TeX Live 2023): `os.remove`, `os.rename`, `lfs.chdir/mkdir/rmdir` `openout_any`'ye
+# bakmaz, belge proje klasörü dışındaki dosyaları silebilir; belge lualatex'i kendisi
+# seçtiremez, yalnız kullanıcının açık seçimiyle çalışır (GUVENLIK_DENETIM_RAPORU.md, L-04).
+MIN_LUATEX = (1, 17, 0)
+SAFE_LUATEX = (1, 18, 0)
 
 
 @dataclass
@@ -65,6 +72,21 @@ def _program_files() -> list[Path]:
 
 def on_windows() -> bool:
     return os.name == "nt"
+
+
+# Windows'un kendi programları; `windows_program` ile tam yola çevrilir.
+POWERSHELL = ("System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+CMD = ("System32", "cmd.exe")
+EXPLORER = ("explorer.exe",)
+IE4UINIT = ("System32", "ie4uinit.exe")
+
+
+def windows_program(rel: tuple[str, ...]) -> str:
+    """Windows programının tam yolu (`C:\\Windows\\System32\\cmd.exe`). Adıyla çağrılan program
+    önce çalışma klasöründe aranır: komut satırı İndirilenler'de çalışırken oraya bırakılmış
+    sahte `powershell.exe` çalışırdı (GUVENLIK_DENETIM_RAPORU.md, G-09)."""
+    root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or "C:\\Windows"
+    return str(Path(root, *rel))
 
 
 def _hint(windows: str, linux: str) -> str:
@@ -157,11 +179,14 @@ def find_on_path(name: str) -> Path | None:
     """PATH'te arar ama `shutil.which`'ten farklı olarak ÇALIŞMA KLASÖRÜNE BAKMAZ. Windows'ta
     `shutil.which` (Python 3.11) önce o anki klasörü dener: komut satırı İndirilenler'de
     çalışırken oraya bırakılmış sahte bir `soffice.com` gerçek LibreOffice'in önüne geçiyordu
-    (GUVENLIK_PLANI.md, adım 6). Göreli PATH girdileri de (`.`) atlanır."""
+    (GUVENLIK_PLANI.md, adım 6). Göreli PATH girdileri de (`.`) atlanır.
+
+    Windows'ta yalnız `.exe` ve `.com`: `.bat`/`.cmd` sarmalayıcısını Python gizlice
+    `cmd.exe /c` ile çalıştırır ve dosya adındaki `&`, `%`, `^` komut olur (BatBadBut;
+    GUVENLIK_DENETIM_RAPORU.md, G-09)."""
     exts = [""]
     if os.name == "nt" and not Path(name).suffix:
-        exts = [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
-                if e]
+        exts = [".exe", ".com"]
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         entry = entry.strip().strip('"')
         if not entry or not os.path.isabs(entry):
@@ -422,6 +447,28 @@ def latex_engine_path(tex: Path, name: str) -> Path | None:
     return find_on_path(name)
 
 
+def luatex_version(exe: str | Path) -> tuple[int, ...] | None:
+    """`lualatex --version`'dan LuaTeX sürümü ("This is LuaHBTeX, Version 1.25.7 (…)");
+    okunamazsa None (çağıran eski sürüm sayar)."""
+    out = _run([str(exe), "--version"]) or ""
+    m = re.search(r"\bLua\w*TeX,?\s+Version\s+(\d+(?:\.\d+)+)", out)
+    return _version_tuple(m.group(1)) if m else None
+
+
+def luatex_problem(version: tuple[int, ...] | None, *, chosen_by_user: bool) -> str | None:
+    """Bu LuaTeX sürümünde lualatex çalıştırılmamalıysa nedeni (bkz. MIN_LUATEX)."""
+    shown = ".".join(map(str, version)) if version else "bilinmeyen sürüm"
+    fix = _hint("MiKTeX Console'dan güncelle", "TeX Live 2024 ya da yenisini kur")
+    if version is None or version < MIN_LUATEX:
+        return (f"LuaTeX ({shown}) güvenlik açığı içeren eski bir sürüm; belge kabuk yasağını "
+                f"atlatabilir. lualatex çalıştırılmadı: {fix} ya da başka motor seç.")
+    if version < SAFE_LUATEX and not chosen_by_user:
+        return (f"Belge lualatex istiyor ama LuaTeX {shown} proje klasörü dışındaki dosyaları "
+                f"silmeye izin veriyor; kendiliğinden seçilmedi. Belgeye güveniyorsan motoru "
+                f"elle lualatex seç ya da {fix}.")
+    return None
+
+
 def is_miktex(tex: str | Path) -> bool:
     p = Path(tex)
     return "miktex" in str(p).lower() or (p.parent / _exe_name("initexmf")).is_file()
@@ -452,6 +499,15 @@ def detect_latex(settings: Settings) -> EngineStatus:
     if missing:
         status.warnings.append(f"{' ve '.join(missing)} yok; fontspec kullanan belgeler "
                                "derlenemez (pdflatex çalışır).")
+    if "lualatex" not in missing:
+        lua = luatex_version(latex_engine_path(engine, "lualatex"))
+        if lua is None or lua < SAFE_LUATEX:
+            shown = ".".join(map(str, lua)) if lua else "sürümü okunamadı"
+            status.warnings.append(
+                f"LuaTeX ({shown}) bilinen güvenlik açıkları içeren eski bir sürüm; lualatex "
+                + ("kullanılmıyor." if lua is None or lua < MIN_LUATEX
+                   else "yalnız elle seçilince çalışır.")
+                + " Güncelle: " + _hint("MiKTeX Console", "TeX Live 2024 ya da yenisi"))
     # MiKTeX'te cm-super ilk derlemede kendiliğinden kurulur (convert/latex.py); TeX Live'da
     # kullanıcı kurmalı, yoksa T1 belgeler bitmap yazı tipiyle çıkar.
     kpse = None if is_miktex(engine) else latex_engine_path(engine, "kpsewhich")

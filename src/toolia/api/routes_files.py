@@ -13,14 +13,20 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from toolia.api.limits import space_problem
 from toolia.api.security import SANDBOX_CSP
 from toolia.core.info import inspect_pdf
 from toolia.core.pdfio import base_name, open_pdf, safe_filename, strip_ext
 from toolia.core.textio import decode_text
 from toolia.errors import BrokenPdfError, EncryptedPdfError, TooliaError
 from toolia.jobs.workers import with_display_name
+from toolia.storage import FileInUseError
 
 router = APIRouter(prefix="/api")
+
+THUMB_MAX_HEIGHT = 2400  # küçük resmin en çok yüksekliği (piksel)
+ZIP_MAX_FILES = 1000
+ZIP_MAX_BYTES = 4 * 1024**3  # bir ZIP indirmesinin en çok toplam boyutu
 
 
 def store(request: Request):
@@ -151,11 +157,10 @@ def rename(request: Request, file_id: str, body: RenameBody) -> dict:
 
 @router.delete("/files/{file_id}")
 def delete(request: Request, file_id: str) -> dict:
-    s = store(request)
-    s.get(file_id)  # yoksa 404
-    if s.in_use(file_id):
-        raise HTTPException(409, "Bu dosya şu an çalışan bir işlemde kullanılıyor.")
-    s.delete(file_id)
+    try:
+        store(request).delete(file_id)  # yoksa ya da başkasınınsa 404
+    except FileInUseError as e:
+        raise HTTPException(409, str(e)) from None
     return {"ok": True}
 
 
@@ -184,7 +189,9 @@ def thumb(request: Request, file_id: str, page_num: int,
             )
         page = doc[page_num]
         rect = page.rect
-        scale = w / rect.width if rect.width > 0 else 1.0
+        # Yükseklik de sınırlı: 1 × 14.400 pt sayfa yalnız genişliğe göre ölçeklenince 600 ×
+        # 8,6 milyon piksel (~15 GB) ayırıyordu (GUVENLIK_DENETIM_RAPORU.md, M-01).
+        scale = min(w / max(rect.width, 1.0), THUMB_MAX_HEIGHT / max(rect.height, 1.0))
         mat = pymupdf.Matrix(scale, scale)
         pix = page.get_pixmap(matrix=mat, alpha=False)
         data = pix.tobytes("jpeg", jpg_quality=80)
@@ -206,9 +213,19 @@ def zip_files(request: Request, ids: str = Query(max_length=40_000),
               name: str = "dosyalar.zip"):
     """Birden çok çıktıyı tek ZIP'te indirir (aynı adlar numaralanır)."""
     s = store(request)
-    file_ids = [i for i in ids.split(",") if i]
+    # Tekilleştir ve sınırla: aynı 1 GB'lık dosya kimliği 1.200 kez verilince ZIP 1,2 TB'a
+    # kadar diske yazılıyordu (GUVENLIK_DENETIM_RAPORU.md, M-01).
+    file_ids = list(dict.fromkeys(i for i in ids.split(",") if i))
     if not file_ids:
         raise TooliaError("ZIP için dosya seçilmedi.")
+    if len(file_ids) > ZIP_MAX_FILES:
+        raise TooliaError(f"Bir ZIP'e en çok {ZIP_MAX_FILES} dosya konabilir.")
+    total = sum(s.path(fid).stat().st_size for fid in file_ids)  # yoksa 404
+    if total > ZIP_MAX_BYTES:
+        raise TooliaError(f"Seçilen dosyalar ZIP için çok büyük ({total // 1024**2} MB; en çok "
+                          f"{ZIP_MAX_BYTES // 1024**2} MB). Daha az dosya seç.")
+    if problem := space_problem(total, request.app.state.settings.data_dir):
+        raise TooliaError(problem)
     fd, tmp_name = tempfile.mkstemp(prefix="pa-zip-", suffix=".zip")
     os.close(fd)
     used: set[str] = set()

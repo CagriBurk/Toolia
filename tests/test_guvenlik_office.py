@@ -54,6 +54,27 @@ def test_hardening_covers_macros_links_and_recalc():
                      "DisableMacrosExecution")] == "true"
 
 
+def test_g12_profile_and_environment_point_to_a_dead_proxy(tmp_path, monkeypatch):
+    """G-12: LibreOffice'in ağ yalıtımı yalnız bağlantı ayarlarına dayanıyordu; bir filtre açığı
+    eski bir sürüm ağa çıkabilirdi. Profilde ve ortamda ölü vekil var (LibreOffice kabul
+    ettiği ayarları saklıyor: test_libreoffice_accepts_hardened_profile)."""
+    inet = "/org.openoffice.Inet/Settings"
+    assert EXPECTED[(inet, "ooInetProxyType")] == "2"
+    for proto in ("HTTP", "HTTPS"):
+        assert EXPECTED[(inet, f"ooInet{proto}ProxyName")] == "127.0.0.1"
+        assert EXPECTED[(inet, f"ooInet{proto}ProxyPort")] == "9"
+    seen = {}
+
+    class Done:
+        stdout = stderr = b""
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://gercek-vekil:8080")
+    monkeypatch.setattr(office.proc, "run", lambda args, **kw: seen.update(kw) or Done())
+    office._run_soffice("soffice", [tmp_path / "a.docx"], tmp_path, "pdf", 10)
+    env = seen["env"]
+    assert env["HTTPS_PROXY"] == env["http_proxy"] == office.DEAD_PROXY and env["NO_PROXY"] == ""
+
+
 def test_harden_profile_writes_valid_registry(tmp_path):
     xcu = office.harden_profile(tmp_path)
     assert xcu == tmp_path / "user" / "registrymodifications.xcu"

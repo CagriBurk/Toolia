@@ -10,6 +10,8 @@ from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import TypeAdapter
 
+from toolia import access
+from toolia.api.security import COOKIE
 from toolia.errors import TooliaError
 from toolia.jobs import JobRequest
 from toolia.lan import LOOPBACK_HOSTS
@@ -38,7 +40,13 @@ def job_view(request: Request, job, files_cache: dict[str, dict] | None = None) 
             files.append(meta_dict)
         except FileNotInStoreError:
             continue
-    return job.view() | {"files": files}
+    view = job.view() | {"files": files}
+    if access.is_device():  # iletilerde bilgisayarın yolları ve kullanıcı adı yok (K10)
+        for key in ("error", "message"):
+            if isinstance(view.get(key), str):
+                view[key] = access.redact(view[key])
+        view["warnings"] = [access.redact(w) for w in view.get("warnings") or []]
+    return view
 
 
 @router.post("/jobs")
@@ -72,12 +80,19 @@ def cancel(request: Request, job_id: str) -> dict:
 async def events(request: Request, job_id: str):
     manager = request.app.state.jobs
     job = manager.get(job_id)
+    sessions = request.app.state.sessions
+    token, ip, owner = (request.cookies.get(COOKIE), request.client.host if request.client
+                        else "", access.current())
 
     async def stream():
         last = -1
         files_cache: dict[str, dict] = {}
         while True:
             if await request.is_disconnected():
+                return
+            # Akış dakikalarca açık kalabilir: cihazın bağlantısı kesilince ya da oturumu
+            # düşünce durur (GUVENLIK_DENETIM_RAPORU.md, M-03).
+            if sessions.identify(token, ip) != (True, owner):
                 return
             if job.rev != last:
                 last = job.rev

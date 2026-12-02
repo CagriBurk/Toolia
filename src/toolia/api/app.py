@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from toolia import __version__, engines, lan, native, paths
+from toolia import __version__, access, engines, lan, native, paths
 from toolia.api import (
     routes_content,
     routes_files,
@@ -151,35 +151,39 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     app = FastAPI(title="Toolia", version=__version__, docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)
     # Sıra önemli: dıştaki (son eklenen) önce çalışır. Başlıklar her yanıtta, önce Host, sonra
-    # oturum.
+    # oturum, sonra boyut. Boyut sınırı oturumun içinde: önceden en dıştaydı ve oturumsuz bir
+    # istemci sahte büyük Content-Length ile 507 yanıtından sürücü harfini ve boş alanı,
+    # güvenlik başlıkları olmadan öğrenebiliyordu (GUVENLIK_DENETIM_RAPORU.md, M-03). Gövde yine
+    # okunmadan reddedilir: oturum denetimi gövdeye dokunmaz.
+    app.add_middleware(RequestLimits, request_mb=settings.max_request_mb,
+                       data_dir=settings.data_dir)
     app.add_middleware(SessionGuard, sessions=sessions, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(SecurityHeaders, csp=app_csp(katex_script_hash()))
-    # En dışta: sınırı aşan ya da diske sığmayacak yükleme gövdesi hiç okunmadan reddedilir.
-    app.add_middleware(RequestLimits, request_mb=settings.max_request_mb,
-                       data_dir=settings.data_dir)
     app.state.settings = settings
+    access.register_host_paths(settings.data_dir, settings.vault_path)  # cihaza gösterilmez
     app.state.store = store
     app.state.jobs = jobs
     app.state.sessions = sessions
     # Yeniden başlatma kancasını sunucuyu açan döngü koyar (desktop._Server: masaüstü ve `serve`).
     app.state.restart = None
     app.state.restart_pending = set()
-    app.state.preview_assets = routes_md.PreviewAssets(sessions.local)
+    app.state.preview_assets = routes_md.PreviewAssets()
     engine_cache = EngineCache(settings)
 
     @app.exception_handler(TooliaError)
     async def _app_error(request: Request, exc: TooliaError):
         status = (404 if isinstance(exc, FileNotInStoreError) else
               507 if isinstance(exc, DiskFullError) else 400)
-        return JSONResponse({"detail": str(exc)}, status_code=status)
+        return JSONResponse({"detail": access.redact(str(exc))}, status_code=status)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
         eid = error_id()
         log.error("[%s] %s %s beklenmedik hata", eid, request.method, request.url.path,
                   exc_info=exc)
-        return JSONResponse({"detail": unexpected_message(exc, eid)}, status_code=500)
+        return JSONResponse({"detail": access.redact(unexpected_message(exc, eid))},
+                            status_code=500)
 
     @app.exception_handler(ValidationError)
     async def _validation_error(request: Request, exc: ValidationError):
@@ -217,25 +221,41 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
 
     @app.get("/api/engines")
     def get_engines(refresh: bool = False) -> dict:
+        # Telefon modundaki cihaz: motorları yeniden yoklatamaz (alt süreç başlatır) ve bu
+        # bilgisayarın klasör yollarını (kullanıcı adı dahil) görmez (GUVENLIK_DENETIM_RAPORU.md,
+        # M-03).
+        local = not access.is_device()
+        found = [e.to_dict() for e in engine_cache.get(refresh and local)]
+        if not local:
+            for e in found:
+                e["path"] = None
+
+        def host(value) -> str | None:
+            return str(value) if value and local else None
+
         return {
-            "engines": [e.to_dict() for e in engine_cache.get(refresh)],
+            "engines": found,
             "libraries": engines.python_libraries(),
-            "data_dir": str(settings.data_dir),
-            "config_file": str(settings.config_file) if settings.config_file else None,
-            "vault_path": str(settings.vault_path) if settings.vault_path else None,
+            "data_dir": host(settings.data_dir) or "",
+            "config_file": host(settings.config_file),
+            "vault_path": host(settings.vault_path),
             "retention_hours": settings.retention_hours,
-            "log_file": str(settings.logs_dir / "toolia.log"),
+            "log_file": host(settings.logs_dir / "toolia.log") or "",
             "version": __version__,
             "installed": paths.install_root() is not None,
             "windows": engines.on_windows(),
-            "install_dir": str(paths.install_root()) if paths.install_root() else None,
+            "install_dir": host(paths.install_root()),
         }
 
     @app.get("/api/update")
     def check_update() -> dict:
-        """Yalnızca kullanıcı isteyince: GitHub'daki son sürümle karşılaştırır (dosya gitmez)."""
+        """Yalnızca kullanıcı isteyince: GitHub'daki son sürümle karşılaştırır (dosya gitmez).
+        Yalnız bu bilgisayardan: telefondaki cihaz bilgisayara dış istek attıramaz (M-03)."""
         from toolia import update
 
+        if access.is_device():
+            raise TooliaError("Güncellemeyi yalnızca uygulamanın çalıştığı bilgisayar "
+                              "denetleyebilir.")
         return update.check(__version__)
 
     @app.get("/api/lan")
@@ -264,7 +284,10 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     def revoke_devices(request: Request) -> dict:
         if not _is_local(request):
             raise TooliaError("Bağlantıları yalnızca sunucunun çalıştığı bilgisayar kesebilir.")
-        return {"revoked": sessions.revoke_devices()}
+        revoked = sessions.revoke_devices()
+        routes_snippets.forget_devices(settings.data_dir)  # cihazların şablonları (G-11)
+        store.forget_devices()  # dosyaları ve imzaları (M-01)
+        return {"revoked": revoked}
 
     app.include_router(routes_files.router)
     app.include_router(routes_jobs.router)
@@ -291,13 +314,14 @@ def _is_local(request: Request) -> bool:
     return host in lan.LOOPBACK_HOSTS
 
 
-OTHER_USER_MESSAGE = ("Toolia bu bilgisayardaki başka bir Windows kullanıcısı için çalışıyor; "
+OTHER_USER_MESSAGE = ("Toolia bu bilgisayardaki başka bir kullanıcı hesabı için çalışıyor; "
                       "onun dosyalarına erişilemez.")
 
 
 def _same_windows_user(request: Request) -> bool:
-    """Loopback'ten gelen istek bu Windows kullanıcısının bir sürecinden mi? Paylaşılan
-    bilgisayarda başka bir kullanıcı oturum çerezini alamaz (GUVENLIK_PLANI.md, adım 8)."""
+    """Loopback'ten gelen istek bu kullanıcı hesabının (Windows, Linux) bir sürecinden mi?
+    Paylaşılan bilgisayarda başka bir kullanıcı oturum çerezini alamaz (GUVENLIK_PLANI.md,
+    adım 8)."""
     client = request.client
     if not client or client.host not in lan.LOOPBACK_HOSTS:
         return True  # yerel ağdan gelen istek: telefon modu kuralları geçerli
@@ -314,19 +338,38 @@ def _set_cookie(resp, token: str) -> None:
     resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
 
 
+def _static_files(dist: Path) -> dict[str, Path]:
+    """Arayüz klasöründeki (assets dışı: simgeler, tema.js) dosyalar, açılışta bir kez.
+
+    İstekteki yol yalnız bu sözlükte aranır; güvenilmeyen yolla dosya sistemine hiç dokunulmaz.
+    Önceden `dist / path` kullanılıyordu: Windows'ta `/%5c%5csunucu%5cpay%5ca` (ya da
+    `///sunucu/pay/a`) onu UNC yoluna çeviriyor, `resolve()`/`is_file()` daha klasör denetiminden
+    önce SMB bağlantısı açıp kullanıcının NTLMv2 özetini sızdırıyordu. Bu uç oturum istemez:
+    herhangi bir web sitesi `<img src="http://127.0.0.1:8790/...">` ile tetikleyebiliyordu
+    (GUVENLIK_DENETIM_RAPORU.md, G-03). /assets'i Starlette sunar (mutlak yolları reddeder)."""
+    if not dist.is_dir():
+        return {}
+    files = {}
+    for p in dist.rglob("*"):
+        rel = p.relative_to(dist)
+        if rel.parts[0] != "assets" and p.is_file() and not p.is_symlink():
+            files[rel.as_posix()] = p
+    return files
+
+
 def _mount_ui(app: FastAPI, dist: Path, sessions: Sessions, *, lan_mode: bool) -> None:
     index = dist / "index.html"
     if (dist / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+    static = _static_files(dist)
 
     # Tek sayfalık uygulama: /api dışındaki her yol index.html'e düşer.
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str, request: Request, t: str = ""):
         if path.startswith("api/"):
             return JSONResponse({"detail": "Bulunamadı"}, status_code=404)
-        candidate = (dist / path).resolve()
-        if path and candidate.is_file() and candidate.is_relative_to(dist.resolve()):
-            return FileResponse(candidate)
+        if file := static.get(path):
+            return FileResponse(file)
         if lan_mode and not _trusted(request, sessions):
             host = request.client.host if request.client else "?"
             device_token = sessions.pair(t, host) if t else None

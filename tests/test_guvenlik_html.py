@@ -65,14 +65,18 @@ class _Route:
 
 
 class _Page:
-    def route(self, pattern, fn):
-        self.fn = fn
+    pass
 
 
 class _Ctx:
+    """Denetim bağlamın tamamına kurulur (açılır pencereler dahil, G-05)."""
+
     def new_page(self):
         self.page = _Page()
         return self.page
+
+    def route(self, pattern, fn):
+        self.fn = fn
 
 
 class _Browser:
@@ -83,9 +87,9 @@ class _Browser:
 
 def _decide(url: str, allowed: Path) -> tuple[str, list[str]]:
     b, blocked = _Browser(), []
-    page = br.new_offline_page(b, lambda p: p == allowed.resolve(), blocked)
+    br.new_offline_page(b, lambda p: p == allowed.resolve(), blocked)
     r = _Route(url)
-    page.fn(r)
+    b.ctx.fn(r)
     return r.result, blocked
 
 
@@ -126,7 +130,8 @@ class _SmbWatch:
 
 
 @needs_browser
-def test_html_script_cannot_open_smb_connection(tmp_path):
+@pytest.mark.parametrize("confine", [False, True])
+def test_html_script_cannot_open_smb_connection(tmp_path, confine):
     from toolia.convert.html import print_html
 
     src = tmp_path / "belge.html"
@@ -134,9 +139,10 @@ def test_html_script_cannot_open_smb_connection(tmp_path):
       const i = new Image(); i.src = 'file://{IP}' + location.pathname;
       document.body.appendChild(i);</script></body>""", encoding="utf-8")
     with _SmbWatch() as watch:
-        res = print_html(src, tmp_path / "belge.pdf", browser_path=BROWSER, confine=True)
+        res = print_html(src, tmp_path / "belge.pdf", browser_path=BROWSER, confine=confine)
     assert watch.seen == set()
-    assert any("Başka bir bilgisayardaki dosya" in w for w in res.warnings), res.warnings
+    # confine: sayfa sanal http kökeninde; Chromium file: isteğini route'a gelmeden durdurur.
+    assert confine or any("Başka bir bilgisayardaki dosya" in w for w in res.warnings), res.warnings
 
 
 @needs_browser
@@ -154,3 +160,153 @@ def test_markdown_raw_html_cannot_open_smb_connection(tmp_path):
         res = printer.convert(note, tmp_path / "not.pdf")
     assert watch.seen == set()
     assert any("Başka bir bilgisayardaki dosya" in w for w in res.warnings), res.warnings
+
+
+@needs_browser
+@pytest.mark.parametrize("opener", [
+    "window.open('file://{ip}/p/a.html')",
+    "window.open('file:////{ip}/p/a.html')",
+    "const a = document.createElement('a'); a.href = 'file://{ip}/p/a.html';"
+    " a.target = '_blank'; document.body.appendChild(a); a.click()",
+])
+@pytest.mark.parametrize("confine", [False, True])
+def test_popup_cannot_open_smb_connection(tmp_path, opener, confine):
+    """G-05: denetim yalnız ilk sayfaya kuruluydu; `window.open` ya da `target=_blank` ile açılan
+    sayfa denetimsiz istek atabiliyordu. Artık bağlamın tamamına kurulu."""
+    from toolia.convert.html import print_html
+
+    src = tmp_path / "belge.html"
+    src.write_text("<!doctype html><meta charset=\"utf-8\"><body><p>deneme</p><script>"
+                   + opener.format(ip=IP) + "</script></body>", encoding="utf-8")
+    with _SmbWatch() as watch:
+        print_html(src, tmp_path / "belge.pdf", browser_path=BROWSER, confine=confine)
+    assert watch.seen == set()
+    assert (tmp_path / "belge.pdf").is_file()
+
+
+@needs_browser
+@pytest.mark.parametrize("confine", [False, True])
+def test_unc_in_file_url_path_cannot_open_smb_connection(tmp_path, confine):
+    """G-04: `file:////sunucu/...` sunucu adını yola koyar; yerel sayılıp `resolve()` ediliyordu."""
+    from toolia.convert.html import print_html
+
+    src = tmp_path / "belge.html"
+    src.write_text(f'<!doctype html><meta charset="utf-8"><body><p>deneme</p>'
+                   f'<img src="file:////{IP}/p/a.png"><img src="file://localhost//{IP}/p/b.png">'
+                   "</body>", encoding="utf-8")
+    with _SmbWatch() as watch:
+        res = print_html(src, tmp_path / "belge.pdf", browser_path=BROWSER, confine=confine)
+    assert watch.seen == set()
+    assert confine or any("Başka bir bilgisayardaki dosya" in w for w in res.warnings), res.warnings
+
+
+@needs_browser
+def test_d01_uploaded_html_cannot_read_host_path(tmp_path):
+    """D-01: yüklenen HTML `file://` adresinden açılıyordu; betiği `location.href` ile
+    bilgisayardaki tam yolu (kullanıcı adı dahil) okuyup PDF'e yazabiliyordu. Telefon modunda bu
+    PDF cihaza gider. Artık sanal bir http kökeninden sunuluyor."""
+    import pymupdf
+
+    from toolia.convert.html import print_html
+
+    folder = tmp_path / "GizliKlasorAdi"
+    folder.mkdir()
+    src = folder / "belge.html"
+    src.write_text('<!doctype html><meta charset="utf-8"><body><p id="p">x</p><script>'
+                   "document.getElementById('p').textContent = 'KONUM=' + location.href"
+                   " + ' TABAN=' + document.baseURI;</script></body>", encoding="utf-8")
+    res = print_html(src, tmp_path / "belge.pdf", browser_path=BROWSER, confine=True)
+    with pymupdf.open(res.output) as doc:
+        text = " ".join(page.get_text() for page in doc)
+    assert "KONUM=" in text  # betik çalıştı
+    assert "GizliKlasorAdi" not in text and "file:" not in text, text
+
+
+@needs_browser
+def test_d01_note_element_is_not_a_render_result():
+    """D-01: nottaki ham `<a id="__sonuc">` öğesi `window.__sonuc`'u tanımlı gösteriyordu
+    (DOM clobbering). Baskı "sonuç hazır" koşulunu bununla geçip formüller çizilmeden
+    başlayabilir ya da sonucu okuyamayıp düşebilirdi (yarışı genelde betik kazanıyor; burada
+    betik hiç yok)."""
+    from playwright.sync_api import sync_playwright
+
+    from toolia.convert.markdown import render
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=BROWSER, headless=True)
+        page = browser.new_page()
+        page.set_content('<a id="__sonuc"></a><a id="__sonuc"></a>')
+        fooled = page.evaluate(f"() => Boolean({render.RESULT_READY_JS})")
+        page.evaluate("window.__sonuc = {errors: [], broken: []}")
+        ready = page.evaluate(f"() => Boolean({render.RESULT_READY_JS})")
+        browser.close()
+    assert not fooled and ready
+
+
+@needs_browser
+def test_d01_note_with_clobbering_ids_still_renders(tmp_path):
+    import pymupdf
+
+    from toolia.convert.markdown.render import MarkdownPrinter
+
+    note = tmp_path / "not.md"
+    note.write_text('# Not\n\n<a id="__sonuc"></a><a id="__sonuc"></a>\n\n$$\\frac{a}{b}$$\n\n'
+                    "$\\bad{x}$\n", encoding="utf-8")
+    with MarkdownPrinter(BROWSER, confine=True) as printer:
+        res = printer.convert(note, tmp_path / "not.pdf")
+    assert any("formül çizilemedi" in w for w in res.warnings), res.warnings
+    with pymupdf.open(tmp_path / "not.pdf") as doc:
+        text = doc[0].get_text()
+    assert "\\frac" not in text, text  # formül çizildi
+
+
+@needs_browser
+def test_preview_images_only_from_asset_path(tmp_path):
+    """G-06: önizleme CSP'si `img-src 'self'` idi; notun `<img src="/api/...">`'i uygulamanın
+    kökeninde oturumlu GET isteği atıyordu (ör. /api/update GitHub'a çıkar). Artık resimler yalnız
+    /api/md/asset/ yolundan. Gerçek sunucu ve tarayıcı: önizleme, arayüzdeki gibi srcdoc
+    çerçevesinde açılır ve tarayıcının attığı istekler izlenir."""
+    import socket
+
+    from playwright.sync_api import sync_playwright
+
+    from toolia import desktop
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = desktop._Server(Settings(data_dir=tmp_path / "veri", port=port), lock=False)
+    assert server.start(timeout=60)
+    img = tmp_path / "devre.png"
+    Image.new("RGB", (8, 8), "red").save(img)
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=BROWSER, headless=True)
+            page = browser.new_page()
+            seen: list[str] = []  # sunucuya ulaşıp yanıt alan istekler
+            failed: list[tuple[str, str]] = []  # CSP'nin durdurdukları da olay üretir
+            page.on("requestfinished", lambda r: seen.append(r.url))
+            page.on("requestfailed", lambda r: failed.append((r.url, r.failure or "")))
+            page.goto(server.url + "/")
+            up = page.request.post(server.url + "/api/files", multipart={
+                "files": {"name": "devre.png", "mimeType": "image/png",
+                          "buffer": img.read_bytes()}}, headers={"Origin": server.url})
+            fid = up.json()[0]["id"]
+            text = "\n\n".join(["![[devre.png]]", '<img src="/api/files?kanit=1">', ""])
+            html = page.request.post(server.url + "/api/md/preview", data={
+                "text": text, "attachments": [fid]}, headers={"Origin": server.url}).json()["html"]
+            seen.clear()
+            failed.clear()
+            page.evaluate("""html => new Promise(done => {
+                const f = document.createElement('iframe');
+                f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+                f.onload = () => setTimeout(done, 1500);
+                f.srcdoc = html;
+                document.body.appendChild(f);
+            })""", html)
+            browser.close()
+    finally:
+        server.stop()
+    assert any("/api/md/asset/" in u for u in seen), seen  # notun kendi resmi yüklenir
+    assert not any("kanit=1" in u for u in seen), seen  # başka bir uca istek gitmez
+    assert any("kanit=1" in u and "CSP" in why.upper() for u, why in failed), failed

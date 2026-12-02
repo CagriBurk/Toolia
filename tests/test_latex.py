@@ -5,6 +5,7 @@ TeX olmadan da denenir."""
 from __future__ import annotations
 
 import io
+import os
 import zipfile
 from pathlib import Path
 
@@ -647,6 +648,23 @@ def test_k3_remote_bib_source_is_never_fetched(tmp_path: Path, tex: Path):
     assert any("proje dışını gösteriyor" in w for w in r.warnings)
 
 
+@needs_tex
+def test_l03_bibtex_is_not_run_for_network_bib(tmp_path: Path, tex: Path):
+    """L-03: bibtex `.aux`'taki `\\bibdata{//sunucu/pay/x}` adını sorgusuz açıyordu (SMB,
+    NTLMv2). Artık bibtex hiç çalışmaz; PDF yine üretilir. 192.0.2.1 yönlendirilmeyen test
+    adresidir: denetim bozulsa da istek kimseye ulaşmaz."""
+    _write(tmp_path, {
+        "main.tex": "\\documentclass{article}\\begin{document}Atıf \\cite{knuth}."
+                    "\\bibliographystyle{plain}\\bibliography{kaynak,//192.0.2.1/p/x}"
+                    "\\end{document}",
+        "kaynak.bib": "@book{knuth, author={Knuth}, title={TeX}, year={1984}}",
+    })
+    r = latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf", tex=tex)
+    assert (tmp_path / "out.pdf").is_file()
+    assert any("proje dışını gösteriyor" in w and "192.0.2.1" in w for w in r.warnings)
+    assert not (tmp_path / "main.blg").exists()  # bibtex çalışmadı
+
+
 @pytest.mark.parametrize(("source", "bad"), [
     ("refs.bib", False), ("kaynak/refs.bib", False), ("http://x/y.bib", True),
     ("https://x/y.bib", True), ("ftp://x", True), ("//sunucu/pay/a.bib", True),
@@ -656,7 +674,8 @@ def test_k3_remote_bib_source_is_never_fetched(tmp_path: Path, tex: Path):
 ])
 def test_k3_bcf_source_classification(tmp_path: Path, source: str, bad: bool):
     bcf = tmp_path / "main.bcf"
-    bcf.write_text('<bcf:controlfile><bcf:bibdata section="0"><bcf:datasource type="file" '
+    bcf.write_text('<bcf:controlfile xmlns:bcf="https://sourceforge.net/projects/biblatex">'
+                   '<bcf:bibdata section="0"><bcf:datasource type="file" '
                    f'datatype="bibtex" glob="false">{source}</bcf:datasource></bcf:bibdata>'
                    "</bcf:controlfile>", encoding="utf-8")
     assert bool(latex.unsafe_bib_sources(bcf)) is bad
@@ -670,7 +689,8 @@ def _zip_raw(path: Path, entries: list[tuple[str, bytes]], **kw) -> Path:
 
 
 @pytest.mark.parametrize("bad", ["sub/a.tex:gizli", "NUL", "sub/con.tex", "a?.tex", "a<b.tex",
-                                 "klasor./a.tex", "a.tex ", "sub/../../x.tex", "C:x.tex"])
+                                 "klasor./a.tex", "a.tex ", "sub/../../x.tex", "C:x.tex",
+                                 " &fmt.tex", "sub/ a.tex", "NUL .tex", "sub/com1 .aux"])
 def test_y2_zip_rejects_ads_reserved_and_forbidden_names(tmp_path: Path, bad: str):
     z = _zip_raw(tmp_path / "p.zip", [("main.tex", b"x"), (bad, b"gizli")])
     dest = tmp_path / "proje"
@@ -787,7 +807,8 @@ def test_y3_stale_pdf_is_not_returned_after_fatal_error(tmp_path: Path, tex: Pat
 
 
 @pytest.mark.parametrize("name", ["-output-directory=x.tex", "&pdflatex.tex", "*a.tex",
-                                  "yuzde%d.tex"])
+                                  "yuzde%d.tex", " &pdflatex.tex", "...tex", ".gizli.tex",
+                                  "  -x.tex"])
 def test_y4_option_like_main_names_are_rejected(tmp_path: Path, name: str):
     # Ad, dosya okunmadan önce denetlenir (Windows `*` içeren adı zaten yazamaz).
     with pytest.raises(TooliaError, match="seçenek gibi"):
@@ -804,8 +825,13 @@ def test_y4_safe_name_rejects_leading_dash_and_dot():
 
 @needs_tex
 @pytest.mark.skipif(GS is None, reason="Ghostscript yok")
-@pytest.mark.parametrize("name", ["-h", "@liste", "yuzde%d"])
-def test_y4_eps_names_are_not_read_as_options(tmp_path: Path, tex: Path, name: str):
+@pytest.mark.parametrize(("folder", "name"), [("", "-h"), ("", "@liste"), ("", "yuzde%d"),
+                                              ("klasor%d", "sekil")])  # D-01: yolda "%"
+def test_y4_eps_names_are_not_read_as_options(tmp_path: Path, tex: Path, folder: str,
+                                              name: str):
+    if folder:
+        tmp_path = tmp_path / folder
+        tmp_path.mkdir()
     (tmp_path / f"{name}.eps").write_text(
         "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 60\n"
         "/Helvetica findfont 12 scalefont setfont 20 20 moveto (EPSYAZI) show\n"
@@ -920,3 +946,283 @@ def test_o7_install_engine_worker_refuses_device(settings: Settings, tmp_path: P
             workers.install_engine(None, settings, req, lambda *_: None, tmp_path, "is")
     finally:
         access._owner.reset(token)
+
+
+@pytest.mark.parametrize(("engine", "nosocket"), [("lualatex", True), ("pdflatex", False),
+                                                  ("xelatex", False)])
+@pytest.mark.parametrize("miktex", [True, False])
+def test_l04_lualatex_runs_without_sockets(tmp_path: Path, monkeypatch, engine, nosocket, miktex):
+    """L-04: lualatex `--nosocket` olmadan çalışıyordu; eski LuaTeX'te belge ağa çıkabilir."""
+    monkeypatch.setattr(latex.engines, "is_miktex", lambda _t: miktex)
+    runner = latex._Runner(tmp_path / "bin" / "pdflatex.exe", tmp_path, lambda f, m: None)
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(args)
+                        or (0, ""))
+    runner.tex(tmp_path / "bin" / f"{engine}.exe", tmp_path / "main.tex")
+    assert ("--nosocket" in seen[0]) is nosocket
+    assert "-no-shell-escape" in seen[0] and seen[0][-1] == "main.tex"
+
+
+@pytest.mark.parametrize(("out", "version"), [
+    ("This is LuaHBTeX, Version 1.25.7 (MiKTeX 26.5)\nDevelopment id: 7740\n", (1, 25, 7)),
+    ("This is LuaTeX, Version 1.10.0 (TeX Live 2019)\n", (1, 10, 0)),
+    ("This is LuaHBTeX, Version 1.22.0 (TeX Live 2025/Debian)\n", (1, 22, 0)),
+    ("This is LuaTeX, Version beta-0.80.0 (TeX Live 2015)\n", None),
+    ("", None),
+])
+def test_l04_luatex_version_is_parsed(tmp_path: Path, monkeypatch, out, version):
+    monkeypatch.setattr(engines, "_run", lambda args: out)
+    assert engines.luatex_version(tmp_path / "lualatex.exe") == version
+
+
+class _TexStarted(Exception):
+    pass
+
+
+@pytest.mark.parametrize(("version", "engine", "allowed"), [
+    ((1, 16, 0), "auto", False),      # CVE-2023-32700: kabuk yasağı atlatılır
+    ((1, 16, 0), "lualatex", False),  # kullanıcı seçse de
+    (None, "auto", False),            # sürüm okunamadı (K4)
+    (None, "lualatex", False),
+    ((1, 17, 0), "auto", False),      # os.remove/lfs proje dışına yazar; belge seçtiremez
+    ((1, 17, 0), "lualatex", True),   # kullanıcının açık seçimi: uyarıyla
+    ((1, 18, 0), "auto", True),
+    ((1, 25, 7), "lualatex", True),
+])
+def test_l04_old_luatex_is_refused(tmp_path: Path, monkeypatch, version, engine, allowed):
+    """L-04: LuaTeX sürümüne bakılmıyordu; < 1.17'de belge `-no-shell-escape`'i atlatıp komut
+    çalıştırabilir, < 1.18'de `os.remove`/`lfs.chdir` proje klasörü dışında çalışır."""
+    _write(tmp_path, {"main.tex": "% !TEX program = lualatex\n" + DOC})
+    monkeypatch.setattr(latex._Runner, "tool", lambda self, name: tmp_path / f"{name}.exe")
+    monkeypatch.setattr(engines, "luatex_version", lambda exe: version)
+    started = []
+
+    def fake_run(self, exe, args, label, env=None):
+        started.append(exe)
+        raise _TexStarted
+
+    monkeypatch.setattr(latex._Runner, "run", fake_run)
+    monkeypatch.setattr(latex, "_convert_eps", lambda *a: [])
+    expected = _TexStarted if allowed else TooliaError
+    with pytest.raises(expected) as e:
+        latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf",
+                              tex=tmp_path / "pdflatex.exe", engine=engine)
+    if allowed:
+        assert started and started[0].stem == "lualatex"
+    else:
+        assert not started
+        assert "LuaTeX" in str(e.value)
+
+
+@pytest.mark.parametrize(("version", "warns"), [((1, 16, 0), True), ((1, 17, 0), True),
+                                                (None, True), ((1, 18, 0), False)])
+def test_l04_old_luatex_warns_in_settings(tmp_path: Path, monkeypatch, version, warns):
+    pdflatex = tmp_path / "pdflatex.exe"
+    for name in ("pdflatex", "xelatex", "lualatex", "kpsewhich"):
+        (tmp_path / f"{name}.exe").write_bytes(b"MZ")
+    monkeypatch.setattr(engines, "find_tex", lambda override="": pdflatex)
+    monkeypatch.setattr(engines, "latex_engine_path", lambda tex, name: tmp_path / f"{name}.exe")
+    monkeypatch.setattr(engines, "_run", lambda args: "sfrm1000.pfb" if "kpsewhich" in args[0]
+                        else "")
+    monkeypatch.setattr(engines, "luatex_version", lambda exe: version)
+    st = engines.detect_latex(Settings())
+    assert st.ok  # pdflatex ve xelatex çalışır
+    assert any("LuaTeX" in w for w in st.warnings) is warns
+
+
+def test_l06_biber_output_paths_are_fixed(tmp_path: Path, monkeypatch):
+    """L-06: biber'in çıktı klasörü ve günlüğü de komut satırında sabit."""
+    _write(tmp_path, {"main.bcf": '<bcf:controlfile xmlns:bcf="https://sourceforge.net/'
+                                  'projects/biblatex"/>'})
+    runner = latex._Runner(tmp_path / "bin" / "pdflatex.exe", tmp_path, lambda f, m: None)
+    monkeypatch.setattr(runner, "tool", lambda name: tmp_path / "bin" / f"{name}.exe")
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(args)
+                        or (0, ""))
+    latex._run_biber(runner, tmp_path / "main.tex", latex._AuxState())
+    assert seen == [["--noconf", "--output-directory=.", "--output-file=main.bbl",
+                     "--logfile=main.blg", "--", "main"]]
+
+
+def test_l05_tex_environment_is_an_allowlist(tmp_path: Path):
+    """L-05: TeX araçları kullanıcının tüm ortamını devralıyordu (sırlar, TEXMFCNF, PERL5OPT)."""
+    base = {"PATH": "/usr/bin", "HOME": "/home/u", "LANG": "tr_TR.UTF-8", "LC_ALL": "C",
+            "XDG_CACHE_HOME": "/c", "MIKTEX_USERCONFIG": "x", "MIKTEX_ALLOWUNSAFEOUTPUTFILES": "1",
+            "AWS_SECRET_ACCESS_KEY": "s", "GITHUB_TOKEN": "t", "TEXMFCNF": ".:", "TEXINPUTS": ".:",
+            "DVIPDFMXINPUTS": ".", "PERL5OPT": "-Mx", "PERL5LIB": "/x", "GS_OPTIONS": "-dNOSAFER",
+            "openin_any": "a", "shell_escape": "t"}
+    env = latex.tex_environment(tmp_path / "bin", base)
+    assert env["PATH"] == str(tmp_path / "bin") + os.pathsep + "/usr/bin"
+    for keep in ("HOME", "LANG", "LC_ALL", "XDG_CACHE_HOME", "MIKTEX_USERCONFIG"):
+        assert env[keep] == base[keep]
+    for gone in ("AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "TEXMFCNF", "TEXINPUTS", "DVIPDFMXINPUTS",
+                 "PERL5OPT", "PERL5LIB", "GS_OPTIONS", "MIKTEX_ALLOWUNSAFEOUTPUTFILES"):
+        assert gone not in env, gone
+    assert env["openin_any"] == "p" and env["openout_any"] == "p" and env["shell_escape"] == "f"
+
+
+@needs_tex
+def test_l05_lualatex_cannot_read_user_secrets(tmp_path: Path, tex: Path, monkeypatch):
+    """L-05: LuaLaTeX `os.getenv` ile kullanıcının ortamındaki sırrı PDF'e koyabiliyordu."""
+    monkeypatch.setenv("TOOLIA_TEST_SIRRI", "gizli-anahtar-1234")
+    _write(tmp_path, {"main.tex": r"\documentclass{article}\begin{document}SIR:"
+                      r"\directlua{tex.print(os.getenv('TOOLIA_TEST_SIRRI') or 'YOK')}"
+                      r"\end{document}"})
+    latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf", tex=tex,
+                          engine="lualatex")
+    text = pymupdf.open(tmp_path / "out.pdf")[0].get_text()
+    assert "SIR:YOK" in text.replace(" ", "")
+    assert "gizli-anahtar" not in text
+
+
+@pytest.mark.parametrize(("log", "hint"), [
+    ("! LaTeX Error: File `../ortak.tex' not found.", True),
+    ("! LaTeX Error: File `/etc/passwd.tex' not found.", True),
+    ("! LaTeX Error: File `C:/gizli.tex' not found.", True),
+    ("! LaTeX Error: File `bolum/giris.tex' not found.", False),
+])
+def test_l05_outside_project_hint(log: str, hint: bool):
+    assert bool(latex.outside_project_hint(log)) is hint
+
+
+# --- M-02: motor çıktısı okumalarında sınır -----------------------------------------------------
+
+def test_m02_log_and_blg_reads_are_bounded(tmp_path: Path, monkeypatch):
+    r"""Belge `\loop\message` ile dev .log/.blg yazabilir; ikisi de tamamen belleğe okunuyordu.
+    Hata satırları sonda olduğundan son kısım okunur."""
+    monkeypatch.setattr(latex, "MAX_LOG_BYTES", 1000)
+    main = tmp_path / "main.tex"
+    main.with_suffix(".log").write_text("x" * 5000 + "\n! Son hata.\n", encoding="utf-8")
+    log = latex._read_log(main)
+    assert len(log) <= 1000 and log.endswith("! Son hata.\n")
+    blg = tmp_path / "main.blg"
+    blg.write_text("y" * 5000 + "\nERROR - son\n", encoding="utf-8")
+    assert latex._bib_errors(blg, biber=True) == ["son"]
+    monkeypatch.setattr(latex, "MAX_LOG_BYTES", 100)
+    assert len(latex._read_log(main)) <= 100
+
+
+def test_m02_aux_tool_jobs_are_bounded(tmp_path: Path):
+    r"""`.aux`'ta yüzlerce \@newglossary (ya da günlükte yüzlerce .idx) yüzlerce makeindex
+    çalıştırıyordu; aynı kayıt tekrar edince iş de tekrar ediyordu."""
+    main = tmp_path / "main.tex"
+    lines = []
+    for i in range(60):
+        lines.append(rf"\@newglossary{{g{i}}}{{l{i}}}{{o{i}}}{{i{i}}}")
+        (tmp_path / f"main.i{i}").write_text("", encoding="utf-8")
+    lines += [r"\@newglossary{main}{glg}{gls}{glo}"] * 50
+    (tmp_path / "main.glo").write_text("", encoding="utf-8")
+    main.with_suffix(".aux").write_text("\n".join(lines), encoding="utf-8")
+    jobs, _notes = latex._glossary_jobs(main)
+    assert len(jobs) <= latex.MAX_AUX_JOBS
+    assert len({tuple(j) for j in jobs}) == len(jobs)
+    log = "".join(f"Writing index file idx{i}.idx\n" for i in range(60))
+    for i in range(60):
+        (tmp_path / f"idx{i}.idx").write_text("", encoding="utf-8")
+    assert len(latex._index_jobs(main, log)) <= latex.MAX_AUX_JOBS
+
+
+def test_m02_huge_glossary_aux_is_skipped(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(latex, "MAX_SCAN_BYTES", 100)
+    main = tmp_path / "main.tex"
+    (tmp_path / "main.glo").write_text("", encoding="utf-8")
+    main.with_suffix(".aux").write_text(r"\@newglossary{main}{glg}{gls}{glo}" + "%" * 200,
+                                        encoding="utf-8")
+    jobs, notes = latex._glossary_jobs(main)
+    assert jobs == [] and any("çok büyük" in n for n in notes)
+
+
+def test_m02_compile_stops_when_folder_grows_too_much(tmp_path: Path, monkeypatch):
+    """M-02: belge 15 dakika boyunca `\\loop\\write` ile diski doldurabiliyordu; derleme
+    klasörünün büyümesine bakılmıyordu."""
+    import sys
+    import time
+
+    monkeypatch.setattr(latex, "MAX_COMPILE_GROWTH_BYTES", 1_000_000)
+    monkeypatch.setattr(latex, "DISK_CHECK_S", 0.1)
+    runner = latex._Runner(tmp_path / "bin" / "pdflatex.exe", tmp_path, lambda f, m: None)
+    script = ("import time; f = open('dolgu.bin', 'wb')\n"
+              "for _ in range(200):\n    f.write(b'0' * 100_000); f.flush(); time.sleep(0.05)")
+    started = time.monotonic()
+    with pytest.raises(TooliaError, match="disk"):
+        runner.run(Path(sys.executable), ["-I", "-c", script], "dolgu")
+    assert time.monotonic() - started < 8
+    assert (tmp_path / "dolgu.bin").stat().st_size < 10_000_000
+
+
+# --- XeLaTeX'in Ghostscript çağrısı ve çalışma klasöründeki programlar ----------------------------
+# Kanıt (2026-12-02, MiKTeX 26.5): zip'le gelen projeye konan `mgs.exe`, XeLaTeX derlemesinde
+# çalıştı. xdvipdfmx EPS'yi "mgs.exe …" komutuyla çevirir, MiKTeX programı önce çalışma
+# klasöründe arar; XeLaTeX sürücüsünü (xdvipdfmx) de adıyla çağırır. MiKTeX'in kendi mgs'si 9.25
+# (2018, -dSAFER atlatma açıkları bilinen sürüm).
+
+@pytest.mark.parametrize("name", ["mgs.exe", "xdvipdfmx.EXE", "rungs.com", "zlib1.dll",
+                                  "kpathsea.bat", "x.cmd"])
+def test_program_files_in_compile_folder_are_refused(tmp_path: Path, monkeypatch, name):
+    _write(tmp_path, {"main.tex": DOC})
+    (tmp_path / name).write_bytes(b"MZ")
+    started = []
+    monkeypatch.setattr(latex._Runner, "run",
+                        lambda self, exe, args, label, env=None: started.append(exe) or (0, ""))
+    monkeypatch.setattr(latex._Runner, "tool", lambda self, n: tmp_path / "bin" / f"{n}.exe")
+    with pytest.raises(TooliaError, match="program"):
+        latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf",
+                              tex=tmp_path / "bin" / "pdflatex.exe", engine="pdflatex")
+    assert started == []
+
+
+def test_xelatex_uses_our_ghostscript_by_full_path(tmp_path: Path, monkeypatch):
+    """XeLaTeX PDF'i kendisi yazmaz (-no-pdf); xdvipdfmx tam yolla ve -D ile Toolia'nın sürüm
+    denetimli Ghostscript'ini tam yolla gösteren şablonla çağrılır."""
+    bindir = tmp_path / "bin"
+    gs = tmp_path / "gs" / "gswin64c.exe"
+    runner = latex._Runner(bindir / "pdflatex.exe", tmp_path, lambda f, m: None,
+                           ghostscript=gs)
+    monkeypatch.setattr(runner, "tool", lambda name: bindir / f"{name}.exe")
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(
+        (exe.name, args)) or (0, ""))
+    (tmp_path / "main.xdv").write_bytes(b"xdv")  # XeLaTeX'in yazdığı ara çıktı
+    runner.tex(bindir / "xelatex.exe", tmp_path / "main.tex")
+    (tex_name, tex_args), (drv_name, drv_args) = seen
+    assert tex_name == "xelatex.exe" and "-no-pdf" in tex_args
+    assert drv_name == "xdvipdfmx.exe"
+    template = drv_args[drv_args.index("-D") + 1]
+    assert template.startswith(str(gs)) and "-dSAFER" in template
+    assert drv_args[-3:] == ["-o", "main.pdf", "main.xdv"] or drv_args[-2:] == ["main.pdf",
+                                                                               "main.xdv"]
+    for name in ("pdflatex", "lualatex"):
+        seen.clear()
+        runner.tex(bindir / f"{name}.exe", tmp_path / "main.tex")
+        assert len(seen) == 1 and "-no-pdf" not in seen[0][1]
+
+
+def test_xelatex_without_ghostscript_never_names_a_bare_program(tmp_path: Path, monkeypatch):
+    bindir = tmp_path / "bin"
+    runner = latex._Runner(bindir / "pdflatex.exe", tmp_path, lambda f, m: None,
+                           ghostscript=None)
+    monkeypatch.setattr(runner, "tool", lambda name: bindir / f"{name}.exe")
+    seen = []
+    monkeypatch.setattr(runner, "run", lambda exe, args, label, env=None: seen.append(args)
+                        or (0, ""))
+    (tmp_path / "main.xdv").write_bytes(b"xdv")
+    runner.tex(bindir / "xelatex.exe", tmp_path / "main.tex")
+    template = seen[1][seen[1].index("-D") + 1]
+    program = template.split(" ", 1)[0]
+    assert Path(program).is_absolute() and not Path(program).exists()
+
+
+@needs_tex
+def test_xelatex_eps_compiles_with_our_ghostscript(tmp_path: Path, tex: Path):
+    gs = engines.detect_ghostscript(Settings()).path
+    if not gs or engines.latex_engine_path(tex, "xelatex") is None:
+        pytest.skip("Ghostscript ya da xelatex yok")
+    _write(tmp_path, {
+        "sekil cizim.eps": "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 100\n"
+                           "newpath 10 10 moveto 90 90 lineto stroke showpage\n",
+        "main.tex": "\\documentclass{article}\\usepackage{graphicx}\\begin{document}"
+                    "Merhaba \\includegraphics{\"sekil cizim\".eps}\\end{document}\n"})
+    r = latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf", tex=tex,
+                              engine="xelatex", ghostscript=gs)
+    with pymupdf.open(r.output) as doc:
+        assert doc[0].get_drawings(), "EPS çizimi PDF'te yok"

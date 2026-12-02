@@ -203,9 +203,13 @@ def check_signature(exe: Path) -> None:
     # pwsh (PowerShell 7) içinden çağrılınca devralınan PSModulePath, Windows PowerShell 5.1'in
     # güvenlik modülünü yükletmiyor (CI): temizlenir.
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    # Yol betiğe gömülmez, ortam değişkeniyle geçer: `'` ya da `’` (PowerShell onu da dize sonu
+    # sayar) içeren derleme klasörü dizeden çıkardı (GUVENLIK_DENETIM_RAPORU.md, G-01).
+    env["TOOLIA_EXE"] = str(exe)
     r = subprocess.run(
-        ["powershell", "-NoProfile", "-Command",
-         f"$s = Get-AuthenticodeSignature '{exe}'; "
+        [str(Path(os.environ.get("SYSTEMROOT", "C:/Windows"), "System32", "WindowsPowerShell",
+                  "v1.0", "powershell.exe")), "-NoProfile", "-NonInteractive", "-Command",
+         "$s = Get-AuthenticodeSignature -LiteralPath $env:TOOLIA_EXE; "
          "\"$($s.Status)|$($s.SignerCertificate.Subject)\""],
         capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     out = r.stdout.strip()
@@ -218,7 +222,7 @@ def check_signature(exe: Path) -> None:
 def build_python(dest: Path, cache: Path) -> Path:
     py = dest / "python"
     with zipfile.ZipFile(fetch_python(cache)) as zf:
-        zf.extractall(py)
+        zf.extractall(py)  # noqa: S202 — zipfile mutlak yolları ve `..`yu kendisi ayıklar
     check_signature(py / "python.exe")
     check_signature(py / "pythonw.exe")
     # ._pth: site-packages yolu + `import site` (.pth dosyaları işlensin). -I ile çalıştırılır:

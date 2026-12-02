@@ -328,7 +328,7 @@ def _png(path: Path) -> Path:
 def test_preview_cannot_read_absolute_paths(client, tmp_path):
     secret = _png(tmp_path / "disk.png")
     r = client.post("/api/md/preview", json={"text": f"![x]({secret.as_posix()})"}).json()
-    assert "/api/md/asset/" not in r["html"]
+    assert 'src="/api/md/asset/' not in r["html"]
     assert any("bulunamadı" in w for w in r["warnings"])
 
 
@@ -336,7 +336,7 @@ def test_preview_cannot_read_relative_escape(client, settings, tmp_path):
     (settings.data_dir / "bos").mkdir(parents=True, exist_ok=True)
     _png(settings.data_dir / "disari.png")
     r = client.post("/api/md/preview", json={"text": "![x](../disari.png)"}).json()
-    assert "/api/md/asset/" not in r["html"]
+    assert 'src="/api/md/asset/' not in r["html"]
 
 
 def test_preview_stays_inside_vault(settings, tmp_path, monkeypatch):
@@ -349,13 +349,13 @@ def test_preview_stays_inside_vault(settings, tmp_path, monkeypatch):
     with TestClient(app_module.create_app(settings, start_background=False)) as c:
         c.get("/api/session")
         inside = c.post("/api/md/preview", json={"text": "![[ic.png]]"}).json()
-        assert "/api/md/asset/" in inside["html"]
+        assert 'src="/api/md/asset/' in inside["html"]
         src = inside["html"].split('<img src="')[1].split('"')[0]
         assert c.get(src).status_code == 200
         escape = c.post("/api/md/preview", json={"text": "![x](../dis.png)"}).json()
-        assert "/api/md/asset/" not in escape["html"]
+        assert 'src="/api/md/asset/' not in escape["html"]
         absolute = c.post("/api/md/preview", json={"text": f"![x]({outside.as_posix()})"}).json()
-        assert "/api/md/asset/" not in absolute["html"]
+        assert 'src="/api/md/asset/' not in absolute["html"]
 
 
 def test_preview_asset_needs_session(client, tmp_path):

@@ -13,13 +13,20 @@ Güvenlik (GUVENLIK_PLANI.md, "LaTeX → PDF"): .tex dosyası bir programdır ve
   makeindex kabuksuz çağrılır.
 - biber `--noconf` (projedeki biber.conf dosyası çıktı yolunu değiştirebiliyordu, K2) ve sabit
   `--output-file` ile çalışır; `.bcf`'deki kaynaklar uzak adres, UNC, mutlak yol ya da `..`
-  içeriyorsa biber hiç çalıştırılmaz (veri dışarı sızdırılabiliyordu, K3).
+  içeriyorsa biber hiç çalıştırılmaz (veri dışarı sızdırılabiliyordu, K3). `.bcf` biber gibi
+  XML olarak ayrıştırılır, okunamazsa da reddedilir (L-01). bibtex için `.aux`'taki kaynak,
+  stil ve iç içe `.aux` adları aynı biçimde denetlenir (L-03).
+- Belgedeki dosya başvuruları (`\\input`, `\\usepackage`) dosya sistemine verilmeden önce
+  yazımıyla denetlenir (`safepath.safe_relative`): Windows'ta UNC yolunda `is_file()` bile SMB
+  bağlantısı açıp NTLMv2 özetini gönderir (L-02).
 - Belgeden gelen dosya adları seçenek gibi yorumlanmasın: ana dosya `-`/`&`/`*` ile başlayamaz,
   makeindex adları harf/rakamla başlar, Ghostscript'e mutlak yol verilir ve `%` içeren çıktı
   adı geçici adla yazılır.
 - TeX bilgisayardaki başka dosyaları okuyabilir (`\\input{C:/...}`; MiKTeX bunu engellemiyor).
   Bu yüzden derleme yalnız bu bilgisayardan istenebilir; telefon modunda kapalıdır
-  (`api/routes_jobs.py` ve `jobs/workers.py`).
+  (`api/routes_jobs.py` ve `jobs/workers.py`). TeX Live'da `openin_any=p` mutlak yolu ve `..`'yu
+  kapatır; araçlara kullanıcının ortamı değil izin listeli temiz ortam geçer
+  (`tex_environment`, L-05).
 - Zip: mutlak yol, `..`, sürücü harfi, NTFS akışı (`:`), Windows'ta yasak karakter ve aygıt
   adları reddedilir; bağlantılar atlanır; açılan gerçek bayt ve dosya sayısı bütün zip'ler için
   ortak sınırlanır; sıkıştırma oranı denetlenir.
@@ -30,7 +37,6 @@ Güvenlik (GUVENLIK_PLANI.md, "LaTeX → PDF"): .tex dosyası bir programdır ve
 from __future__ import annotations
 
 import contextlib
-import html
 import logging
 import os
 import re
@@ -49,6 +55,7 @@ import pymupdf
 
 from toolia import engines, proc
 from toolia.errors import TooliaError
+from toolia.safepath import is_reserved_name, safe_relative
 
 logger = logging.getLogger("toolia.latex")
 ENGINES = engines.LATEX_ENGINES
@@ -58,6 +65,16 @@ MAX_ZIP_BYTES = 1024 * 1024 * 1024
 MAX_ZIP_RATIO = 100  # büyük ve aşırı sıkıştırılmış zip: sıkıştırma bombası (office.py ile aynı)
 MAX_PATH_CHARS = 240  # Windows'ta MAX_PATH (260) ve geçici klasör payı
 MAX_SCAN_BYTES = 4 * 1024 * 1024  # ana dosya ararken okunacak en büyük .tex
+# Belge `\loop\message` ile dev .log/.blg yazabilir: yalnız sonu (hatalar orada) okunur. Belge
+# yüzlerce sözlük/dizin bildirebilir: en çok bu kadar makeindex çalışır (M-02).
+MAX_LOG_BYTES = 16 * 1024 * 1024
+MAX_AUX_JOBS = 20
+# Belge 15 dakika boyunca `\loop\write` ile dosya yazabilir: derleme klasörü bundan çok
+# büyürse ya da diskte bu kadar yer kalmazsa adım durdurulur (M-02). Gerçek bir derleme
+# (PDF, ara dosyalar, çevrilmiş şekiller) bunun çok altında kalır.
+MAX_COMPILE_GROWTH_BYTES = 2 * 1024 * 1024 * 1024
+MIN_FREE_BYTES = 256 * 1024 * 1024
+DISK_CHECK_S = 2.0
 
 Progress = Callable[[float, str], None]
 
@@ -79,8 +96,6 @@ class ZipQuota:
     bytes: int = 0
 
 
-_WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
-                 *(f"LPT{i}" for i in range(1, 10))}
 _BAD_PART = re.compile(r'[<>:"|?*\x00-\x1f]')
 
 
@@ -90,7 +105,10 @@ def _check_part(part: str) -> bool:
         return False
     if part != part.rstrip(". "):  # Windows sondaki nokta/boşluğu atar: başka dosyaya yazılır
         return False
-    return part.split(".", 1)[0].upper() not in _WIN_RESERVED
+    if part != part.lstrip():  # TeX baştaki boşluğu atlar: " &fmt.tex" seçenek olurdu (L-06)
+        return False
+    # "NUL .tex": Windows aygıt adından sonraki boşluğu da atar (M-04)
+    return not is_reserved_name(part)
 
 
 def extract_project(archive: Path, dest: Path, display_name: str | None = None,
@@ -209,11 +227,14 @@ def _key(path: Path) -> str:
 
 
 def _ref_targets(ref: str, dirs: list[Path]) -> set[str]:
-    """`\\input{bolum/giris}` hangi dosyaları gösterebilir (uzantılı/uzantısız, iki klasörden)."""
-    ref = ref.strip()
+    """`\\input{bolum/giris}` hangi dosyaları gösterebilir (uzantılı/uzantısız, iki klasörden).
+    Güvensiz başvuru (`//sunucu/pay/x`, mutlak yol, `..`) hiç çözülmez: `resolve()` UNC yolunda
+    daha derleme başlamadan SMB bağlantısı açardı (GUVENLIK_DENETIM_RAPORU.md, L-02)."""
     out = set()
     for d in dirs:
-        q = d / ref
+        q = safe_relative(d, ref)
+        if q is None:
+            return set()
         out.add(_key(q))
         out.add(_key(Path(str(q) + ".tex")))
     return out
@@ -274,19 +295,28 @@ def _engine_sources(main: Path) -> str:
     özel sınıf dosyasındadır)."""
     code = _code(_read(main))
     parts = [code]
+    base = main.parent.resolve()
+
+    # Başvuru dosya sistemine verilmeden önce yazımıyla denetlenir: UNC yolunda `is_file()` bile
+    # SMB bağlantısı açar; paket adlarında klasör denetimi hiç yoktu (L-02).
+    def local(raw: str) -> Path | None:
+        p = safe_relative(main.parent, raw)
+        if p is None or not p.is_file():
+            return None
+        return p if p.resolve().is_relative_to(base) else None
+
     for ref in _INCLUDES.findall(code)[:50]:
-        for target in (main.parent / ref.strip(), main.parent / (ref.strip() + ".tex")):
-            if target.is_file() and target.resolve().is_relative_to(main.parent.resolve()):
+        for target in (local(ref), local(ref.strip() + ".tex")):
+            if target:
                 parts.append(_code(_read(target)))
                 break
     names = {n.strip() for group in _PACKAGES.findall(code) for n in group.split(",")}
     if m := _DOCCLASS.search(code):
         names.add(m.group(2).strip())
-    for n in names:
+    for n in sorted(names)[:100]:
         for ext in (".sty", ".cls"):
-            local = main.parent / (n + ext)
-            if local.is_file():
-                parts.append(_code(_read(local)))
+            if n and (target := local(n + ext)):
+                parts.append(_code(_read(target)))
     return "\n".join(parts)
 
 
@@ -455,6 +485,20 @@ _BABEL = re.compile(r"\\usepackage\s*(?:\[([^\]]*)\])?\s*\{[^}]*\bbabel\b[^}]*\}
 _CLASS_OPTS = re.compile(r"\\documentclass\s*\[([^\]]*)\]")
 
 
+_OUTSIDE_REF = re.compile(r"File `((?:\.\./|/|[A-Za-z]:[/\\]|~)[^']*)' not found")
+
+
+def outside_project_hint(log: str) -> str | None:
+    """TeX Live'da `openin_any=p` (L-05) üst klasöre (`../`) ve mutlak yola erişimi kapatır;
+    "dosya bulunamadı" hatasının nedeni bu olabilir."""
+    m = _OUTSIDE_REF.search(log)
+    if not m:
+        return None
+    return (f"'{m.group(1)}' açılmadı: güvenlik için TeX yalnız ana dosyanın klasöründeki ve "
+            "alt klasörlerindeki dosyaları okuyabilir. Ana dosya bir alt klasördeyse onu proje "
+            "köküne taşı ya da dosyayı ana dosyanın yanına koy.")
+
+
 def babel_shorthand_hint(sources: list[str], errors: list[TexError], log: str) -> str | None:
     suspicious = (any(e.message.startswith(_SHORTHAND_ERRORS) or "keyval Error" in e.message
                       for e in errors)
@@ -515,21 +559,119 @@ _BIBDATA = re.compile(r"\\bibdata\{")
 _UNSAFE_MAIN_START = ("-", "&", "*", "\\")
 
 
+# TeX, biber, bibtex, makeindex ve Ghostscript'e geçen ortam (GUVENLIK_DENETIM_RAPORU.md, L-05).
+# Yalnız işletim sisteminin ve TeX dağıtımının çalışması için gerekenler geçer:
+# - Kullanıcının sırları (AWS_*, GITHUB_TOKEN, API anahtarları) belgeye ulaşmasın: LuaLaTeX
+#   `os.getenv` ile okuyup PDF'e ya da biber kaynağına koyabilir.
+# - TEXMFCNF, TEXINPUTS, DVIPDFMXINPUTS, BIBINPUTS, PERL5LIB, PERL5OPT, GS_OPTIONS taşınmasın:
+#   içinde `.` varsa projeye konan texmf.cnf / dvipdfmx.cfg okunur, Perl ve Ghostscript
+#   seçenekleri değişir.
+_ENV_KEEP = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USER", "LOGNAME", "APPDATA",
+    "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+    "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432", "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE", "OS", "LANG", "LANGUAGE", "TZ", "SOURCE_DATE_EPOCH",
+}
+_ENV_KEEP_PREFIX = ("LC_", "XDG_", "FONTCONFIG_", "MIKTEX_")
+# TeX Live (kpathsea) bunları ortamdan da okur; MiKTeX yok sayar. openin_any=p: mutlak yol, `..`
+# ve gizli dosya okunmaz (varsayılan `a`: belge `\input{/etc/passwd}` ile her dosyayı okuyordu).
+_ENV_FORCE = {"openin_any": "p", "openout_any": "p", "shell_escape": "f",
+              "max_print_line": "1000"}  # son satır: günlük satırları 79 karakterde bölünmesin
+
+
+def tex_environment(bin_dir: Path, base: dict[str, str] | None = None) -> dict[str, str]:
+    """TeX araçlarına verilecek temiz ortam (izin listesi; bkz. `_ENV_KEEP`)."""
+    env = {}
+    for key, value in (os.environ if base is None else base).items():
+        upper = key.upper()
+        if upper in _ENV_KEEP or (upper.startswith(_ENV_KEEP_PREFIX) and "UNSAFE" not in upper):
+            env[key] = value
+    # Motor kendi yardımcılarını adıyla çağırır: yeni kurulan MiKTeX henüz PATH'te olmayabilir.
+    path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    env[path_key] = str(bin_dir) + os.pathsep + env.get(path_key, "")
+    env.update(_ENV_FORCE)
+    return env
+
+
+# Derleme klasöründe (TeX'in çalışma klasörü) bulunmaması gereken dosyalar: MiKTeX yardımcı
+# programları adıyla çağırır ve önce çalışma klasörüne bakar; DLL'ler de oradan yüklenebilir.
+PROGRAM_SUFFIXES = (".exe", ".com", ".dll", ".bat", ".cmd", ".scr", ".cpl", ".pif")
+
+
+def ps_conversion_command(ghostscript: str | Path | None, bin_dir: Path) -> str:
+    """xdvipdfmx'in EPS/PS çevirme komutu (`-D`): programı TAM yolla gösterir, böylece
+    çalışma klasörüne konan bir program aranmaz. Ghostscript yoksa (ya da yolu boşluksuz
+    yazılamıyorsa) var olmayan bir tam yol: EPS dahil edilemez, başka program da çalışmaz."""
+    program = str(ghostscript) if ghostscript else ""
+    if program and " " in program and engines.on_windows():
+        program = _short_path(program)  # MiKTeX şablondaki tırnaklı program yolunu çözmüyor
+    if not program or " " in program or not Path(program).is_absolute():
+        program = str(bin_dir / "toolia-ghostscript-yok.exe")
+    q = '"' if engines.on_windows() else "'"
+    return (f"{program} -q -dSAFER -dNOPAUSE -dBATCH -dEPSCrop -sDEVICE=pdfwrite "
+            f"-dCompatibilityLevel=%v -dAutoRotatePages=/None {q}-sOutputFile=%o{q} {q}%i{q} "
+            "-c quit")
+
+
+def _short_path(path: str) -> str:
+    """Windows'un boşluksuz kısa (8.3) yolu; alınamazsa olduğu gibi."""
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(1024)
+    try:
+        n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
+    except (AttributeError, OSError):
+        return path
+    return buf.value if 0 < n < len(buf) else path
+
+
+class _DiskGuard:
+    """Bir derleme adımı sürerken klasörün büyümesine ve boş alana belirli aralıkla bakar."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.start = self._size()
+        self.next = time.monotonic() + DISK_CHECK_S
+        self.problem: str | None = None
+
+    def _size(self) -> int:
+        total = 0
+        for p in self.folder.rglob("*"):
+            with contextlib.suppress(OSError):
+                if p.is_file() and not p.is_symlink():
+                    total += p.stat().st_size
+        return total
+
+    def exceeded(self) -> bool:
+        if self.problem or time.monotonic() < self.next:
+            return self.problem is not None
+        self.next = time.monotonic() + DISK_CHECK_S
+        grown = self._size() - self.start
+        free = shutil.disk_usage(self.folder).free if self.folder.exists() else None
+        if grown > MAX_COMPILE_GROWTH_BYTES:
+            self.problem = (f"Derleme {grown // 2**20} MB dosya yazdı ve durduruldu; belge "
+                            "diski dolduruyor olabilir (sonsuz \\write döngüsü).")
+        elif free is not None and free < MIN_FREE_BYTES:
+            self.problem = ("Diskte yer kalmadı; derleme durduruldu. Biraz yer açıp yeniden "
+                            "dene.")
+        return self.problem is not None
+
+
 class _Runner:
     """Derleme adımlarını tek süre sınırı içinde çalıştırır."""
 
-    def __init__(self, tex: Path, cwd: Path, report: Progress) -> None:
+    def __init__(self, tex: Path, cwd: Path, report: Progress,
+                 ghostscript: str | Path | None = None) -> None:
         self.tex_path = tex
         self.bin = tex.parent
         self.cwd = cwd
         self.report = report
         self.deadline = time.monotonic() + TIMEOUT_S
-        self.env = dict(os.environ)
-        # Motor kendi yardımcılarını adıyla çağırır: yeni kurulan MiKTeX henüz PATH'te olmayabilir.
-        self.env["PATH"] = str(self.bin) + os.pathsep + self.env.get("PATH", "")
-        self.env["max_print_line"] = "1000"  # TeX Live: günlük satırları 79 karakterde bölünmesin
+        self.env = tex_environment(self.bin)
         self.miktex = engines.is_miktex(tex)
         self.steps = 0
+        self.ps_command = ps_conversion_command(ghostscript, self.bin)
 
     def tool(self, name: str) -> Path | None:
         return engines.latex_engine_path(self.tex_path, name)
@@ -545,11 +687,18 @@ class _Runner:
             env: dict[str, str] | None = None) -> tuple[int, str]:
         self.steps += 1
         self.report(min(0.9, 0.05 + 0.13 * self.steps), f"{label} ({self.steps}. adım)")
+        guard = _DiskGuard(self.cwd)
+        cancelled = proc.cancel_check()
         try:
             # stdin kapalı: TeX hiçbir durumda girdi beklerken takılmasın.
             return proc.run_lines([str(exe), *args], timeout=self.remaining(),
                                   on_line=lambda _l: None, cwd=self.cwd, env=env or self.env,
-                                  stdin=subprocess.DEVNULL)
+                                  stdin=subprocess.DEVNULL,
+                                  should_cancel=lambda: cancelled() or guard.exceeded())
+        except proc.Cancelled:
+            if guard.problem:
+                raise TooliaError(guard.problem) from None
+            raise
         except FileNotFoundError as e:
             raise TooliaError(f"{exe.name} başlatılamadı: {exe}") from e
 
@@ -560,12 +709,45 @@ class _Runner:
             args.append("--enable-installer")
             if exe.stem.lower() != "lualatex":  # MiKTeX'in lualatex'i bu seçeneği tanımıyor
                 args.append("-max-print-line=1000")
-        return self.run(exe, [*args, main.name], exe.stem)
+        if exe.stem.lower() == "lualatex":
+            # luasocket kapalı. Güncel LuaTeX'te kabuk kapalıyken zaten kapalı; eski sürümlerde
+            # (< 1.17, CVE-2023-32668) belge ağa çıkabiliyordu (GUVENLIK_DENETIM_RAPORU.md, L-04).
+            args.append("--nosocket")
+        if exe.stem.lower() != "xelatex":
+            return self.run(exe, [*args, main.name], exe.stem)
+        # XeLaTeX PDF'i sürücüsünü (xdvipdfmx) ADIYLA çağırarak yazar; xdvipdfmx de EPS/PS'yi
+        # "mgs.exe …" ile çevirir. MiKTeX programı önce çalışma klasöründe (projede) arar:
+        # projeye konan mgs.exe çalıştı. MiKTeX'in mgs'si de 9.25 (2018). Bu yüzden XeLaTeX
+        # yalnız .xdv yazar; sürücü tam yolla, PS çevirisi Toolia'nın Ghostscript'iyle (tam yol,
+        # sürüm denetimli, -dSAFER) çalışır.
+        code, tail = self.run(exe, [*args, "-no-pdf", main.name], exe.stem)
+        driver = self.tool("xdvipdfmx")
+        if driver is None:
+            raise TooliaError("xdvipdfmx bu bilgisayarda yok; XeLaTeX PDF yazamaz. TeX dağıtımına "
+                              "ekle ya da başka motor seç.")
+        xdv = main.with_suffix(".xdv")
+        if not (self.cwd / xdv.name).is_file():
+            return code, tail
+        d_code, d_tail = self.run(driver, ["-q", "-D", self.ps_command, "-o",
+                                           main.with_suffix(".pdf").name, xdv.name], "xdvipdfmx")
+        return (code, tail) if d_code == 0 else (d_code, d_tail)
+
+
+def _read_tail(path: Path) -> str:
+    """Motorun yazdığı günlüğün en çok son `MAX_LOG_BYTES` baytı (yoksa "")."""
+    try:
+        with path.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - MAX_LOG_BYTES))
+            data = f.read(MAX_LOG_BYTES)
+    except OSError:
+        return ""
+    # read_text gibi evrensel satır sonu: MiKTeX günlüğü CRLF, ayrıştırıcılar "\n" bekler.
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _read_log(main: Path, unwrap: bool = False) -> str:
-    p = main.with_suffix(".log")
-    text = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+    text = _read_tail(main.with_suffix(".log"))
     return _unwrap(text) if unwrap else text
 
 
@@ -710,12 +892,14 @@ def _convert_eps(root: Path, ghostscript: str | Path | None, runner: _Runner) ->
     runner.report(0.03, f"{len(todo)} EPS şekil PDF'e çevriliyor")
     for i, eps in enumerate(todo[:MAX_EPS]):
         target = eps.with_name(eps.stem + "-eps-converted-to.pdf")
-        tmp = target if "%" not in str(target) else eps.with_name(f"toolia-eps-{i}.pdf")
+        # Çıktı adı göreli ve sabit (cwd=eps.parent): Ghostscript -sOutputFile'daki "%"yi kalıp
+        # sayar; klasör yolunda "%" olabilir (D-01).
+        tmp = eps.with_name(f"toolia-eps-{i}.pdf")
         try:
             r = proc.run([str(ghostscript), "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop",
-                          "-sDEVICE=pdfwrite", f"-sOutputFile={tmp}", str(eps)],
+                          "-sDEVICE=pdfwrite", f"-sOutputFile={tmp.name}", "-f", str(eps)],
                          timeout=runner.remaining(EPS_TIMEOUT_S), stdin=subprocess.DEVNULL,
-                         cwd=eps.parent)
+                         cwd=eps.parent, env=runner.env)  # temiz ortam: GS_OPTIONS yok (L-05)
             if r.returncode != 0 or not _valid_pdf(tmp):
                 failed.append(eps.name)
             elif tmp != target:
@@ -747,19 +931,39 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
     şekilleri PDF'e çevirmek için."""
     report = on_progress or (lambda _f, _m: None)
     tex = Path(tex)
-    if main.name.startswith(_UNSAFE_MAIN_START) or "%" in main.name:
+    # Baştaki boşluk: TeX onu atlayıp `&`/`*`/`\` işler. `...tex` adının kökü `..` olur ve
+    # biber/bibtex/makeindex'e öyle geçerdi (GUVENLIK_DENETIM_RAPORU.md, L-06).
+    if (main.name.lstrip().startswith(_UNSAFE_MAIN_START) or "%" in main.name
+            or main.name != main.name.strip() or main.name.startswith(".")
+            or main.stem in ("", ".", "..")):
         raise TooliaError(f"Ana dosyanın adı '{main.name}' TeX'te seçenek gibi okunur; dosyayı "
-                          "yeniden adlandır ('-', '&', '*' ile başlamasın, '%' içermesin).")
+                          "yeniden adlandır ('-', '&', '*', '.' ya da boşlukla başlamasın, '%' "
+                          "içermesin).")
     chosen = pick_engine(_read(main), _engine_sources(main)) if engine == "auto" else engine
     if chosen not in ENGINES:
         raise TooliaError(f"Bilinmeyen LaTeX motoru: {engine}")
-    runner = _Runner(tex, main.parent, report)
+    programs = sorted(p.name for p in main.parent.iterdir()
+                      if p.suffix.lower() in PROGRAM_SUFFIXES)
+    if programs:
+        shown = ", ".join(programs[:3]) + (" …" if len(programs) > 3 else "")
+        raise TooliaError(f"Derleme klasöründe program dosyası var ({shown}); TeX araçları "
+                          "onu kendi programı sanıp çalıştırabilir. Güvenlik için derlenmedi: "
+                          "program dosyalarını kaldır ya da .tex dosyalarını ayrı bir klasöre "
+                          "taşı.")
+    runner = _Runner(tex, main.parent, report, ghostscript)
     exe = runner.tool(chosen)
     if exe is None:
         raise TooliaError(f"{chosen} bu bilgisayarda yok; TeX dağıtımına ekle ya da başka "
                           "motor seç.")
-    unwrap = chosen == "lualatex" and runner.miktex
     aux = _AuxState()
+    if chosen == "lualatex":
+        lua = engines.luatex_version(exe)
+        if problem := engines.luatex_problem(lua, chosen_by_user=engine == "lualatex"):
+            raise TooliaError(problem)
+        if lua < engines.SAFE_LUATEX:
+            aux.notes.append(f"LuaTeX {'.'.join(map(str, lua))} eski: belge proje klasörü "
+                             "dışındaki dosyaları silebilir. TeX dağıtımını güncelle.")
+    unwrap = chosen == "lualatex" and runner.miktex
     pdf = main.with_suffix(".pdf")
     # Eski PDF (zip'le gelmiş ya da önceki derlemeden kalmış) bu derlemenin çıktısı sanılmasın:
     # kenara alınır; derleme PDF üretemezse yerine geri konur (CLI yerinde derlemede kaybolmasın).
@@ -790,7 +994,8 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
                               "yeniden dene.") from None
 
         errors = parse_errors(log, main.parent)
-        hint = babel_shorthand_hint([_read(p) for p in _tex_files(root)][:200], errors, log)
+        hint = (babel_shorthand_hint([_read(p) for p in _tex_files(root)][:200], errors, log)
+                or (None if runner.miktex else outside_project_hint(log)))
         if not _valid_pdf(pdf):
             logger.info("LaTeX PDF üretmedi (%s, çıkış %s). Çıktının sonu:\n%s", main.name,
                         code, tail)
@@ -867,7 +1072,11 @@ def _index_jobs(main: Path, log: str) -> list[tuple[str, list[str]]]:
             jobs.setdefault(name, [])
     if main.with_suffix(".idx").is_file():
         jobs.setdefault(main.stem + ".idx", [])
-    return [(name, opts) for name, opts in jobs.items() if (main.parent / name).is_file()]
+    found = [(name, opts) for name, opts in jobs.items() if (main.parent / name).is_file()]
+    # Belge yüzlerce dizin bildirebilir: ana dizin önde, en çok MAX_AUX_JOBS.
+    found.sort(key=lambda job: job[0] != main.stem + ".idx")
+    return found[:MAX_AUX_JOBS]
+
 
 
 _NEWGLOSSARY = re.compile(r"\\@newglossary\{([^}]*)\}\{([^}]*)\}\{([^}]*)\}\{([^}]*)\}")
@@ -880,8 +1089,16 @@ def _glossary_jobs(main: Path) -> tuple[list[list[str]], list[str]]:
     sözlük uzantıları ve klasörsüz `.ist` adı alınır; program adı ve ek seçenekler yok sayılır.
     Dönüş: (argüman listeleri, uyarılar)."""
     aux = main.with_suffix(".aux")
-    text = aux.read_text(encoding="utf-8", errors="replace") if aux.is_file() else ""
-    entries = _NEWGLOSSARY.findall(text)
+    try:
+        if not aux.is_file():
+            return [], []
+        if aux.stat().st_size > MAX_SCAN_BYTES:
+            return [], [f"{aux.name} çok büyük; sözlük oluşturulmadı."]
+        text = aux.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return [], []
+    # Aynı sözlük birden çok kez bildirilebilir: bir kez işlenir.
+    entries = list(dict.fromkeys(_NEWGLOSSARY.findall(text)))
     if not entries:
         return [], []
     notes = []
@@ -908,27 +1125,106 @@ def _glossary_jobs(main: Path) -> tuple[list[list[str]], list[str]]:
         args += ["-t", f"{main.stem}.{exts[0]}", "-o", f"{main.stem}.{exts[1]}",
                  f"{main.stem}.{exts[2]}"]
         jobs.append(args)
-    return jobs, notes
+    if len(jobs) > MAX_AUX_JOBS:
+        notes.append(f"Belge {len(jobs)} sözlük bildiriyor; yalnız ilk {MAX_AUX_JOBS} "
+                     "oluşturuldu.")
+    return jobs[:MAX_AUX_JOBS], notes
 
 
 # biber .bcf'teki kaynakları indirebilir ve mutlak yoldan okuyabilir. Yalnız projedeki göreli
 # dosyalara izin verilir.
-_DATASOURCE = re.compile(r"<bcf:datasource\b([^>]*)>([^<]*)</bcf:datasource>")
-_URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_BCF_MAX_BYTES = 8 * 1024 * 1024
+_XML_DECL_ENCODING = re.compile(rb"^\s*<\?xml[^>]*\bencoding\s*=\s*[\"']([^\"']*)", re.IGNORECASE)
+_XML_UNSAFE = re.compile(rb"<!DOCTYPE|<!ENTITY|XInclude", re.IGNORECASE)
+
+
+def _local_name(name: str) -> str:
+    return name.rsplit("}", 1)[-1]
 
 
 def unsafe_bib_sources(bcf: Path) -> list[str]:
-    """`.bcf`'teki uzak, mutlak, UNC ya da `..` içeren kaynaklar."""
-    text = bcf.read_text(encoding="utf-8", errors="replace") if bcf.is_file() else ""
-    if "<!DOCTYPE" in text or "<!ENTITY" in text:
-        return ["(.bcf içinde DOCTYPE/ENTITY)"]
+    """`.bcf`'teki uzak, mutlak, UNC ya da `..` içeren kaynaklar.
+
+    Kapalı başarısız: büyük, UTF-8 olmayan ya da XML olarak okunamayan `.bcf` de reddedilir.
+    Belge `.bcf`'i kendisi yazabilir (`\\openout`). Önceden tek bir regex'le taranıyordu; kaynak
+    CDATA'ya, yoruma, `</bcf:datasource >` biçimine ya da UTF-16'ya saklanınca regex hiçbir şey
+    görmüyor, biber ise gerçek XML ayrıştırıcısıyla okuyup UNC yolunu açıyordu
+    (GUVENLIK_DENETIM_RAPORU.md, L-01). Artık biber gibi XML ayrıştırılır; ad alanı ön ekinden
+    bağımsız her `datasource` öğesi denetlenir."""
+    from xml.etree import ElementTree
+
+    try:
+        if not bcf.is_file():
+            return []
+        if bcf.stat().st_size > _BCF_MAX_BYTES:
+            return ["(.bcf çok büyük)"]
+        data = bcf.read_bytes()
+    except OSError:
+        return ["(.bcf okunamadı)"]
+    data = data.removeprefix(b"\xef\xbb\xbf")
+    declared = _XML_DECL_ENCODING.match(data)
+    if (b"\x00" in data or data.startswith((b"\xff\xfe", b"\xfe\xff"))
+            or (declared and declared.group(1).lower().replace(b"-", b"") != b"utf8")):
+        return ["(.bcf UTF-8 değil)"]
+    if _XML_UNSAFE.search(data):
+        return ["(.bcf içinde DOCTYPE/ENTITY/XInclude)"]
+    try:
+        data.decode("utf-8")
+        # S314: DOCTYPE/ENTITY/XInclude yukarıda reddedildi; expat dış varlık çözmez, boyut sınırlı.
+        root = ElementTree.fromstring(data)  # noqa: S314
+    except (UnicodeDecodeError, ElementTree.ParseError, ValueError):
+        return ["(.bcf XML olarak okunamadı)"]
     bad = []
-    for _attrs, raw in _DATASOURCE.findall(text):
-        src = html.unescape(raw).strip()
-        norm = src.replace("\\", "/")
-        if (_URL_SCHEME.match(norm) or norm.startswith("/") or ".." in norm.split("/")
-                or not src):
+    for el in root.iter():
+        if not isinstance(el.tag, str) or _local_name(el.tag) != "datasource":
+            continue
+        src = "".join(el.itertext()).strip()
+        attrs = {_local_name(k): v.strip().lower() for k, v in el.attrib.items()}
+        if (attrs.get("location", "local") != "local" or attrs.get("glob", "false") != "false"
+                or attrs.get("type", "file") != "file"
+                or safe_relative(bcf.parent, src) is None):
             bad.append(src or "(boş)")
+    return bad
+
+
+_AUX_REFS = re.compile(r"\\(bibdata|bibstyle|@input)\{([^}]*)\}")
+_MAX_AUX_FILES = 200
+
+
+def unsafe_bibtex_refs(main: Path) -> list[str]:
+    """bibtex'in `.aux`'tan okuyacağı kaynak (`\\bibdata`), stil (`\\bibstyle`) ve iç içe `.aux`
+    (`\\@input`) adlarından mutlak, UNC, sürücülü ya da `..` içerenler. `.aux`'u belge yazar,
+    bibtex bu adları sorgusuz açar: `\\bibdata{//sunucu/pay/x}` SMB bağlantısı açıyordu
+    (GUVENLIK_DENETIM_RAPORU.md, L-03). bibtex iç içe `.aux`'ları da okuduğu için onlar da
+    taranır. Kapalı başarısız: çok büyük `.aux` ya da çok fazla iç içe dosya da reddedilir."""
+    bad: list[str] = []
+    seen: set[str] = set()
+    queue = [main.with_suffix(".aux")]
+    while queue and len(seen) < _MAX_AUX_FILES:
+        aux = queue.pop()
+        key = os.path.normcase(str(aux))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if not aux.is_file():
+                continue
+            if aux.stat().st_size > MAX_SCAN_BYTES:
+                return [f"({aux.name} çok büyük)"]
+            text = aux.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for kind, value in _AUX_REFS.findall(text):
+            for name in (value.split(",") if kind == "bibdata" else [value]):
+                if not name.strip():
+                    continue
+                path = safe_relative(main.parent, name)
+                if path is None:
+                    bad.append(name.strip())
+                elif kind == "@input":
+                    queue.append(path)
+    if queue:
+        bad.append("(çok fazla iç içe .aux)")
     return bad
 
 
@@ -944,7 +1240,7 @@ def _biber_env(runner: _Runner) -> dict[str, str]:
 
 
 def _bib_errors(blg: Path, biber: bool) -> list[str]:
-    text = blg.read_text(encoding="utf-8", errors="replace") if blg.is_file() else ""
+    text = _read_tail(blg)
     if biber:
         # "[366] Utils.pm:479> ERROR - BibTeX subsystem: C:\...\biber_tmp_x\<özet>.utf8, line 8,
         # syntax error: ..." — geçici kopyanın yerine (tek kaynak varsa) .bib'in adı yazılır.
@@ -973,8 +1269,10 @@ def _run_biber(runner: _Runner, main: Path, state: _AuxState) -> bool:
         return False
     stem = main.stem
     # --noconf: projedeki biber.conf çıktı yolunu değiştirebiliyordu (K2). --output-file komut
-    # satırında: .bcf'teki seçenekler de onu geçersiz kılamasın.
-    code, _ = runner.run(biber, ["--noconf", f"--output-file={stem}.bbl", "--", stem],
+    # satırında: .bcf'teki seçenekler de onu geçersiz kılamasın. Çıktı klasörü ve günlük de
+    # komut satırında sabit (L-06).
+    code, _ = runner.run(biber, ["--noconf", "--output-directory=.", f"--output-file={stem}.bbl",
+                                 f"--logfile={stem}.blg", "--", stem],
                          "biber (ilk çalıştırmada birkaç dakika sürebilir)",
                          env=_biber_env(runner))
     if code != 0:
@@ -995,10 +1293,20 @@ def _aux_tools(runner: _Runner, main: Path, log: str, state: _AuxState, *,
         if main.with_suffix(".bcf").is_file():  # biblatex
             ran = _run_biber(runner, main, state)
         else:
+            # Sınırı aşan .aux okunmaz; unsafe_bibtex_refs onu "çok büyük" diye reddeder ve
+            # kullanıcıya not düşülür.
             aux = main.with_suffix(".aux")
-            text = aux.read_text(encoding="utf-8", errors="replace") if aux.is_file() else ""
-            if _BIBDATA.search(text):
-                if bibtex := runner.tool("bibtex"):
+            text = _read(aux)
+            too_big = not text and aux.is_file() and aux.stat().st_size > MAX_SCAN_BYTES
+            if too_big or _BIBDATA.search(text):
+                if bad := unsafe_bibtex_refs(main):
+                    state.bib_failed = True
+                    shown = ", ".join(bad[:3]) + (" …" if len(bad) > 3 else "")
+                    state.notes.append("Kaynakça oluşturulmadı: kaynakça ya da stil dosyası "
+                                       f"proje dışını gösteriyor ({shown}). Güvenlik için yalnız "
+                                       "projedeki .bib ve .bst dosyaları kullanılır; mutlak "
+                                       "yollu dosyaları projeye ekle.")
+                elif bibtex := runner.tool("bibtex"):
                     code, _ = runner.run(bibtex, [stem], "bibtex")
                     ran = True
                     errs = _bib_errors(main.with_suffix(".blg"), biber=False)

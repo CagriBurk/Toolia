@@ -318,6 +318,9 @@ function PhoneQr({ windows, port }: { windows: boolean; port: number }) {
             >
               {t("Hepsinin bağlantısını kes")}
             </button>
+            <p className="muted small">
+              {t("Cihazların yüklediği dosyalar, imzalar ve şablonlar da silinir.")}
+            </p>
           </>
         )}
       </div>

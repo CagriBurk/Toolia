@@ -17,7 +17,7 @@ type Action = "encrypt" | "decrypt" | "clean_metadata" | "repair";
 const ACTIONS: { value: Action; slug: string; label: string; hint: string }[] = [
   { value: "encrypt", slug: "sifrele", label: "Şifrele", hint: "AES-256 açılış şifresi ve izinler." },
   { value: "decrypt", slug: "sifre-kaldir", label: "Şifre kaldır", hint: "Şifresini bildiğin dosyadan şifreyi kaldırır." },
-  { value: "clean_metadata", slug: "temizle", label: "Meta veri temizle", hint: "Yazar, program, XMP, gömülü dosyalar, JavaScript." },
+  { value: "clean_metadata", slug: "temizle", label: "Meta veri temizle", hint: "Yazar, program, XMP, gömülü dosyalar, JavaScript ve etkin bağlantılar." },
   { value: "repair", slug: "onar", label: "Onar", hint: "Açılmayan ya da hatalı PDF'i yeniden yazar." },
 ];
 
