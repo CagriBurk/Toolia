@@ -3,10 +3,11 @@
 1. Host başlığı (app.py, TrustedHostMiddleware): DNS rebinding'i keser.
 2. Oturum çerezi (SameSite=Strict): başka bir sitenin sayfası API'ye istek atsa bile tarayıcı
    çerezi göndermez → 403.
-3. Origin kontrolü: değiştiren isteklerde (POST/DELETE...) Origin, isteğin kendi kökeni (şema +
-   sunucu + PORT, Host başlığıyla aynı) değilse → 403. Yalnızca sunucu adına bakılsaydı aynı
-   bilgisayardaki başka bir yerel sitenin (`127.0.0.1:3000`) sayfası istek atabilirdi: çerez
-   SameSite açısından "aynı site"dir, port farkı sayılmaz (GUVENLIK_PLANI.md, adım 8).
+3. Origin kontrolü: değiştiren isteklerde (POST/DELETE...) Origin yoksa ya da isteğin kendi
+   kökeni (şema + sunucu + PORT, Host başlığıyla aynı) değilse → 403. Yalnızca sunucu adına
+   bakılsaydı aynı bilgisayardaki başka bir yerel sitenin (`127.0.0.1:3000`) sayfası istek
+   atabilirdi: çerez SameSite açısından "aynı site"dir, port farkı sayılmaz (GUVENLIK_PLANI.md,
+   adım 8). Aynı nedenle `Sec-Fetch-Site: same-site/cross-site` olan her istek (GET dahil) → 403.
 4. Güvenlik başlıkları: uygulama yalnızca kendi betiklerini çalıştırır (CSP), türü tahmin edilmez.
 5. Telefon modu: her cihazın kendi oturumu var; QR kod tek kullanımlıktır ve 10 dakika geçerlidir,
    oturumlar kesilebilir. Cihaz oturumu eşleştiği IP adresine bağlıdır ve 8 saat sonra düşer; bu
@@ -193,11 +194,18 @@ class SessionGuard:
             and path not in EXEMPT_PATHS
             and not path.startswith(EXEMPT_PREFIXES)
         ):
+            # Tarayıcı isteğin nereden geldiğini söylüyorsa (Chromium, yalnız güvenli kökenlerde:
+            # 127.0.0.1 evet, telefon modundaki http://192.168… hayır) aynı köken olmalı.
+            # "same-site": aynı bilgisayardaki başka port; Strict çerez yine de gider.
+            cross = _header(scope, b"sec-fetch-site") in ("same-site", "cross-site")
             if scope["method"] not in SAFE_METHODS:
+                # Güncel tarayıcılar GET/HEAD dışındaki her isteğe Origin koyar; yoksa red.
                 origin = _header(scope, b"origin")
-                if origin and not self._same_origin(origin, _header(scope, b"host")):
-                    await _deny("Başka bir siteden gelen istek reddedildi.")(scope, receive, send)
-                    return
+                cross = cross or not (origin and self._same_origin(origin,
+                                                                   _header(scope, b"host")))
+            if cross:
+                await _deny("Başka bir siteden gelen istek reddedildi.")(scope, receive, send)
+                return
             client = scope.get("client")
             valid, owner = self.sessions.identify(_cookie(scope, COOKIE),
                                                   client[0] if client else "")

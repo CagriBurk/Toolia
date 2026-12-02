@@ -80,7 +80,7 @@ class Serving:
 def _restart(url: str, change: dict | None = None) -> dict:
     """Arayüzün yaptığı gibi: ayarı kaydet, yeniden başlat, yeni örneği bekle."""
     before = _health(url)["instance"]
-    with httpx.Client(base_url=url, timeout=10) as c:
+    with httpx.Client(base_url=url, timeout=10, headers={"Origin": url}) as c:
         c.get("/api/session")
         if change:
             assert c.put("/api/settings", json=change).status_code == 200
@@ -101,14 +101,14 @@ def test_serve_restarts_into_phone_mode_and_back(tmp_path, monkeypatch, capsys):
     try:
         assert wait_until(lambda: _health(url)), "sunucu açılmadı"
         assert _listening(port) == {"127.0.0.1"}
-        with httpx.Client(base_url=url, timeout=10) as c:
+        with httpx.Client(base_url=url, timeout=10, headers={"Origin": url}) as c:
             c.get("/api/session")
             view = c.get("/api/settings").json()
             assert view["restart_available"] is True  # artık `serve`'de de kanca var
 
         assert _restart(url, {"lan": True}) == {"url": url}  # port aynı
         assert wait_until(lambda: _listening(port) == {"0.0.0.0"})
-        with httpx.Client(base_url=url, timeout=10) as c:
+        with httpx.Client(base_url=url, timeout=10, headers={"Origin": url}) as c:
             c.get("/api/session")
             view = c.get("/api/settings").json()
             assert view["running"]["lan"] is True and view["restart_pending"] is False
@@ -159,7 +159,7 @@ def test_serve_restart_keeps_old_port_when_new_one_is_busy(tmp_path, monkeypatch
         try:
             assert wait_until(lambda: _health(url))
             before = _health(url)["instance"]
-            with httpx.Client(base_url=url, timeout=10) as c:
+            with httpx.Client(base_url=url, timeout=10, headers={"Origin": url}) as c:
                 c.get("/api/session")
                 c.put("/api/settings", json={"port": taken})
                 c.post("/api/restart")
@@ -207,7 +207,7 @@ def drive():
     while not health():
         time.sleep(0.1)
     first = health()
-    with httpx.Client(base_url=url, timeout=10) as c:
+    with httpx.Client(base_url=url, timeout=10, headers={"Origin": url}) as c:
         c.get("/api/session")
         c.post("/api/restart")
     while health() in (None, first):

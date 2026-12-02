@@ -417,3 +417,24 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     `%USERNAME%` ve `’` içeren klasör siliniyor, komşusu kalıyor. GitHub Actions dört eylemi
     `git ls-remote` ile çözülen commit SHA'larına sabitlendi; kural testi sabitlenmemiş `uses:`
     satırını yakalıyor (eski ci.yml ile kırmızı).
+  - **L-04 (kapandı, 2026-12-02):** `engines.MIN_LUATEX = (1, 17, 0)`, `SAFE_LUATEX =
+    (1, 18, 0)`; sürüm `lualatex --version`'dan okunuyor (`engines.luatex_version`). < 1.17 ya da
+    okunamayan sürümde lualatex hiç çalışmıyor (CVE-2023-32700); 1.17.x'te belge `% !TEX
+    program`/`\directlua` ile lualatex'i kendiliğinden seçtiremiyor, kullanıcı elle seçerse
+    uyarı notuyla çalışıyor (TeX Live 2023'ü, ör. Debian 12, tamamen kapatmamak için). Ayarlar'da
+    uyarı. Eski kodla sekiz red testinin hepsi kırmızı; gerçek MiKTeX (LuaHBTeX 1.25.7) ile
+    `\directlua` belgesi derlendi. Bu bilgisayarda eski LuaTeX yok (WSL'de 1.22), eski sürüm
+    yalnız sahte `--version` çıktısıyla denendi.
+  - **M-03 (kapandı, 2026-12-02):** `SessionGuard` Origin'siz değiştiren isteği ve
+    `Sec-Fetch-Site: same-site/cross-site` taşıyan her isteği (GET dahil) reddediyor; önceden
+    `127.0.0.1:3000`'deki bir sayfa Strict çerezle GET atabiliyordu (`?refresh=true`, `/api/zip`).
+    Chromium bu başlığı yalnız güvenli kökenlere gönderir; telefon modundaki düz HTTP'de Origin
+    denetimi kalıyor. Eski `test_no_origin_header_still_works` ("komut satırı, eski tarayıcı")
+    tersine çevrildi: uygulamayı çağıran tarayıcı dışı istemci yok (yalnız `/api/health` GET).
+    Testler `conftest._browser_origin` ile tarayıcı gibi Origin gönderiyor. `PreviewAssets`:
+    kendi rastgele anahtarı, kilit, sahip başına tablo (en çok 16 cihaz); bulunamayan resim
+    404. `FileStore.delete` sahip denetimini ve "kullanımda mı" denetimini silmeyle aynı kilitte
+    yapıyor (`FileInUseError` → 409). SSE akışı her turda oturumu yeniden denetliyor. Eski kodla
+    kanıtlar: cihaz bilgisayarın dosyasını `delete` ile sildi, bilgisayarın önizleme belirtecini
+    çözdü, cihaz bağlantısı kesildikten sonra 8 olay daha aldı; Origin'siz POST ve same-site/
+    cross-site GET/POST geçti.

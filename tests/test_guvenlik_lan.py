@@ -304,3 +304,83 @@ def test_client_error_log_is_single_line_and_rate_limited(lan_app, monkeypatch, 
     first = records[0].getMessage().split(chr(10))
     assert "sahte kayıt" in first[0]  # ileti tek satırda kaldı
     assert all(line.startswith("    | ") for line in first[1:])
+
+
+# --- M-03 kalanı: depo silme, önizleme resimleri, canlı iş akışı --------------------------------
+
+def test_m03_store_delete_checks_owner_and_busy_under_lock(lan_app, tmp_path):
+    """FileStore.delete sahibe bakmıyordu (yalnız uç `get` ile denetliyordu) ve "kullanımda mı"
+    denetimiyle silme arasında bir iş dosyayı alabiliyordu."""
+    from toolia.storage import FileInUseError, FileNotInStoreError
+
+    store = lan_app.state.store
+    pc_file = _upload(_pc(lan_app), fx.numbered(tmp_path / "pc.pdf", 1))
+    with access.acting_as("cihaz-1"), pytest.raises(FileNotInStoreError):
+        store.delete(pc_file["id"])
+    assert store.get(pc_file["id"])  # bilgisayarın dosyası yerinde
+    store.hold([pc_file["id"]])
+    with pytest.raises(FileInUseError):
+        store.delete(pc_file["id"])
+    assert store.get(pc_file["id"])
+    assert _pc(lan_app).delete(f"/api/files/{pc_file['id']}").status_code == 409
+    store.release([pc_file["id"]])
+    store.delete(pc_file["id"])
+    with pytest.raises(FileNotInStoreError):
+        store.get(pc_file["id"])
+
+
+def test_m03_preview_asset_tokens_are_per_owner(lan_app, tmp_path):
+    """Önizleme resim belirteçleri tek tablodaydı: cihaz bilgisayarın belirtecini çözebiliyor,
+    2.000 ekli tek istekle bilgisayarın önbelleğini boşaltabiliyordu. Anahtar oturum
+    belirteciydi."""
+    from toolia.api import routes_md
+
+    assets = lan_app.state.preview_assets
+    assert assets._secret != lan_app.state.sessions.local.encode()
+    secret_img = tmp_path / "pc-resmi.png"
+    Image.new("RGB", (4, 4), "red").save(secret_img)
+    url = assets.url_for(secret_img)  # bilgisayar
+    token = url.rsplit("/", 1)[1]
+    with access.acting_as("cihaz-1"):
+        assert assets.get(token) is None
+        for i in range(routes_md.MAX_ASSETS + 5):
+            assets.url_for(tmp_path / f"cihaz-{i}.png")
+    assert assets.get(token) == secret_img  # bilgisayarın önbelleği boşalmadı
+    phone = _phone(lan_app)
+    assert phone.get(url).status_code in (403, 404)
+    assert _pc(lan_app).get(url).status_code == 200
+
+
+def test_m03_job_events_stop_when_session_is_revoked(lan_app):
+    """Canlı iş akışı (SSE) oturumu yalnız başta denetliyordu; cihaz bağlantısı kesildikten
+    sonra da iş durumunu almaya devam ediyordu."""
+    import threading
+    import time
+
+    from toolia.jobs.manager import Job
+
+    phone = _phone(lan_app)
+    owner = lan_app.state.sessions.identify(phone.cookies["pa_oturum"], PHONE[0])[1]
+    assert owner
+    job = Job(id="a" * 32, type="split", status="calisiyor", created=time.time(), request={},
+              owner=owner)
+    lan_app.state.jobs._jobs[job.id] = job
+    revoked = threading.Event()
+    after = []
+
+    def tick():
+        for _ in range(40):  # ~2 sn boyunca iş ilerler
+            time.sleep(0.05)
+            job.rev += 1
+            if _ == 4:
+                lan_app.state.sessions.revoke_devices()
+                revoked.set()
+        job.status = "bitti"
+        job.rev += 1
+
+    threading.Thread(target=tick, daemon=True).start()
+    with phone.stream("GET", f"/api/jobs/{job.id}/events") as s:
+        for chunk in s.iter_text():
+            if revoked.is_set() and chunk.strip():
+                after.append(chunk)
+    assert len(after) <= 1, f"oturum kesildikten sonra {len(after)} olay gitti"

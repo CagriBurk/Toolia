@@ -835,8 +835,15 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
     if exe is None:
         raise TooliaError(f"{chosen} bu bilgisayarda yok; TeX dağıtımına ekle ya da başka "
                           "motor seç.")
-    unwrap = chosen == "lualatex" and runner.miktex
     aux = _AuxState()
+    if chosen == "lualatex":
+        lua = engines.luatex_version(exe)
+        if problem := engines.luatex_problem(lua, chosen_by_user=engine == "lualatex"):
+            raise TooliaError(problem)
+        if lua < engines.SAFE_LUATEX:
+            aux.notes.append(f"LuaTeX {'.'.join(map(str, lua))} eski: belge proje klasörü "
+                             "dışındaki dosyaları silebilir. TeX dağıtımını güncelle.")
+    unwrap = chosen == "lualatex" and runner.miktex
     pdf = main.with_suffix(".pdf")
     # Eski PDF (zip'le gelmiş ya da önceki derlemeden kalmış) bu derlemenin çıktısı sanılmasın:
     # kenara alınır; derleme PDF üretemezse yerine geri konur (CLI yerinde derlemede kaybolmasın).

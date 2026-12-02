@@ -104,7 +104,9 @@ engel).
   `context.route` (açılır pencereler dahil), LibreOffice'te `office.harden_profile`, TeX'te
   `-no-shell-escape`, lualatex'te `--nosocket`.
 - Sürüm: güvenlik açığı bilinen sürümler reddedilir (`engines.MIN_GHOSTSCRIPT`,
-  `MIN_LIBREOFFICE`). Yeni motor eklenirken en düşük sürümü de eklenir.
+  `MIN_LIBREOFFICE`, `MIN_LUATEX`). Yeni motor eklenirken en düşük sürümü de eklenir.
+  Belgenin kendisinin seçtirebildiği motor (ör. `% !TEX program = lualatex`), açığı bilinen
+  sürümde kendiliğinden seçilmez.
 - Belgenin getirdiği yapılandırma okunmaz (latexmkrc, biber.conf, makro): araçlar
   `--noconf` gibi seçeneklerle ve sabit çıktı yollarıyla çağrılır.
 - Motor çıktısından okunan ad ve yol (K2'deki ilkeyle) güvenilmez girdi sayılır.
@@ -118,10 +120,17 @@ engel).
   - `yerel`: gövdenin başında `require_local(request, ...)`.
   - `lan`: eşleşmiş telefon da çağırabilir. Dosya ve iş sahibi yalıtımı depoda yapılır
     (`access.can_see`); cihaza host yolu, kullanıcı adı ve kasa yolu gösterilmez.
-- Oturum ve köken denetimi `SessionGuard`'dadır. Kimlik doğrulamadan önce dosya sistemine ya da
-  motora dokunulmaz. Gövde sınırı `RequestLimits`'tedir.
+- Oturum ve köken denetimi `SessionGuard`'dadır: değiştiren istek kendi kökeninin `Origin`'i
+  olmadan, hiçbir istek `Sec-Fetch-Site: same-site/cross-site` ile geçmez. Testler tarayıcı
+  gibi `Origin` gönderir (`tests/conftest.py::_browser_origin`; gerçek sunucuya giden
+  `httpx`/Playwright isteğinde elle). Kimlik doğrulamadan önce dosya sistemine ya da motora
+  dokunulmaz. Gövde sınırı `RequestLimits`'tedir.
+- Sahibe göre süzme, veriyi tutan yerde yapılır (`FileStore.get/delete`, `JobManager.get`,
+  `PreviewAssets`); uçtaki denetim tek başına yetmez. Uzun süren yanıt (SSE) oturumu her turda
+  yeniden denetler.
 - **Neden:** oturumsuz uç UNC sızdırdı (G-03); şablon klasörü ortaktı, telefon bilgisayarın
-  şablonlarını okuyup silebiliyordu (G-11).
+  şablonlarını okuyup silebiliyordu (G-11); `127.0.0.1:3000`'deki başka yerel site Strict
+  çerezle GET atabiliyordu, önizleme resim tablosu ortaktı (M-03).
 - **Denetim:** `test_guvenlik_kurallari.py::test_k7_every_api_route_is_classified`,
   `tests/test_guvenlik_lan.py`.
 
@@ -211,16 +220,12 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   kullanıcının tüm ortamını devralıyor.
 - **Windows TeX:** MiKTeX `\input{//sunucu/...}` ile UNC açabiliyor (Toolia'nın kodunda değil,
   motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
-- **L-04 (kalan):** LuaTeX sürüm denetimi yok (< 1.17 kabuk yasağını atlatır).
 - **G-06 (kalan):** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor
   (`<meta http-equiv=refresh>` çerçeveyi uygulamanın bir ucuna yönlendirebilir). Çözüm `nh3`
   ile temizlik ve `postMessage`'lı çerçeve; yeni bağımlılık ve arayüz değişikliği, karar Çağrı'da.
 - **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
 - **M-01 (kalan):** parçalı (chunked) yüklemede disk alanı ön denetimi yok; telefon cihazı için
   dosya/imza kotası yok.
-- **M-03 (kalan):** `PreviewAssets`'te sahip denetimi ve kilit, ayrı HMAC anahtarı; değiştiren
-  istekte `Origin` yoksa red ve `Sec-Fetch-Site`; canlı iş akışında (SSE) oturumun yeniden
-  denetlenmesi; `FileStore.delete` içinde sahip denetimi.
 - **M-02 (kalan):** LaTeX ve `proc.run_lines`'ta sınırsız okuma/kuyruk; OCR, `pdf2docx` ve iş
   kuyruğu üst sınırları.
 - **M-04, M-05:** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir), PDF aktif

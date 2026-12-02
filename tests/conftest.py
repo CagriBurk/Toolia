@@ -25,6 +25,22 @@ def _loopback_peer(request, monkeypatch):
     monkeypatch.setattr(native, "loopback_peer_is_same_user", lambda ip, port: port > 0)
 
 
+@pytest.fixture(autouse=True)
+def _browser_origin(monkeypatch):
+    """Tarayıcı GET/HEAD dışındaki her isteğe sayfanın kökenini (Origin) koyar; TestClient
+    koymaz ve sunucu Origin'siz değiştiren isteği reddeder. İstemci kendi kökenini gönderir;
+    test başka bir değer isterse `headers={"Origin": ...}` ile ezer ("" = başlık yok)."""
+    from starlette.testclient import TestClient
+
+    original = TestClient.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self.headers.setdefault("origin", str(self.base_url).rstrip("/"))
+
+    monkeypatch.setattr(TestClient, "__init__", init)
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     # TestClient "testserver" Host başlığıyla istek atar.

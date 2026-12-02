@@ -226,11 +226,11 @@ def test_preview_images_only_from_asset_path(tmp_path):
             page.goto(server.url + "/")
             up = page.request.post(server.url + "/api/files", multipart={
                 "files": {"name": "devre.png", "mimeType": "image/png",
-                          "buffer": img.read_bytes()}})
+                          "buffer": img.read_bytes()}}, headers={"Origin": server.url})
             fid = up.json()[0]["id"]
             text = "\n\n".join(["![[devre.png]]", '<img src="/api/files?kanit=1">', ""])
-            html =page.request.post(server.url + "/api/md/preview", data={
-                "text": text, "attachments": [fid]}).json()["html"]
+            html = page.request.post(server.url + "/api/md/preview", data={
+                "text": text, "attachments": [fid]}, headers={"Origin": server.url}).json()["html"]
             seen.clear()
             failed.clear()
             page.evaluate("""html => new Promise(done => {

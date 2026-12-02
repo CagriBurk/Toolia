@@ -20,6 +20,7 @@ from toolia.core.pdfio import base_name, open_pdf, safe_filename, strip_ext
 from toolia.core.textio import decode_text
 from toolia.errors import BrokenPdfError, EncryptedPdfError, TooliaError
 from toolia.jobs.workers import with_display_name
+from toolia.storage import FileInUseError
 
 router = APIRouter(prefix="/api")
 
@@ -156,11 +157,10 @@ def rename(request: Request, file_id: str, body: RenameBody) -> dict:
 
 @router.delete("/files/{file_id}")
 def delete(request: Request, file_id: str) -> dict:
-    s = store(request)
-    s.get(file_id)  # yoksa 404
-    if s.in_use(file_id):
-        raise HTTPException(409, "Bu dosya şu an çalışan bir işlemde kullanılıyor.")
-    s.delete(file_id)
+    try:
+        store(request).delete(file_id)  # yoksa ya da başkasınınsa 404
+    except FileInUseError as e:
+        raise HTTPException(409, str(e)) from None
     return {"ok": True}
 
 

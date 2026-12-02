@@ -51,9 +51,24 @@ def test_origin_must_match_exactly(local, origin, ok):
     assert (r.status_code != 403) is ok, (origin, r.status_code, r.text)
 
 
-def test_no_origin_header_still_works(local):
-    """Origin göndermeyen istemciler (komut satırı, eski tarayıcı) çerezle çalışmaya devam eder."""
-    assert local.post(URL, json={"name": "kökensiz", "body": "x"}).status_code == 200
+def test_m03_changing_request_without_origin_is_refused(local):
+    """Origin'siz değiştiren istek kabul ediliyordu. Güncel tarayıcılar GET/HEAD dışındaki her
+    isteğe Origin koyar; uygulamayı çağıran tarayıcı dışı bir istemci yok."""
+    r = local.post(URL, json={"name": "kökensiz", "body": "x"}, headers={"Origin": ""})
+    assert r.status_code == 403
+    assert local.get(URL).status_code == 200  # okuma isteği Origin taşımaz
+
+
+@pytest.mark.parametrize(("site", "ok"), [("same-origin", True), ("none", True),
+                                          ("same-site", False), ("cross-site", False)])
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_m03_sec_fetch_site_must_be_same_origin(local, site, ok, method):
+    """Aynı bilgisayardaki başka bir yerel sitenin (`127.0.0.1:3000`) sayfası SameSite açısından
+    "aynı site"dir: Strict çerez gider. Oradan atılan GET (`<img src=…/api/engines?refresh=true>`)
+    oturumla çalışıyordu. Chromium bunu `Sec-Fetch-Site: same-site` ile bildirir."""
+    r = local.request(method, URL, headers={"Sec-Fetch-Site": site},
+                      json={"name": f"ad {site}", "body": "x"} if method == "POST" else None)
+    assert (r.status_code != 403) is ok, (site, method, r.status_code, r.text)
 
 
 def test_other_windows_user_gets_no_session(settings, monkeypatch):

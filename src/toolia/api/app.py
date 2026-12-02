@@ -167,7 +167,7 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     # Yeniden başlatma kancasını sunucuyu açan döngü koyar (desktop._Server: masaüstü ve `serve`).
     app.state.restart = None
     app.state.restart_pending = set()
-    app.state.preview_assets = routes_md.PreviewAssets(sessions.local)
+    app.state.preview_assets = routes_md.PreviewAssets()
     engine_cache = EngineCache(settings)
 
     @app.exception_handler(TooliaError)

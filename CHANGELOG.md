@@ -3,6 +3,14 @@
 ## Yayımlanmamış
 
 ### Güvenlik
+- Güvenlik açığı bilinen eski LuaTeX sürümlerinde (TeX Live 2022 ve öncesi, eski MiKTeX)
+  LuaLaTeX artık çalıştırılmıyor; bu sürümlerde bir belge komut çalıştırabiliyordu. TeX Live
+  2023'te belge LuaLaTeX'i kendiliğinden seçtiremiyor, motoru elle seçmek gerekiyor. Ayarlar'da
+  uyarı çıkıyor.
+- Aynı bilgisayarda çalışan başka bir yerel sitenin sayfası (ör. `127.0.0.1:3000`) artık
+  Toolia'ya oturumla istek atamıyor. Telefon modunda bağlantısı kesilen cihaz canlı iş
+  durumunu almayı hemen bırakıyor; cihaz bilgisayarın önizleme resimlerine ulaşamıyor ve
+  önizleme önbelleğini boşaltamıyor.
 - Kaldırma, kurulum klasörünü artık sabit bir PowerShell komutuyla siliyor; klasör yolunda `%`
   ya da Türkçe dışı karakter olunca eski betik yanlış yolu deneyebiliyordu. CI'daki GitHub
   eylemleri değişmez sürümlere sabitlendi.

@@ -958,6 +958,73 @@ def test_l04_lualatex_runs_without_sockets(tmp_path: Path, monkeypatch, engine, 
     assert "-no-shell-escape" in seen[0] and seen[0][-1] == "main.tex"
 
 
+@pytest.mark.parametrize(("out", "version"), [
+    ("This is LuaHBTeX, Version 1.25.7 (MiKTeX 26.5)\nDevelopment id: 7740\n", (1, 25, 7)),
+    ("This is LuaTeX, Version 1.10.0 (TeX Live 2019)\n", (1, 10, 0)),
+    ("This is LuaHBTeX, Version 1.22.0 (TeX Live 2025/Debian)\n", (1, 22, 0)),
+    ("This is LuaTeX, Version beta-0.80.0 (TeX Live 2015)\n", None),
+    ("", None),
+])
+def test_l04_luatex_version_is_parsed(tmp_path: Path, monkeypatch, out, version):
+    monkeypatch.setattr(engines, "_run", lambda args: out)
+    assert engines.luatex_version(tmp_path / "lualatex.exe") == version
+
+
+class _TexStarted(Exception):
+    pass
+
+
+@pytest.mark.parametrize(("version", "engine", "allowed"), [
+    ((1, 16, 0), "auto", False),      # CVE-2023-32700: kabuk yasağı atlatılır
+    ((1, 16, 0), "lualatex", False),  # kullanıcı seçse de
+    (None, "auto", False),            # sürüm okunamadı (K4)
+    (None, "lualatex", False),
+    ((1, 17, 0), "auto", False),      # os.remove/lfs proje dışına yazar; belge seçtiremez
+    ((1, 17, 0), "lualatex", True),   # kullanıcının açık seçimi: uyarıyla
+    ((1, 18, 0), "auto", True),
+    ((1, 25, 7), "lualatex", True),
+])
+def test_l04_old_luatex_is_refused(tmp_path: Path, monkeypatch, version, engine, allowed):
+    """L-04: LuaTeX sürümüne bakılmıyordu; < 1.17'de belge `-no-shell-escape`'i atlatıp komut
+    çalıştırabilir, < 1.18'de `os.remove`/`lfs.chdir` proje klasörü dışında çalışır."""
+    _write(tmp_path, {"main.tex": "% !TEX program = lualatex\n" + DOC})
+    monkeypatch.setattr(latex._Runner, "tool", lambda self, name: tmp_path / f"{name}.exe")
+    monkeypatch.setattr(engines, "luatex_version", lambda exe: version)
+    started = []
+
+    def fake_run(self, exe, args, label, env=None):
+        started.append(exe)
+        raise _TexStarted
+
+    monkeypatch.setattr(latex._Runner, "run", fake_run)
+    monkeypatch.setattr(latex, "_convert_eps", lambda *a: [])
+    expected = _TexStarted if allowed else TooliaError
+    with pytest.raises(expected) as e:
+        latex.compile_project(tmp_path, tmp_path / "main.tex", tmp_path / "out.pdf",
+                              tex=tmp_path / "pdflatex.exe", engine=engine)
+    if allowed:
+        assert started and started[0].stem == "lualatex"
+    else:
+        assert not started
+        assert "LuaTeX" in str(e.value)
+
+
+@pytest.mark.parametrize(("version", "warns"), [((1, 16, 0), True), ((1, 17, 0), True),
+                                                (None, True), ((1, 18, 0), False)])
+def test_l04_old_luatex_warns_in_settings(tmp_path: Path, monkeypatch, version, warns):
+    pdflatex = tmp_path / "pdflatex.exe"
+    for name in ("pdflatex", "xelatex", "lualatex", "kpsewhich"):
+        (tmp_path / f"{name}.exe").write_bytes(b"MZ")
+    monkeypatch.setattr(engines, "find_tex", lambda override="": pdflatex)
+    monkeypatch.setattr(engines, "latex_engine_path", lambda tex, name: tmp_path / f"{name}.exe")
+    monkeypatch.setattr(engines, "_run", lambda args: "sfrm1000.pfb" if "kpsewhich" in args[0]
+                        else "")
+    monkeypatch.setattr(engines, "luatex_version", lambda exe: version)
+    st = engines.detect_latex(Settings())
+    assert st.ok  # pdflatex ve xelatex çalışır
+    assert any("LuaTeX" in w for w in st.warnings) is warns
+
+
 def test_l06_biber_output_paths_are_fixed(tmp_path: Path, monkeypatch):
     """L-06: biber'in çıktı klasörü ve günlüğü de komut satırında sabit."""
     _write(tmp_path, {"main.bcf": '<bcf:controlfile xmlns:bcf="https://sourceforge.net/'

@@ -41,6 +41,11 @@ class CorruptMetaError(FileNotInStoreError):
     """meta.json okunuyor ama içeriği bozuk (yarım yazılmış, elle değiştirilmiş...)."""
 
 
+class FileInUseError(TooliaError):
+    def __init__(self) -> None:
+        super().__init__("Bu dosya şu an çalışan bir işlemde kullanılıyor.")
+
+
 class UploadTooLargeError(TooliaError):
     def __init__(self, limit_mb: int) -> None:
         size = f"{limit_mb / 1024:g} GB" if limit_mb >= 1024 else f"{limit_mb} MB"
@@ -336,8 +341,14 @@ class FileStore:
             return meta
 
     def delete(self, file_id: str) -> None:
-        shutil.rmtree(self._dir(file_id), ignore_errors=True)
+        """Dosyayı siler. Görünmeyen (başkasının) dosya `FileNotInStoreError`, bir işin
+        kullandığı dosya `FileInUseError`. Denetim ve silme aynı kilitte: arada bir iş dosyayı
+        alamaz (`hold`) (GUVENLIK_DENETIM_RAPORU.md, M-03)."""
         with self._lock:
+            self.get(file_id)
+            if self._busy.get(file_id, 0) > 0:
+                raise FileInUseError()
+            shutil.rmtree(self._dir(file_id), ignore_errors=True)
             self._accessed.pop(file_id, None)
 
     # --- temizlikten koruma ---

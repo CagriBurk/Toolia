@@ -209,7 +209,7 @@ def test_restart_moves_to_new_port_and_keeps_window(tmp_path, monkeypatch):
     t.start()
     assert wait_until(lambda: windows, 30), "pencere açılmadı"
     old_url = windows[0][0]
-    with httpx.Client(base_url=old_url, timeout=10) as c:
+    with httpx.Client(base_url=old_url, timeout=10, headers={"Origin": old_url}) as c:
         c.get("/api/session")
         assert c.get("/api/settings").json()["restart_available"] is True
         assert c.put("/api/settings", json={"port": new_port}).status_code == 200
