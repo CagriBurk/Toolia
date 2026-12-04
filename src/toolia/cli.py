@@ -492,6 +492,32 @@ def excel(
     _done(r.output)
 
 
+@app.command("pdf-md")
+@friendly_errors
+def pdf_md(
+    pdf: InPdf,
+    cikti: OutOpt = None,
+    sayfalar: Annotated[str, typer.Option("--sayfalar", help="Boş = hepsi")] = "",
+    gorselsiz: Annotated[
+        bool, typer.Option("--gorselsiz", help="Gömülü görselleri çıkarma (yalnızca .md)")
+    ] = False,
+    sifre: PwOpt = None,
+) -> None:
+    """PDF'i yapılandırılmış Markdown'a (.md veya görsellerle .zip) çevirir."""
+    from toolia.convert.to_markdown import pdf_to_markdown
+
+    r = pdf_to_markdown(
+        pdf,
+        cikti or _beside(pdf, ".md"),
+        spec=sayfalar,
+        extract_images=not gorselsiz,
+        password=sifre,
+    )
+    for w in r.warnings:
+        typer.secho(f"Uyarı: {w}", fg="yellow")
+    _done(r.output)
+
+
 @app.command()
 @friendly_errors
 def md(

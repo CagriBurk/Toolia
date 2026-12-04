@@ -32,6 +32,7 @@ export const TARGET_LABEL: Record<string, string> = {
   ".csv": "CSV",
   ".pptx": "PowerPoint (.pptx)",
   ".odp": "OpenDocument sunum (.odp)",
+  ".md": "Markdown (.md)",
 };
 
 const BG_PRESETS = [
@@ -55,6 +56,7 @@ const MAX_MAX_SIDE = 16000;
 const TARGET_HINT: Record<string, string> = {
   ".csv": "CSV'ye yalnız ilk çalışma sayfasının değerleri yazılır; biçim ve formüller kaybolur.",
   ".txt": "Düz metne yalnız yazı aktarılır; biçim, tablo düzeni ve resimler kaybolur.",
+  ".md": "Başlıklar, tablolar, listeler ve kod blokları Markdown'a aktarılır; gömülü görseller varsa ZIP paketi oluşur.",
 };
 
 const FAMILY_NOUN: Record<string, string> = { image: "resim", word: "metin belgesi", sheet: "tablo", slides: "sunu" };
@@ -62,7 +64,7 @@ const FAMILY_NOUN: Record<string, string> = { image: "resim", word: "metin belge
 // Saydam alan taşıyabilen resimler: JPG'e giderken arka plan rengiyle doldurulur.
 const MAY_HAVE_ALPHA = [".png", ".webp", ".gif", ".tif", ".tiff", ".heic", ".heif"];
 const LOSSY = [".jpg", ".webp"];
-const PDF_TARGETS = [".png", ".jpg", ".docx", ".xlsx"];
+const PDF_TARGETS = [".png", ".jpg", ".docx", ".xlsx", ".md"];
 
 /** Ortak hedef çıkmadığında neden çıkmadığını söyler (yoksa null). */
 export function noTargetReason(names: string[]): string | null {
@@ -138,11 +140,12 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
   const [mergePdf, setMergePdf] = useState(false);
   const [pdfa, setPdfa] = useState(false);
   const [outName, setOutName] = useState("");
-  // PDF → Resim / Word / Excel
+  // PDF → Resim / Word / Excel / Markdown
   const [dpi, setDpi] = useState(150);
   const [spec, setSpec] = useState("");
   const [excelLayout, setExcelLayout] = useState("tek");
   const [excelNumbers, setExcelNumbers] = useState(true);
+  const [mdExtractImages, setMdExtractImages] = useState(true);
 
   const job = useJob();
   const lo = engines?.engines.find((e) => e.key === "libreoffice");
@@ -185,6 +188,7 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
   const isPdfToImg = !!singlePdf && (target === ".png" || target === ".jpg");
   const isPdfToWord = !!singlePdf && target === ".docx";
   const isPdfToExcel = !!singlePdf && target === ".xlsx";
+  const isPdfToMd = !!singlePdf && target === ".md";
 
   const parsedCustom = /^\d+$/.test(customMaxSide.trim()) ? Number(customMaxSide.trim()) : NaN;
   const customValid =
@@ -262,6 +266,16 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
       });
       return;
     }
+    if (singlePdf && isPdfToMd) {
+      void job.start({
+        type: "pdf_to_md",
+        file: singlePdf.id,
+        pages: spec,
+        extract_images: mdExtractImages,
+        passwords: passwords.forFiles([singlePdf.id]),
+      });
+      return;
+    }
     void job.start({
       type: "convert",
       files: files.map((f) => f.id),
@@ -274,7 +288,7 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
 
   const sideNote = needsLo
     ? t("Office belgeleri LibreOffice ile çevrilir; karmaşık sayfalarda küçük düzen farkları olabilir. Uyumsuz ya da bozuk bir dosya diğerlerini durdurmaz; hata olarak bildirilir.")
-    : singlePdf && (isPdfToWord || isPdfToExcel)
+    : singlePdf && (isPdfToWord || isPdfToExcel || isPdfToMd)
       ? t("Taranmış (fotoğraf gibi) PDF'lerde metin yoktur; önce OCR ile metni tanıman gerekir.")
       : isImgToPdf
         ? t("Her resim bir sayfa olarak tek PDF'te birleştirilir. Sırayı listeden sürükleyerek değiştirebilirsin.")
@@ -537,8 +551,8 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
                   </div>
                 )}
 
-                {/* PDF → Word / Excel seçenekleri */}
-                {(isPdfToWord || isPdfToExcel) && (
+                {/* PDF → Word / Excel / Markdown seçenekleri */}
+                {(isPdfToWord || isPdfToExcel || isPdfToMd) && (
                   <div className="fields">
                     <label className="field">
                       {t("Sayfalar")}
@@ -559,6 +573,12 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
                   <label className="check">
                     <input type="checkbox" checked={excelNumbers} onChange={(e) => setExcelNumbers(e.target.checked)} />
                     {t("Sayıları sayıya çevir (1.234,56 → toplanabilir sayı)")}
+                  </label>
+                )}
+                {isPdfToMd && (
+                  <label className="check">
+                    <input type="checkbox" checked={mdExtractImages} onChange={(e) => setMdExtractImages(e.target.checked)} />
+                    {t("Görselleri de çıkar (ZIP paketi)")}
                   </label>
                 )}
               </>
