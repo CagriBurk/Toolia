@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from toolia import engines
 from toolia.api import app as app_module
 from toolia.api import routes_jobs
+from toolia.api.security import COOKIE
 from toolia.jobs import workers
 from toolia.jobs.manager import LIMITS, Job, JobManager
 from toolia.jobs.models import ConvertRequest, OcrRequest, OfficeToPdfRequest
@@ -214,7 +215,10 @@ def test_sse_emits_final_done_event_when_job_finishes_mid_iteration(
             async def not_disconnected() -> bool:
                 return False
 
-            fake_req = SimpleNamespace(app=app, is_disconnected=not_disconnected)
+            # Akış her turda oturumu yeniden denetler (M-03): bu bilgisayarın oturumu verilir.
+            fake_req = SimpleNamespace(app=app, is_disconnected=not_disconnected,
+                                       cookies={COOKIE: app.state.sessions.local},
+                                       client=SimpleNamespace(host="127.0.0.1"))
             resp = await routes_jobs.events(fake_req, job.id)  # type: ignore[arg-type]
             chunks: list[dict] = []
             async for chunk in resp.body_iterator:
