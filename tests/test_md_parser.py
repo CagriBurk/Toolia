@@ -100,9 +100,9 @@ def test_heading_wikilinks_render_as_anchor_links():
         "[[#Ödev 2: Işık]] ve [[#Ödev 2: Işık|Ödeve git]] ve [[#Ödev 2: Işık-2|İkinci]]"
     )
     html = body(src)
-    assert '<a class="wikilink" href="#odev-2-isik">Ödev 2: Işık</a>' in html
-    assert '<a class="wikilink" href="#odev-2-isik">Ödeve git</a>' in html
-    assert '<a class="wikilink" href="#odev-2-isik-2">İkinci</a>' in html
+    assert '<a class="internal-link" href="#odev-2-isik">Ödev 2: Işık</a>' in html
+    assert '<a class="internal-link" href="#odev-2-isik">Ödeve git</a>' in html
+    assert '<a class="internal-link" href="#odev-2-isik-2">İkinci</a>' in html
 
 
 def test_ai_latex_delimiters_normalized_outside_code():
@@ -162,7 +162,7 @@ def test_missing_image_and_note_embed_warn(tmp_path):
     r = parse_markdown("![[yok.png]]\n\n![[Başka not]]\n\n![x](yok2.jpg)", base_dir=tmp_path)
     assert r.warnings == [
         "Resim bulunamadı: yok.png",
-        "Not/dosya gömme henüz desteklenmiyor: ![[Başka not]]",
+        "Gömülü not bulunamadı: ![[Başka not]]",
         "Resim bulunamadı: yok2.jpg",
     ]
 
@@ -293,4 +293,4 @@ def test_heading_with_inline_math_matches_wikilink():
     assert len(r.headings) == 1
     hid = r.headings[0].id
     assert f'<h1 id="{hid}">' in r.body_html
-    assert f'<a class="wikilink" href="#{hid}">Bölüm $x$ Başlık</a>' in r.body_html
+    assert f'<a class="internal-link" href="#{hid}">Bölüm $x$ Başlık</a>' in r.body_html

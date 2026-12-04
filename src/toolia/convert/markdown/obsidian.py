@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 from collections.abc import Callable
 
 from markdown_it import MarkdownIt
@@ -225,6 +226,8 @@ def _callout_rule(state: StateCore) -> None:
 # --- Satır içi kurallar -----------------------------------------------------------------
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"}
+NOTE_EXTS = {".md", ".markdown"}
+_TR_ASCII = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛ", "cgiosuCGIOSUaiuAIU")
 _WIKI = re.compile(r"(!?)\[\[([^\[\]\n|]+?)(?:\|([^\[\]\n]*))?\]\]")
 
 
@@ -286,6 +289,12 @@ def _tag_rule(state: StateInline, silent: bool) -> bool:
 # Not: add_render_rule fonksiyonları renderer'a bağlar; ilk parametre `self` olur.
 
 
+def _default_slugify(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).translate(_TR_ASCII).lower()
+    text = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    return text or "baslik"
+
+
 def _render_link(tokens, idx, slug_func: Callable[[str], str] | None = None) -> str:
     meta = tokens[idx].meta
     target: str = meta["target"]
@@ -297,10 +306,11 @@ def _render_link(tokens, idx, slug_func: Callable[[str], str] | None = None) -> 
     else:
         text = note or heading
     if sep and not note:
-        heading_name = heading.strip()
-        if heading_name and not heading_name.startswith("^") and slug_func is not None:
-            slug = slug_func(re.sub(r"\$+[^$]+\$+", "", heading_name))
-            return f'<a class="wikilink" href="#{html.escape(slug)}">{html.escape(text)}</a>'
+        heading_name = heading.rsplit("#", 1)[-1].strip()
+        if heading_name and not heading_name.startswith("^"):
+            fn = slug_func or _default_slugify
+            slug = fn(re.sub(r"\$+[^$]+\$+", "", heading_name))
+            return f'<a class="internal-link" href="#{html.escape(slug)}">{html.escape(text)}</a>'
     return f'<span class="wikilink">{html.escape(text)}</span>'
 
 

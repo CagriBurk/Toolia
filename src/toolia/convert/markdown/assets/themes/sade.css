@@ -13,4 +13,4 @@
   --code-bg: #f6f6f6;
 }
 h1, h2, h3 { font-weight: 600; }
-.callout { background: none; }
+.callout, .embedded-note { background: none; }

@@ -59,6 +59,9 @@ pre.code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
+  break-inside: auto;
+  orphans: 3;
+  widows: 3;
 }
 pre.code code { background: none; padding: 0; font-size: inherit; }
 
@@ -66,11 +69,20 @@ table {
   border-collapse: collapse;
   margin: 0.6em 0 1em;
   font-size: 0.92em;
+  width: 100%;
   max-width: 100%;
+  table-layout: auto;
+  overflow-wrap: break-word;
 }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
-th, td { border: 1px solid var(--rule); padding: 0.3em 0.55em; vertical-align: top; }
+th, td {
+  border: 1px solid var(--rule);
+  padding: 0.3em 0.55em;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
 th { background: var(--code-bg); text-align: left; font-weight: 600; }
 
 blockquote {
@@ -111,9 +123,19 @@ del { color: var(--muted); }
   border-radius: 4px;
   padding: 0.55em 0.9em;
   margin: 0.9em 0;
+  break-inside: auto;
+  orphans: 2;
+  widows: 2;
+}
+.callout-title {
+  font-weight: 650;
+  color: var(--c);
+  margin-bottom: 0.3em;
+  font-family: var(--heading-font);
+  break-after: avoid;
   break-inside: avoid;
 }
-.callout-title { font-weight: 650; color: var(--c); margin-bottom: 0.3em; font-family: var(--heading-font); }
+.callout > :first-child { break-after: avoid; }
 .callout > :last-child { margin-bottom: 0; }
 .callout-cyan { --c: #0e7490; --c-bg: #ecfafd; }
 .callout-teal { --c: #0f766e; --c-bg: #ecfdf8; }
@@ -124,13 +146,77 @@ del { color: var(--muted); }
 .callout-purple { --c: #7e22ce; --c-bg: #f8f1fe; }
 .callout-gray { --c: #57534e; --c-bg: #f5f5f4; }
 
-.wikilink { color: var(--accent); }
+.wikilink, .internal-link { color: var(--accent); }
+.internal-link { text-decoration: none; }
+.internal-link:hover { text-decoration: underline; }
 .tag { color: var(--accent); font-size: 0.88em; }
 .missing, .embed-note {
   color: #b91c1c;
   border: 1px dashed #b91c1c;
   padding: 0 0.3em;
   font-size: 0.85em;
+}
+.embedded-note {
+  margin: 0.9em 0;
+  padding: 0.55em 0.95em;
+  border-left: 3px solid var(--accent);
+  background: var(--code-bg);
+  border-radius: 0 4px 4px 0;
+  break-inside: auto;
+}
+.embedded-note-title {
+  font-family: var(--heading-font);
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 0.4em;
+  break-after: avoid;
+}
+.embedded-note > :last-child { margin-bottom: 0; }
+
+/* Mermaid diyagramları */
+.mermaid, .mermaid-diagram {
+  display: block;
+  margin: 0.9em 0;
+  text-align: center;
+  break-inside: avoid;
+}
+.mermaid svg, .mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+  display: inline-block;
+}
+.mermaid-error {
+  display: block;
+  text-align: left;
+  margin: 0.8em 0;
+  padding: 0.6em 0.8em;
+  border: 1px solid #b91c1c;
+  border-left: 4px solid #b91c1c;
+  border-radius: 4px;
+  background: #fef2f2;
+  color: #7f1d1d;
+  font-family: var(--mono-font);
+  font-size: 0.82em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  break-inside: auto;
+}
+.mermaid-error-msg {
+  font-family: var(--heading-font);
+  font-weight: 600;
+  color: #b91c1c;
+  margin-bottom: 0.35em;
+  break-after: avoid;
+}
+.mermaid-error pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mermaid-error code { background: none; padding: 0; color: inherit; }
+
+@media print {
+  pre.code, .callout, .embedded-note { break-inside: auto; }
+  .callout-title, .embedded-note-title { break-after: avoid; }
+  table { width: 100%; max-width: 100%; overflow-wrap: break-word; }
+  th, td { overflow-wrap: break-word; }
 }
 .task-list-item { list-style: none; }
 .task-list-item-checkbox { margin: 0 0.45em 0 -1.4em; vertical-align: middle; }
