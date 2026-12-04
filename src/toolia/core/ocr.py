@@ -166,7 +166,7 @@ def ocr(src: Path, output: Path, *, mode: Mode = "skip", langs: Sequence[str] = 
         page_count = doc.page_count
         encrypted = doc.is_encrypted or bool(password)
 
-    with tempfile.TemporaryDirectory(prefix="pa-ocr-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="pa-ocr-", ignore_cleanup_errors=True) as tmp:
         work = src
         if encrypted:  # OCRmyPDF şifreli dosyayı açmaz: önce şifresiz kopya
             import pikepdf

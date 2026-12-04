@@ -563,6 +563,8 @@ def latex(
         "bulunur)")] = None,
     motor: Annotated[str, typer.Option(
         "--motor", help="auto, pdflatex, xelatex ya da lualatex")] = "auto",
+    cevrimdisi: Annotated[bool, typer.Option(
+        "--cevrimdisi", help="Çevrimdışı derle (eksik paket indirme)")] = False,
     config: ConfigOpt = None,
 ) -> None:
     """LaTeX'i PDF'e derler (MiKTeX / TeX Live). .tex dosyası kendi klasöründe
@@ -605,7 +607,8 @@ def latex(
         out = cikti or (default if main.with_suffix(".pdf") == default else unique_path(default))
         result = compile_project(root, main, out, tex=status.path, engine=motor,
                                  on_progress=lambda _f, m: typer.echo(f"  {m}"),
-                                 ghostscript=engines.detect_ghostscript(settings).path)
+                                 ghostscript=engines.detect_ghostscript(settings).path,
+                                 offline=cevrimdisi)
     typer.echo(f"Yazıldı: {out} ({result.engine}, ana dosya {result.main})")
     for w in notes + result.warnings:
         typer.secho(f"  uyarı: {w}", fg="yellow")
@@ -683,6 +686,9 @@ def donustur(
     kalite: Annotated[int, typer.Option(min=1, max=100, help="JPG / WEBP kalitesi")] = 90,
     arka_plan: Annotated[str, typer.Option(
         "--arka-plan", help="Saydam resim JPG'e çevrilirken arka plan (#rrggbb)")] = "#ffffff",
+    maks_kenar: Annotated[int | None, typer.Option(
+        "--maks-kenar", "--max-side", min=64, max=16000,
+        help="Resmin uzun kenar sınırı (piksel, 64–16000; küçük resimler büyütülmez)")] = None,
     config: ConfigOpt = None,
 ) -> None:
     """Resim ↔ resim ve Office ↔ Office biçim dönüştürme. Bozuk dosya diğerlerini durdurmaz."""
@@ -691,7 +697,7 @@ def donustur(
     from toolia.formats import (
         ALL_CONVERT_TARGETS,
         RASTER_IMAGE_EXTS,
-        convert_targets,
+        family_targets,
         same_format,
     )
 
@@ -707,10 +713,10 @@ def donustur(
     for src in dosyalar:
         ext = src.suffix.lower()
         # Gönder menüsünde karışık seçim olağan: zaten hedef biçimdeki dosya hata değil.
-        if same_format(ext) == target:
+        if same_format(ext) == target and not (ext in RASTER_IMAGE_EXTS and maks_kenar is not None):
             typer.echo(f"Atlandı (zaten {target.lstrip('.').upper()}): {src.name}")
             continue
-        if target not in convert_targets(ext):
+        if target not in family_targets(ext):
             failed += 1
             typer.secho(f"Hata: '{src.name}' {target.lstrip('.').upper()} biçimine çevrilemez.",
                         fg="red", err=True)
@@ -721,7 +727,7 @@ def donustur(
 
             try:
                 notes = convert_image(src, out, target=target, quality=kalite,
-                                      background=arka_plan)
+                                      background=arka_plan, max_side=maks_kenar)
             except TooliaError as e:
                 failed += 1
                 typer.secho(f"Hata: {e}", fg="red", err=True)
@@ -798,6 +804,34 @@ def filigran(
     for w in warnings:
         typer.secho(f"Uyarı: {w}", fg="yellow")
     _done(output)
+
+
+@app.command()
+@friendly_errors
+def kitapcik(
+    pdf: InPdf,
+    cikti: OutOpt = None,
+    kagit: Annotated[str, typer.Option(help="A4, A5, A3, A2, A1, A0, Letter, Legal")] = "A4",
+    ciltleme: Annotated[str, typer.Option(help="sol (soldan sağa) veya sag (sağdan sola)")]
+    = "sol",
+    kenar: Annotated[float, typer.Option(help="Kenar boşluğu (mm)")] = 6,
+    aralik: Annotated[float, typer.Option(help="Sayfalar arası boşluk (mm)")] = 4,
+    cerceve: Annotated[bool, typer.Option(
+        "--cerceve", help="Her sayfa hücresinin etrafına ince çerçeve çiz")] = False,
+    sayfalar: Annotated[str, typer.Option(help="Yalnızca bu sayfalar (boş = hepsi)")] = "",
+    sifre: PwOpt = None,
+) -> None:
+    """Sırt dikişli çift yüzlü kitapçık dizilimi (yazdırırken kısa kenardan çevir)."""
+    from toolia.core.layout import booklet_pdf
+
+    out = cikti or _default_output(pdf, "kitapcik")
+    _done(_keeping(
+        pdf, sifre,
+        lambda: booklet_pdf(
+            pdf, out, spec=sayfalar, paper=kagit, binding=ciltleme,
+            margin_mm=kenar, gap_mm=aralik, border=cerceve, password=sifre,
+        ),
+    ))
 
 
 @app.command("sayfa-no")

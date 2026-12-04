@@ -32,8 +32,24 @@ log = logging.getLogger("toolia.jobs")
 # Aynı anda en fazla kaç tane: tarayıcı/LibreOffice/OCR bellek ve işlemci yer. LaTeX
 # derlemeleri MiKTeX paket veritabanı / biber önbellek kilitlerine, motor kurulumları da
 # winget'e birlikte çarpmasın diye tek tek çalışır.
-LIMITS = {"md_to_pdf": 1, "office_to_pdf": 1, "convert": 1, "ocr": 1, "compress": 2,
-          "tex_to_pdf": 1, "install_engine": 1}
+LIMITS = {
+    "md_to_pdf": 1,
+    "office_to_pdf": 1,
+    "convert": 1,
+    "ocr": 1,
+    "compress": 2,
+    "tex_to_pdf": 1,
+    "install_engine": 1,
+    "pdf_to_word": 1,
+    "pdf_to_excel": 1,
+    "pdf_to_images": 1,
+}
+# Aynı dış motoru (LibreOffice) kullanan türler tek iş parçacıklı ortak havuzu paylaşır.
+SHARED_POOLS = {
+    "office_to_pdf": "libreoffice",
+    "convert": "libreoffice",
+}
+DONE_STATUSES = frozenset({"bitti", "hata", "iptal"})
 GENERAL_WORKERS = 4
 KEEP_JOBS = 200  # bellekte ve diskte tutulan en fazla kayıt
 # Bir sahibin (bu bilgisayar ya da eşleşmiş bir cihaz) aynı anda bitmemiş en fazla iş sayısı
@@ -70,7 +86,7 @@ class Job:
 
     @property
     def done(self) -> bool:
-        return self.status in ("bitti", "hata", "iptal")
+        return self.status in DONE_STATUSES
 
     def to_dict(self) -> dict:
         # Eşzamanlı worker mutasyonlarına karşı kopyalar
@@ -102,7 +118,7 @@ class Job:
         return d
 
 
-_JOB_FIELDS = {f.name for f in fields(Job)}
+_JOB_FIELDS = {f.name for f in fields(Job) if not f.name.startswith("_")}
 
 
 def request_summary(request: dict) -> dict:
@@ -126,8 +142,20 @@ class JobManager:
         self.dir = Path(settings.jobs_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="is")
-        self._limited = {t: ThreadPoolExecutor(max_workers=n, thread_name_prefix=f"is-{t}")
-                         for t, n in LIMITS.items()}
+        shared: dict[str, ThreadPoolExecutor] = {}
+        self._limited: dict[str, ThreadPoolExecutor] = {}
+        for t, n in LIMITS.items():
+            group = SHARED_POOLS.get(t)
+            if group is not None:
+                if group not in shared:
+                    shared[group] = ThreadPoolExecutor(
+                        max_workers=n, thread_name_prefix=f"is-{group}"
+                    )
+                self._limited[t] = shared[group]
+            else:
+                self._limited[t] = ThreadPoolExecutor(
+                    max_workers=n, thread_name_prefix=f"is-{t}"
+                )
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
         self._cancel: dict[str, threading.Event] = {}
@@ -150,24 +178,48 @@ class JobManager:
                 log.warning("Bozuk iş kaydı atlandı: %s (%s)", f.name, e)
                 continue
             if not job.done:  # önceki çalıştırmada yarım kalmış
-                job.status, job.error = "hata", "Sunucu iş bitmeden kapandı."
+                job.error = "Sunucu iş bitmeden kapandı."
                 job.finished = job.finished or time.time()
+                job.status = "hata"
                 self._persist(job)
             self._jobs[job.id] = job
 
+    def snapshot(self, job: Job) -> dict:
+        """İşin kilit altında tutarlı anlık görüntüsünü (`to_dict`) döndürür."""
+        with self._lock:
+            return job.to_dict()
+
+    def view(self, job: Job) -> dict:
+        """İşin kilit altında tutarlı API görüntüsünü (`view`) döndürür."""
+        with self._lock:
+            return job.view()
+
     def _persist(self, job: Job) -> None:
         path = self.dir / f"{job.id}.json"
-        tmp = path.with_suffix(".tmp")
+        tmp = self.dir / f"{job.id}.{uuid.uuid4().hex[:8]}.tmp"
+        data = self.snapshot(job)
         try:
-            tmp.write_text(json.dumps(job.to_dict(), ensure_ascii=False), encoding="utf-8")
-            tmp.replace(path)
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            for attempt in range(5):
+                try:
+                    tmp.replace(path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.01)
         except OSError:  # kayıt yazılamadı (disk dolu?): iş yine de bellekte doğru durumda
+            tmp.unlink(missing_ok=True)
             log.exception("İş kaydı yazılamadı: %s", job.id)
 
     def _update(self, job: Job, persist: bool = False, **changes) -> None:
         with self._lock:
+            # `status` en sona yazılır: yarı güncellenmiş "bitti" + boş `outputs` görülmesin.
+            status = changes.pop("status", None)
             for k, v in changes.items():
                 setattr(job, k, v)
+            if status is not None:
+                job.status = status
             job.rev += 1
         if persist:
             self._persist(job)
@@ -221,33 +273,45 @@ class JobManager:
         return job
 
     def get(self, job_id: str) -> Job:
-        job = self._jobs.get(job_id)
-        if job is None or not access.can_see(job.owner):
+        with self._lock:
+            job = self._jobs.get(job_id)
+            owner = job.owner if job is not None else None
+        if job is None or not access.can_see(owner):
             raise TooliaError("İş bulunamadı.")
         return job
 
     def list(self, limit: int = 50) -> list[Job]:
-        jobs = sorted((j for j in self._jobs.values() if access.can_see(j.owner)),
+        with self._lock:
+            snapshot = list(self._jobs.values())
+        jobs = sorted((j for j in snapshot if access.can_see(j.owner)),
                       key=lambda j: j.created, reverse=True)
         return jobs[:limit]
 
     def cancel(self, job_id: str) -> Job:
         job = self.get(job_id)
-        event = self._cancel.get(job_id)
-        if not job.done and event is not None:
-            event.set()
-            with self._lock:
-                pending = job.status == "bekliyor"
-            if pending:
-                self._update(job, True, status="iptal", finished=time.time(),
-                             message="İptal edildi")
+        persist = False
+        with self._lock:
+            event = self._cancel.get(job_id)
+            if not job.done and event is not None:
+                event.set()
+                if job.status == "bekliyor":
+                    job.finished = time.time()
+                    job.message = "İptal edildi"
+                    job.status = "iptal"
+                    job.rev += 1
+                    persist = True
+        if persist:
+            self._persist(job)
         return job
 
     def wait(self, job_id: str, timeout: float = 120) -> Job:
         """Testler ve komut satırı için: iş bitene kadar bekler."""
         end = time.time() + timeout
         job = self.get(job_id)
-        while not job.done and time.time() < end:
+        while time.time() < end:
+            with self._lock:
+                if job.done:
+                    return job
             time.sleep(0.05)
         return job
 
@@ -255,22 +319,32 @@ class JobManager:
         """Sunucu kapanıyor: bekleyenler iptal, çalışanların alt süreçleri (LibreOffice, OCR,
         tarayıcı) öldürülür; öksüz süreç kalmaz."""
         self._closing = True
-        for event in list(self._cancel.values()):
+        with self._lock:
+            events = list(self._cancel.values())
+        for event in events:
             event.set()
-        for pool in [self._pool, *self._limited.values()]:
+        for pool in {self._pool, *self._limited.values()}:
             pool.shutdown(wait=False, cancel_futures=True)
         killed = proc.kill_all()
         if killed:
             log.info("Kapanış: %d alt süreç durduruldu", killed)
+        to_release: set[str] = set()
+        to_persist: list[Job] = []
         with self._lock:
             for job in self._jobs.values():
                 if job._held:
-                    self.store.release(job._held)
+                    to_release.update(job._held)
                     job._held = set()
                 if job.status == "bekliyor":
-                    job.status, job.finished = "iptal", time.time()
+                    job.finished = time.time()
                     job.message = "İptal edildi"
+                    job.status = "iptal"
                     job.rev += 1
+                    to_persist.append(job)
+        if to_release:
+            self.store.release(to_release)
+        for job in to_persist:
+            self._persist(job)
 
     # --- çalıştırma ---
 
@@ -281,18 +355,26 @@ class JobManager:
             self._run_as_owner(job, req, held)
 
     def _run_as_owner(self, job: Job, req, held: set[str]) -> None:
-        event = self._cancel.get(job.id) or threading.Event()
+        with self._lock:
+            event = self._cancel.get(job.id) or threading.Event()
         try:
+            cancelled_early = False
             with self._lock:
                 if job.status == "iptal" or event.is_set():
                     if not job.done:
-                        job.status, job.finished = "iptal", time.time()
+                        job.finished = time.time()
                         job.message = "İptal edildi"
+                        job.status = "iptal"
                         job.rev += 1
-                    return
-                job.status, job.started, job.message = "calisiyor", time.time(), "Çalışıyor"
-                job.rev += 1
+                    cancelled_early = True
+                else:
+                    job.started = time.time()
+                    job.message = "Çalışıyor"
+                    job.status = "calisiyor"
+                    job.rev += 1
             self._persist(job)
+            if cancelled_early:
+                return
 
             def report(progress: float, message: str = "") -> None:
                 if event.is_set():
@@ -313,9 +395,9 @@ class JobManager:
             with self._lock:
                 to_release = set(job._held)
                 job._held = set()
+                self._cancel.pop(job.id, None)
             if to_release:
                 self.store.release(to_release)
-            self._cancel.pop(job.id, None)
 
     def _fail(self, job: Job, e: BaseException, event: threading.Event) -> None:
         now = time.time()

@@ -159,7 +159,7 @@ def compress(src: Path, output: Path, level: Level = "dengeli", *, password: str
     warnings: list[str] = []
     use_gs = level == "guclu" and ghostscript
     mu_share = 0.5 if use_gs else 1.0  # ilerleme çubuğunda PyMuPDF'in payı
-    with tempfile.TemporaryDirectory(prefix="pa-sik-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="pa-sik-", ignore_cleanup_errors=True) as tmp:
         candidates: list[tuple[Path, str]] = []
         mu = Path(tmp) / "mu.pdf"
         _pymupdf(src, mu, level, password, lambda f, m: say(f * mu_share, m))

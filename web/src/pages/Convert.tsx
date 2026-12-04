@@ -5,12 +5,13 @@ import InstallLibreOffice from "../components/InstallLibreOffice";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
+import QualityPreview from "../components/QualityPreview";
 import SortableList from "../components/SortableList";
 import { useFiles, useJob, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, navigate, type Route } from "../router";
-import { ACCEPT, commonConvertTargets, convertFamily, convertTargets, lowerExt, PAPERS, sameFormat } from "../tools";
+import { ACCEPT, commonConvertTargets, convertFamily, convertTargets, familyTargets, lowerExt, PAPERS, sameFormat } from "../tools";
 
 const KINDS: FileMeta["kind"][] = ["image", "office", "html", "text", "pdf"];
 const UNIVERSAL_ACCEPT = [ACCEPT.convert, ACCEPT.pdf, ".html,.htm,.txt"].join(",");
@@ -38,6 +39,17 @@ const BG_PRESETS = [
   { color: "#000000", label: "Siyah" },
   { color: "#f3f4f6", label: "Açık gri" },
 ];
+
+type SizePreset = "none" | "1920" | "1600" | "1280" | "custom";
+const SIZE_PRESETS: { value: SizePreset; label: string; translate?: boolean }[] = [
+  { value: "none", label: "Değiştirme", translate: true },
+  { value: "1920", label: "1920 px" },
+  { value: "1600", label: "1600 px" },
+  { value: "1280", label: "1280 px" },
+  { value: "custom", label: "Özel", translate: true },
+];
+const MIN_MAX_SIDE = 64;
+const MAX_MAX_SIDE = 16000;
 
 // Bilgi kaybettiren hedefler için kısa uyarı.
 const TARGET_HINT: Record<string, string> = {
@@ -70,12 +82,19 @@ export function alreadyNote(names: string[], target: string): string | null {
 }
 
 /** Evrensel hedef listesi: resim → resim/PDF, Office/HTML/TXT → aynı aile/PDF, tek PDF → resim/Word/Excel. */
-export function universalTargets(files: Pick<FileMeta, "name" | "kind">[]): string[] {
+export function universalTargets(files: Pick<FileMeta, "name" | "kind">[], allowSameImage = false): string[] {
   if (!files.length) return [];
   const all = (...kinds: FileMeta["kind"][]) => files.every((f) => kinds.includes(f.kind));
   const names = files.map((f) => f.name);
   if (all("pdf")) return files.length === 1 ? PDF_TARGETS : [];
-  if (all("image")) return [...commonConvertTargets(names), ".pdf"];
+  if (all("image")) {
+    if (allowSameImage) {
+      const [first, ...rest] = names.map(familyTargets);
+      const common = first.filter((tg) => rest.every((r) => r.includes(tg)));
+      return [...common, ".pdf"];
+    }
+    return [...commonConvertTargets(names), ".pdf"];
+  }
   if (all("office", "html", "text")) {
     const common = all("office") ? commonConvertTargets(names) : [];
     return [...common, ".pdf"];
@@ -109,6 +128,8 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
   // Resim → resim
   const [quality, setQuality] = useState(90);
   const [background, setBackground] = useState("#ffffff");
+  const [sizePreset, setSizePreset] = useState<SizePreset>("none");
+  const [customMaxSide, setCustomMaxSide] = useState("1080");
   // Resim → PDF
   const [pageSize, setPageSize] = useState("A4");
   const [orientation, setOrientation] = useState("otomatik");
@@ -150,12 +171,13 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
   const allImages = files.length > 0 && files.every((f) => f.kind === "image");
   const allOfficeLike = files.length > 0 && files.every((f) => f.kind === "office" || f.kind === "html" || f.kind === "text");
   const singlePdf = files.length === 1 && files[0].kind === "pdf" ? files[0] : null;
+  const singleImage = files.length === 1 && files[0].kind === "image" ? files[0] : null;
   const multiPdf = files.length > 1 && files.every((f) => f.kind === "pdf");
 
-  const targets = universalTargets(files);
+  const resizeEnabled = sizePreset !== "none";
+  const targets = universalTargets(files, resizeEnabled);
   const target = targets.includes(picked) ? picked : (targets[0] ?? "");
   const reason = universalNoTargetReason(files);
-  const already = target === ".pdf" || singlePdf ? null : alreadyNote(names, target);
 
   const isImgToImg = allImages && target !== ".pdf";
   const isImgToPdf = allImages && target === ".pdf";
@@ -163,6 +185,23 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
   const isPdfToImg = !!singlePdf && (target === ".png" || target === ".jpg");
   const isPdfToWord = !!singlePdf && target === ".docx";
   const isPdfToExcel = !!singlePdf && target === ".xlsx";
+
+  const parsedCustom = /^\d+$/.test(customMaxSide.trim()) ? Number(customMaxSide.trim()) : NaN;
+  const customValid =
+    Number.isInteger(parsedCustom) && parsedCustom >= MIN_MAX_SIDE && parsedCustom <= MAX_MAX_SIDE;
+  const customInvalid = isImgToImg && sizePreset === "custom" && !customValid;
+  const activeMaxSide: number | undefined = !isImgToImg
+    ? undefined
+    : sizePreset === "none"
+      ? undefined
+      : sizePreset === "custom"
+        ? customValid
+          ? parsedCustom
+          : undefined
+        : Number(sizePreset);
+
+  const already =
+    target === ".pdf" || singlePdf || (isImgToImg && resizeEnabled) ? null : alreadyNote(names, target);
 
   const needsLo = files.some((f) => f.kind === "office");
   const lossy = isImgToImg && LOSSY.includes(target);
@@ -229,6 +268,7 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
       target,
       ...(lossy && { quality }),
       ...(alpha && { background }),
+      ...(activeMaxSide != null && { max_side: activeMaxSide }),
     });
   };
 
@@ -333,6 +373,49 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
                 {TARGET_HINT[target] && <p className="muted small">{t(TARGET_HINT[target])}</p>}
 
                 {/* Resim → Resim seçenekleri */}
+                {isImgToImg && (
+                  <fieldset className="field plain">
+                    <legend>{t("Uzun kenar sınırı")}</legend>
+                    <div className="segmented seg-track resize-presets" role="group" aria-label={t("Uzun kenar sınırı")}>
+                      {SIZE_PRESETS.map((p) => (
+                        <button
+                          key={p.value}
+                          type="button"
+                          className={sizePreset === p.value ? "on" : undefined}
+                          aria-pressed={sizePreset === p.value}
+                          onClick={() => (setSizePreset(p.value), job.reset())}
+                        >
+                          {p.translate ? t(p.label) : p.label}
+                        </button>
+                      ))}
+                    </div>
+                    {sizePreset === "custom" && (
+                      <div className="resize-custom">
+                        <input
+                          className="input"
+                          type="number"
+                          inputMode="numeric"
+                          min={MIN_MAX_SIDE}
+                          max={MAX_MAX_SIDE}
+                          step={1}
+                          value={customMaxSide}
+                          aria-label={t("Özel uzun kenar (px)")}
+                          aria-invalid={customInvalid || undefined}
+                          onChange={(e) => (setCustomMaxSide(e.target.value), job.reset())}
+                        />
+                        <span className="muted small">px</span>
+                      </div>
+                    )}
+                    <span
+                      className={customInvalid ? "small resize-error" : "small"}
+                      role={customInvalid ? "alert" : undefined}
+                    >
+                      {customInvalid
+                        ? t("64 ile 16000 arasında tam sayı gir.")
+                        : t("Daha büyük resimler orantılı küçültülür; küçük resimler büyütülmez.")}
+                    </span>
+                  </fieldset>
+                )}
                 {(lossy || alpha) && (
                   <div className="fields">
                     {lossy && (
@@ -365,6 +448,15 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
                       </div>
                     )}
                   </div>
+                )}
+                {singleImage && (target === ".jpg" || target === ".webp") && (
+                  <QualityPreview
+                    file={singleImage}
+                    target={target}
+                    quality={quality}
+                    background={alpha ? background : undefined}
+                    maxSide={activeMaxSide}
+                  />
                 )}
 
                 {/* Resim → PDF seçenekleri */}
@@ -478,6 +570,7 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
             rows={[
               [t("Dosya"), filesSummary(files)],
               [t("Hedef"), target ? t(TARGET_LABEL[target]) : "—"],
+              ...(activeMaxSide != null ? ([[t("Uzun kenar"), `${activeMaxSide} px`]] as [string, string][]) : []),
               ...(isPdfToImg ? ([[t("Çözünürlük"), `${dpi} DPI`]] as [string, string][]) : []),
             ]}
             note={sideNote}
@@ -488,7 +581,7 @@ export default function Convert({ route, engines, local, onEnginesChanged }: Pro
                   ? t("{n} dosyayı dönüştür", { n: files.length })
                   : t("Dönüştür")
             }
-            disabled={!files.length || !target || job.running || (lo && !lo.ok && needsLo)}
+            disabled={!files.length || !target || job.running || customInvalid || (lo && !lo.ok && needsLo)}
             busy={job.running}
             done={job.job?.status === "bitti"}
             onRun={run}

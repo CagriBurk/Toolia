@@ -121,13 +121,13 @@ def pdf_to_word(
                 page.sections.extend(raw.parse_section(**settings))
             except Exception:
                 log.exception("PDF → Word: %d. sayfa yapısı çözümlenemedi", page.id + 1)
-                failed.append(page.id + 1)
+                failed.append(page.id)
 
         # 3. aşama: paragraf, tablo, resim.
         start = 0.05 + _ANALYZE
         for n, page in enumerate(pages):
             report(start + _PARSE * n / total, f"Sayfa dönüştürülüyor: {n + 1}/{total}")
-            if (page.id + 1) in failed or page.id in failed or not page.sections:
+            if page.id in failed or not page.sections:
                 continue
             try:
                 page.parse(**settings)
@@ -156,7 +156,9 @@ def pdf_to_word(
 
     warnings = []
     if failed:
-        warnings.append(f"Şu sayfalar dönüştürülemedi ve atlandı: {format_pages(sorted(failed))}.")
+        warnings.append(
+            f"Şu sayfalar dönüştürülemedi ve atlandı: {format_pages(sorted(set(failed)))}."
+        )
     if not has_text:
         warnings.append("Bu PDF'te metin yok (taranmış olabilir): sayfalar Word'e resim olarak "
                         "aktarıldı. Düzenlenebilir yazı için önce OCR yap, sonra yeniden çevir.")

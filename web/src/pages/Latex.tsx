@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { EnginesResponse, FileMeta } from "../api";
+import type { EnginesResponse, FileMeta, Job } from "../api";
 import FilePicker, { FileRow, FilesCard, filesSummary } from "../components/FilePicker";
 import { InstallEngine } from "../components/InstallLibreOffice";
 import JobPanel, { ActionCard } from "../components/JobPanel";
@@ -16,6 +16,60 @@ const ENGINES: [TexEngine, string][] = [
   ["xelatex", "XeLaTeX"],
   ["lualatex", "LuaLaTeX"],
 ];
+
+export interface LatexContextBlock {
+  header: string;
+  lines: { text: string; isError: boolean }[];
+}
+
+const CONTEXT_PREFIX = "Kaynak bağlamı (";
+
+function parseContextBlock(raw: string): LatexContextBlock | null {
+  if (!raw.startsWith(CONTEXT_PREFIX)) return null;
+  const rows = raw.split(/\r?\n/);
+  if (rows.length < 2) return null;
+  const [header, ...rest] = rows;
+  return {
+    header,
+    lines: rest.map((line) => ({ text: line, isError: line.startsWith(">") })),
+  };
+}
+
+/** Hata metni ve uyarılardaki kaynak satır bağlamlarını ayırır; monospace blokta temiz gösterilir. */
+export function splitLatexContexts(job: Job | null): { displayJob: Job | null; contexts: LatexContextBlock[] } {
+  if (!job) return { displayJob: null, contexts: [] };
+  const contexts: LatexContextBlock[] = [];
+
+  let cleanError = job.error;
+  if (cleanError) {
+    const marker = `\n\n${CONTEXT_PREFIX}`;
+    const idx = cleanError.indexOf(marker);
+    if (idx !== -1) {
+      const tail = cleanError.slice(idx + 2);
+      const parsed = tail
+        .split(/\r?\n\r?\n/)
+        .map(parseContextBlock)
+        .filter((b): b is LatexContextBlock => b !== null);
+      if (parsed.length > 0) {
+        contexts.push(...parsed);
+        cleanError = cleanError.slice(0, idx);
+      }
+    }
+  }
+
+  const cleanWarnings: string[] = [];
+  for (const w of job.warnings) {
+    const block = parseContextBlock(w);
+    if (block) contexts.push(block);
+    else cleanWarnings.push(w);
+  }
+
+  if (contexts.length === 0) return { displayJob: job, contexts };
+  return {
+    displayJob: { ...job, error: cleanError, warnings: cleanWarnings },
+    contexts,
+  };
+}
 
 interface Props {
   route: Route;
@@ -39,7 +93,9 @@ export default function Latex({ route, engines, local, onEnginesChanged }: Props
   const [engine, setEngine] = useState<TexEngine>("auto");
   const [main, setMain] = useState("");
   const [name, setName] = useState("");
+  const [offline, setOffline] = useState(false);
   const job = useJob();
+  const { displayJob, contexts } = splitLatexContexts(job.job);
   const tex = engines?.engines.find((e) => e.key === "latex");
   const hasSource = files.some((f) => f.kind === "zip" || f.name.toLowerCase().endsWith(".tex"));
   const hint = mainHint(files);
@@ -130,6 +186,14 @@ export default function Latex({ route, engines, local, onEnginesChanged }: Props
               {t("Çıktı adı")}
               <input className="input" placeholder={t("otomatik")} value={name} onChange={(e) => setName(e.target.value)} />
             </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={offline}
+                onChange={(e) => setOffline(e.target.checked)}
+              />
+              <span>{t("Çevrimdışı derle (eksik paket indirme)")}</span>
+            </label>
           </section>
         </div>
         <aside className="tool-side">
@@ -150,10 +214,33 @@ export default function Latex({ route, engines, local, onEnginesChanged }: Props
                 engine,
                 main: main.trim() || undefined,
                 name: name.trim() || undefined,
+                offline,
               })
             }
           />
-          <JobPanel job={job.job} error={job.error ?? initial.error} />
+          <JobPanel job={displayJob} error={job.error ?? initial.error} />
+          {contexts.length > 0 && (
+            <section className="card latex-context-panel" aria-label={t("Hata satırı bağlamı")}>
+              <h3>{t("Hata satırı bağlamı")}</h3>
+              {contexts.map((ctx, i) => (
+                <div key={`${i}-${ctx.header}`} className="latex-context-item">
+                  <div className="latex-context-head">{ctx.header}</div>
+                  <pre className="latex-context-code">
+                    <code>
+                      {ctx.lines.map((ln, idx) => (
+                        <span
+                          key={idx}
+                          className={ln.isError ? "latex-context-line is-error" : "latex-context-line"}
+                        >
+                          {ln.text}
+                        </span>
+                      ))}
+                    </code>
+                  </pre>
+                </div>
+              ))}
+            </section>
+          )}
         </aside>
       </div>
     </>

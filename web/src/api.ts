@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 
 export type EngineKey = "libreoffice" | "browser" | "tesseract" | "ghostscript" | "latex";
 
@@ -222,6 +222,7 @@ export const api = {
     request<{ ok: boolean; page_count: number }>(`/api/files/${id}/password`, json({ password })),
 
   rawUrl: (id: string, version?: number) => `/api/files/${id}/raw${version ? `?v=${version}` : ""}`,
+  thumbUrl: (id: string, page = 0, w = 120) => `/api/files/${id}/thumb/${page}?w=${w}`,
   downloadUrl: (id: string, version?: number) => `/api/files/${id}/download${version ? `?v=${version}` : ""}`,
   zipUrl: (ids: string[], name = "dosyalar") =>
     `/api/zip?ids=${ids.join(",")}&name=${encodeURIComponent(name)}`,
@@ -320,7 +321,7 @@ export function watchJob(id: string, onUpdate: (job: Job) => void, onLost?: () =
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }
 
 export function errorMessage(e: unknown): string {

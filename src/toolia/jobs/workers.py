@@ -98,7 +98,7 @@ def run(manager, req, report: Report, job_id: str) -> WorkResult:
         "install_engine": install_engine,
         "tex_to_pdf": tex_to_pdf,
     }[req.type]
-    with tempfile.TemporaryDirectory(prefix="pa-is-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="pa-is-", ignore_cleanup_errors=True) as tmp:
         try:
             return fn(manager.store, manager.settings, req, report, Path(tmp), job_id)
         except TooliaError as e:
@@ -182,10 +182,10 @@ def split(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
 
 def images_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     metas, paths = zip(*(_require(store, f, "image") for f in req.files), strict=True)
-    report(0.2, "Resimler yerleştiriliyor")
     out = tmp / "resimler.pdf"
     images.images_to_pdf(list(paths), out, page_size=req.page_size,
-                         orientation=req.orientation, margin_mm=req.margin_mm)
+                         orientation=req.orientation, margin_mm=req.margin_mm,
+                         on_progress=report)
     name = _out_name(req.name, _stem(metas[0]) if len(metas) == 1 else "resimler")
     return WorkResult([store.add_file(out, name, job_id=job_id)])
 
@@ -350,7 +350,7 @@ def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             results[i] = TooliaError(f"'{m.name}' {fmt} biçimine çevrilemez.")
             continue
         outs[i] = tmp / f"{i:04d}{req.target}"
-        if same_format(ext) == req.target:  # karışık seçimde zaten hedef biçimde olan
+        if same_format(ext) == req.target and not (m.kind == "image" and req.max_side is not None):
             shutil.copyfile(store.path(m.id), outs[i])
             results[i] = [f"Zaten {fmt}; olduğu gibi alındı."]
             continue
@@ -363,7 +363,8 @@ def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             report(0.9 * len(results) / total, f"{len(results) + 1}/{total}: {metas[i].name}")
             try:
                 results[i] = convert_image(store.path(metas[i].id), outs[i], target=req.target,
-                                           quality=req.quality, background=req.background)
+                                           quality=req.quality, background=req.background,
+                                           max_side=req.max_side)
             except TooliaError as e:
                 results[i] = e
 
@@ -508,6 +509,7 @@ _LAYOUT_LABELS = {
     "crop": ("Kenar boşlukları kırpılıyor", "kirpilmis"),
     "poster": ("Poster parçalarına bölünüyor", "poster"),
     "resize": ("Sayfa boyutu değiştiriliyor", "boyut"),
+    "booklet": ("Kitapçık diziliyor", "kitapcik"),
 }
 
 
@@ -537,6 +539,12 @@ def layout(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             path, out, spec=req.spec, paper=req.paper, orientation=req.orientation,
             poster_cols=req.poster_cols, poster_rows=req.poster_rows,
             overlap_mm=req.overlap_mm, margin_mm=req.margin_mm, password=pw, on_progress=progress,
+        )
+    elif req.mode == "booklet":
+        layoutlib.booklet_pdf(
+            path, out, spec=req.spec, paper=req.paper, binding=req.binding,
+            margin_mm=req.margin_mm, gap_mm=req.gap_mm, border=req.border,
+            password=pw, on_progress=progress,
         )
     else:
         layoutlib.resize_pages_pdf(
@@ -623,7 +631,8 @@ def tex_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     notes += found
     result = compile_project(root, main, tmp / "cikti.pdf", tex=status.path,
                              engine=req.engine, on_progress=report,
-                             ghostscript=engines.detect_ghostscript(settings).path)
+                             ghostscript=engines.detect_ghostscript(settings).path,
+                             offline=req.offline)
     default = (_stem(zips[0]) if len(zips) == 1 and not req.main
                else safe_filename(main.stem, fallback="belge", max_len=STEM_MAX))
     meta = store.add_file(result.output, _out_name(req.name, default), job_id=job_id)

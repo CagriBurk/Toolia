@@ -7,8 +7,10 @@ Düzen: files/<id>/meta.json + v1.<uzantı>, v2.<uzantı>, ... Sürümler deği�
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -204,6 +206,24 @@ class FileStore:
                 raise disk_full_error() from e
             raise
 
+    @classmethod
+    def _move_in(cls, src: Path, dest: Path) -> None:
+        src = Path(src)
+        try:
+            os.replace(src, dest)
+            return
+        except FileNotFoundError:
+            raise
+        except OSError as e:
+            if is_disk_full(e):
+                dest.unlink(missing_ok=True)
+                raise disk_full_error() from e
+            if e.errno != errno.EXDEV:
+                log.debug("os.replace başarısız, kopyalama yedeğine geçiliyor (%s): %s", e.errno, e)
+        cls._copy_in(src, dest)
+        with contextlib.suppress(OSError):
+            src.unlink(missing_ok=True)
+
     # --- dışa açık ---
 
     def add_stream(self, stream: BinaryIO, name: str) -> FileMeta:
@@ -228,11 +248,14 @@ class FileStore:
 
     def add_file(self, src: Path, name: str, *, source: str = "job", job_id: str | None = None,
                  note: str = "Oluşturuldu", pinned: bool = False,
-                 tag: str | None = None) -> FileMeta:
+                 tag: str | None = None, move: bool = False) -> FileMeta:
         meta, path = self._new(name, source, job_id)
         meta.pinned, meta.tag = pinned, tag
         try:
-            self._copy_in(src, path)
+            if move:
+                self._move_in(Path(src), path)
+            else:
+                self._copy_in(src, path)
             self._finish_version(meta, path, 1, note)
         except BaseException:
             shutil.rmtree(self._dir(meta.id), ignore_errors=True)

@@ -4,7 +4,7 @@ import { api, errorMessage, formatSize, type FileMeta } from "../api";
 import { locale, t } from "../i18n";
 import { useJobActivity } from "../hooks";
 import { convertTargets } from "../tools";
-import { fileTypeTone } from "./FilePicker";
+import FileBadge from "./FileBadge";
 import Icon from "./Icon";
 
 const LIMIT = 5;
@@ -20,12 +20,6 @@ export function ago(seconds: number, now = Date.now()): string {
   if (diff < 2 * 86400) return t("dün");
   if (diff < 7 * 86400) return t("{n} gün önce", { n: Math.floor(diff / 86400) });
   return new Date(seconds * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" });
-}
-
-/** Dosya türü rozetindeki kısa ad: uzantı (en çok 4 harf). */
-function typeLabel(f: FileMeta): string {
-  const ext = f.name.includes(".") ? f.name.split(".").pop()! : f.kind;
-  return ext.slice(0, 4).toLocaleUpperCase("tr");
 }
 
 function retentionText(hours: number | undefined): string {
@@ -96,9 +90,7 @@ export default function RecentFiles({ retentionHours, refreshKey = 0 }: { retent
             const canConvert = f.kind === "pdf" || f.kind === "image" || f.kind === "office" || convertTargets(f.name).length > 0;
             return (
               <li key={f.id} className="recent-row">
-                <span className={`ftype ${fileTypeTone(f.name, f.kind)}`} aria-hidden="true">
-                  {typeLabel(f)}
-                </span>
+                <FileBadge file={f} />
                 <div className="recent-text">
                   <p className="recent-name" title={f.name}>
                     {f.name}

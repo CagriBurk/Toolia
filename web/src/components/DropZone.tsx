@@ -57,6 +57,7 @@ export default function DropZone({ onFiles, accept, multiple = true, title, hint
       aria-describedby={hint ? `${id}-h` : undefined}
       onClick={() => !disabled && input.current?.click()}
       onKeyDown={(e) => {
+        if (disabled) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           input.current?.click();
@@ -64,6 +65,7 @@ export default function DropZone({ onFiles, accept, multiple = true, title, hint
       }}
       onDragEnter={(e) => {
         e.preventDefault();
+        if (disabled) return;
         depth.current++;
         setOver(true);
       }}
@@ -103,6 +105,7 @@ export default function DropZone({ onFiles, accept, multiple = true, title, hint
         hidden
         accept={accept}
         multiple={multiple}
+        onClick={(e) => e.stopPropagation()}
         onChange={(e) => {
           take(e.target.files);
           e.target.value = "";

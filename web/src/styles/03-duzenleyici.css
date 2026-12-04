@@ -139,6 +139,8 @@
   cursor: grab;
   touch-action: none;
   user-select: none;
+  content-visibility: auto;
+  contain-intrinsic-size: 164px 236px;
   transition:
     border-color 0.12s,
     background-color 0.12s,
@@ -163,11 +165,13 @@
 
 .page-tile:focus-visible {
   outline-offset: 3px;
+  content-visibility: visible;
 }
 
 .page-tile.dragging {
   z-index: 3;
   cursor: grabbing;
+  content-visibility: visible;
   box-shadow:
     0 0 0 3px var(--accent-soft),
     0 18px 40px rgb(16 24 40 / 0.22);
@@ -277,6 +281,10 @@
   .page-grid {
     grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
     gap: 10px;
+  }
+
+  .page-tile {
+    contain-intrinsic-size: 124px 186px;
   }
 
   .page-tile .thumb-box {

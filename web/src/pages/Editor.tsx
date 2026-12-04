@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorMessage, type FileMeta, type FontInfo } from "../api";
 import FilePicker from "../components/FilePicker";
 import Icon from "../components/Icon";
@@ -48,6 +48,7 @@ import {
 import { loadBundledFonts } from "../fonts";
 import PageCanvas from "../editor/PageCanvas";
 import SignatureDialog from "../editor/SignatureDialog";
+import { useHistory } from "../history";
 import { useJob, useKeepAlive, useUpload } from "../hooks";
 import { passwords } from "../passwords";
 import { forgetPdf, openPdf } from "../pdf";
@@ -87,23 +88,31 @@ function loadImageSize(url: string): Promise<{ w: number; h: number }> {
   });
 }
 
-function isTextEdit(prev: EditorObj[], next: EditorObj[]): string | null {
-  if (prev.length !== next.length) return null;
-  let textObjId: string | null = null;
+/** İki nesne dizisi arasında yalnızca tek bir nesnenin izin verilen alanları değişmişse true. */
+export function sameObjFieldEdit(
+  prev: EditorObj[],
+  next: EditorObj[],
+  id: string,
+  allowedKeys: readonly string[],
+): boolean {
+  if (prev.length !== next.length) return false;
+  let changed = false;
   for (let i = 0; i < prev.length; i++) {
     const a = prev[i];
-    const b = next.find((x) => x.id === a.id);
-    if (!b) return null;
-    if (a !== b) {
-      if (textObjId !== null) return null;
-      if (a.kind === "text" && b.kind === "text" && a.text !== b.text) {
-        textObjId = a.id;
-      } else {
-        return null;
+    const b = next[i];
+    if (a === b) continue;
+    if (a.id !== id || b.id !== id || a.kind !== b.kind) return false;
+    const aRec = a as unknown as Record<string, unknown>;
+    const bRec = b as unknown as Record<string, unknown>;
+    const keys = new Set([...Object.keys(aRec), ...Object.keys(bRec)]);
+    for (const k of keys) {
+      if (aRec[k] !== bRec[k]) {
+        if (!allowedKeys.includes(k)) return false;
+        changed = true;
       }
     }
   }
-  return textObjId;
+  return changed;
 }
 
 export default function Editor({ fileId }: { fileId?: string }) {
@@ -112,9 +121,15 @@ export default function Editor({ fileId }: { fileId?: string }) {
   const [locked, setLocked] = useState<FileMeta | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
   const [pageSize, setPageSize] = useState<{ w: number; h: number }>({ w: 595, h: 842 });
-  const [objects, setObjects] = useState<EditorObj[]>([]);
-  const [past, setPast] = useState<EditorObj[][]>([]);
-  const [future, setFuture] = useState<EditorObj[][]>([]);
+  const {
+    current: objects,
+    canUndo,
+    canRedo,
+    commit,
+    undo,
+    redo,
+    reset: resetHistory,
+  } = useHistory<EditorObj[]>([], { limit: 100 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
@@ -132,6 +147,18 @@ export default function Editor({ fileId }: { fileId?: string }) {
   const dirty = objects.length > 0;
   const pageCount = meta?.page_count ?? doc?.numPages ?? 0;
   const selected = objects.find((o) => o.id === selectedId) ?? null;
+
+  // Asenkron resim yerleştirme ve klavye dinleyicisi güncel değerleri okur.
+  const pageIndexRef = useRef(pageIndex);
+  const pageSizeRef = useRef(pageSize);
+  const toolRef = useRef(tool);
+  const selectedRef = useRef(selected);
+  useLayoutEffect(() => {
+    pageIndexRef.current = pageIndex;
+    pageSizeRef.current = pageSize;
+    toolRef.current = tool;
+    selectedRef.current = selected;
+  });
 
   const open = useCallback(async (m: FileMeta) => {
     try {
@@ -186,7 +213,7 @@ export default function Editor({ fileId }: { fileId?: string }) {
   // Sayfa genişliğine sığdır; pencere boyu değişince yeniden hesapla.
   useEffect(() => {
     const el = mainRef.current;
-    if (!el) return;
+    if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setFit(Math.min(1.6, Math.max(0.3, (el.clientWidth - 32) / pageSize.w))));
     ro.observe(el);
     return () => ro.disconnect();
@@ -203,70 +230,61 @@ export default function Editor({ fileId }: { fileId?: string }) {
     }
   }, [pageCount, pageIndex]);
 
-  const commit = useCallback(
-    (next: EditorObj[]) => {
-      setPast((p) => {
-        if (p.length > 0) {
-          const lastPast = p[p.length - 1];
-          const prevEditId = isTextEdit(lastPast, objects);
-          const nextEditId = isTextEdit(objects, next);
-          if (prevEditId && nextEditId && prevEditId === nextEditId) {
-            return p;
-          }
-        }
-        return [...p.slice(-99), objects];
-      });
-      setFuture([]);
-      setObjects(next);
+  const update = useCallback(
+    (o: EditorObj, coalesceKeys?: readonly string[]) => {
+      commit(
+        (prev) => prev.map((x) => (x.id === o.id ? o : x)),
+        coalesceKeys
+          ? { coalesce: (prev, next) => sameObjFieldEdit(prev, next, o.id, coalesceKeys) }
+          : undefined,
+      );
     },
-    [objects],
+    [commit],
   );
-  const update = (o: EditorObj) => commit(objects.map((x) => (x.id === o.id ? o : x)));
-  const add = (o: EditorObj) => {
-    commit([...objects, o]);
-    setSelectedId(o.id);
-    if (!STICKY.includes(tool)) setTool("select");
-    if (o.kind === "text") setTimeout(() => textRef.current?.select(), 0);
-  };
-  const remove = (id: string) => {
-    commit(objects.filter((o) => o.id !== id));
-    setSelectedId(null);
-  };
-  const undo = () => {
-    if (!past.length) return;
-    setFuture((f) => [objects, ...f]);
-    setObjects(past[past.length - 1]);
-    setPast((p) => p.slice(0, -1));
-  };
-  const redo = () => {
-    if (!future.length) return;
-    setPast((p) => [...p, objects]);
-    setObjects(future[0]);
-    setFuture((f) => f.slice(1));
-  };
+  const add = useCallback(
+    (o: EditorObj) => {
+      commit((prev) => [...prev, o]);
+      setSelectedId(o.id);
+      if (!STICKY.includes(toolRef.current)) setTool("select");
+      if (o.kind === "text") setTimeout(() => textRef.current?.select(), 0);
+    },
+    [commit],
+  );
+  const remove = useCallback(
+    (id: string) => {
+      commit((prev) => prev.filter((o) => o.id !== id));
+      setSelectedId((prev) => (prev === id ? null : prev));
+    },
+    [commit],
+  );
 
-  const placeImage = async (asset: string, signature: boolean) => {
-    try {
-      const { w, h } = await loadImageSize(api.rawUrl(asset));
-      const width = Math.min(signature ? 160 : 240, pageSize.w * 0.6);
-      const height = (width * h) / w;
-      add({
-        id: newId(),
-        page: pageIndex,
-        kind: "image",
-        asset,
-        signature,
-        opacity: 1,
-        rotation: 0,
-        w: width,
-        h: height,
-        x: (pageSize.w - width) / 2,
-        y: signature ? pageSize.h * 0.75 - height / 2 : (pageSize.h - height) / 2,
-      });
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
+  const placeImage = useCallback(
+    async (asset: string, signature: boolean) => {
+      try {
+        const { w, h } = await loadImageSize(api.rawUrl(asset));
+        const curPageSize = pageSizeRef.current;
+        const curPageIndex = pageIndexRef.current;
+        const width = Math.min(signature ? 160 : 240, curPageSize.w * 0.6);
+        const height = (width * h) / w;
+        add({
+          id: newId(),
+          page: curPageIndex,
+          kind: "image",
+          asset,
+          signature,
+          opacity: 1,
+          rotation: 0,
+          w: width,
+          h: height,
+          x: (curPageSize.w - width) / 2,
+          y: signature ? curPageSize.h * 0.75 - height / 2 : (curPageSize.h - height) / 2,
+        });
+      } catch (e) {
+        setError(errorMessage(e));
+      }
+    },
+    [add],
+  );
 
   const chooseTool = (next: Tool) => {
     setSelectedId(null);
@@ -276,29 +294,35 @@ export default function Editor({ fileId }: { fileId?: string }) {
   };
 
   // Klavye: Delete sil, Esc bırak, Ctrl+Z / Ctrl+Y, oklar 1 nokta (Shift: 10) kaydırır.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
-      if (el.closest("input, textarea, select, dialog")) return;
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  useLayoutEffect(() => {
+    onKeyRef.current = (e: KeyboardEvent) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("input, textarea, select, dialog")) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), e.shiftKey ? redo() : undo();
       if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), redo();
       if (e.key === "Escape") return setSelectedId(null), setTool("select");
-      if (!selected) return;
-      if (e.key === "Delete" || e.key === "Backspace") return e.preventDefault(), remove(selected.id);
+      const curSelected = selectedRef.current;
+      if (!curSelected) return;
+      if (e.key === "Delete" || e.key === "Backspace") return e.preventDefault(), remove(curSelected.id);
       const step = e.shiftKey ? 10 : 1;
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
       if (!d) return;
       e.preventDefault();
-      if (isBox(selected)) update({ ...selected, x: selected.x + d[0], y: selected.y + d[1] });
-      else {
-        const [a, b, c, f] = selected.points;
-        update({ ...selected, points: [a + d[0], b + d[1], c + d[0], f + d[1]] });
+      if (isBox(curSelected)) {
+        update({ ...curSelected, x: curSelected.x + d[0], y: curSelected.y + d[1] }, ["x", "y"]);
+      } else {
+        const [a, b, c, f] = curSelected.points;
+        update({ ...curSelected, points: [a + d[0], b + d[1], c + d[0], f + d[1]] }, ["points"]);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
   });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => onKeyRef.current(e);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
 
   const apply = (target: "version" | "new") => {
     if (!meta || !objects.length) return;
@@ -316,9 +340,7 @@ export default function Editor({ fileId }: { fileId?: string }) {
     const j = job.job;
     if (j?.status !== "bitti" || !j.outputs[0] || !meta) return;
     const out = j.outputs[0];
-    setObjects([]);
-    setPast([]);
-    setFuture([]);
+    resetHistory([]);
     setSelectedId(null);
     if (out === meta.id) {
       forgetPdf(meta.id);
@@ -413,11 +435,11 @@ export default function Editor({ fileId }: { fileId?: string }) {
             </div>
           ))}
           <div className="tool-cluster">
-            <button type="button" onClick={undo} disabled={!past.length} title={t("Geri al (Ctrl+Z)")}>
+            <button type="button" onClick={undo} disabled={!canUndo} title={t("Geri al (Ctrl+Z)")}>
               <Icon icon={Undo2} size={17} />
               {t("Geri")}
             </button>
-            <button type="button" onClick={redo} disabled={!future.length} title={t("İleri (Ctrl+Y)")}>
+            <button type="button" onClick={redo} disabled={!canRedo} title={t("İleri (Ctrl+Y)")}>
               <Icon icon={Redo2} size={17} />
               {t("İleri")}
             </button>
@@ -590,7 +612,7 @@ export default function Editor({ fileId }: { fileId?: string }) {
           e.target.value = "";
           const [m] = await upload(files);
           if (m?.kind === "image") await placeImage(m.id, false);
-          else if (m) setError(`'${m.name}' bir resim değil.`);
+          else if (m) setError(t("'{name}' bir resim değil.", { name: m.name }));
         }}
       />
       {signing && (
@@ -620,14 +642,14 @@ interface PropsPanel {
   obj: EditorObj;
   fonts: FontInfo[];
   textRef: React.RefObject<HTMLTextAreaElement | null>;
-  onChange: (o: EditorObj) => void;
+  onChange: (o: EditorObj, coalesceKeys?: readonly string[]) => void;
   onRemove: () => void;
 }
 
 function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
-  const setText = (patch: Partial<TextObj>) => {
+  const setText = (patch: Partial<TextObj>, coalesceKeys?: readonly string[]) => {
     const next = { ...(obj as TextObj), ...patch };
-    onChange({ ...next, h: measureText(next) });
+    onChange({ ...next, h: measureText(next) }, coalesceKeys);
   };
   const opacity = "opacity" in obj && (
     <label className="field">
@@ -638,7 +660,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
         max={1}
         step={0.05}
         value={obj.opacity}
-        onChange={(e) => onChange({ ...obj, opacity: Number(e.target.value) })}
+        onChange={(e) => onChange({ ...obj, opacity: Number(e.target.value) }, ["opacity"])}
       />
     </label>
   );
@@ -656,7 +678,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
               className="input"
               rows={4}
               value={obj.text}
-              onChange={(e) => setText({ text: e.target.value })}
+              onChange={(e) => setText({ text: e.target.value }, ["text", "h"])}
             />
           </label>
           <label className="field">
@@ -678,12 +700,12 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
                 min={4}
                 max={400}
                 value={obj.size}
-                onChange={(e) => Number(e.target.value) >= 4 && setText({ size: Number(e.target.value) })}
+                onChange={(e) => Number(e.target.value) >= 4 && setText({ size: Number(e.target.value) }, ["size", "h"])}
               />
             </label>
             <label className="field">
               {t("Renk")}
-              <input type="color" value={obj.color} onChange={(e) => setText({ color: e.target.value })} />
+              <input type="color" value={obj.color} onChange={(e) => setText({ color: e.target.value }, ["color"])} />
             </label>
             <label className="check">
               <input
@@ -716,7 +738,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
       {(obj.kind === "highlight" || obj.kind === "redact" || obj.kind === "whiteout") && (
         <label className="field">
           {t("Renk")}
-          <input type="color" value={obj.color} onChange={(e) => onChange({ ...obj, color: e.target.value })} />
+          <input type="color" value={obj.color} onChange={(e) => onChange({ ...obj, color: e.target.value }, ["color"])} />
         </label>
       )}
       {obj.kind === "highlight" && (
@@ -734,7 +756,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
                 type="color"
                 value={obj.stroke ?? "#d00000"}
                 disabled={!obj.stroke}
-                onChange={(e) => onChange({ ...obj, stroke: e.target.value })}
+                onChange={(e) => onChange({ ...obj, stroke: e.target.value }, ["stroke"])}
               />
             </label>
             <label className="check">
@@ -754,7 +776,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
                 type="color"
                 value={obj.fill ?? "#ffffff"}
                 disabled={!obj.fill}
-                onChange={(e) => onChange({ ...obj, fill: e.target.value })}
+                onChange={(e) => onChange({ ...obj, fill: e.target.value }, ["fill"])}
               />
             </label>
             <label className="check">
@@ -774,7 +796,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
           {(obj.kind === "line" || obj.kind === "arrow") && (
             <label className="field">
               {t("Renk")}
-              <input type="color" value={obj.stroke} onChange={(e) => onChange({ ...obj, stroke: e.target.value })} />
+              <input type="color" value={obj.stroke} onChange={(e) => onChange({ ...obj, stroke: e.target.value }, ["stroke"])} />
             </label>
           )}
           <label className="field">
@@ -786,7 +808,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
               max={50}
               step={0.5}
               value={obj.width}
-              onChange={(e) => Number(e.target.value) > 0 && onChange({ ...obj, width: Number(e.target.value) })}
+              onChange={(e) => Number(e.target.value) > 0 && onChange({ ...obj, width: Number(e.target.value) }, ["width"])}
             />
           </label>
           {opacity}
@@ -800,7 +822,7 @@ function Properties({ obj, fonts, textRef, onChange, onRemove }: PropsPanel) {
             type="number"
             step={1}
             value={obj.rotation}
-            onChange={(e) => onChange({ ...obj, rotation: Number(e.target.value) || 0 })}
+            onChange={(e) => onChange({ ...obj, rotation: Number(e.target.value) || 0 }, ["rotation"])}
           />
         </label>
       )}

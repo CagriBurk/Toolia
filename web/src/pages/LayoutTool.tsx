@@ -1,4 +1,4 @@
-import { Crop, Grid2x2, LayoutGrid, Scaling, type LucideIcon } from "lucide-react";
+import { BookOpen, Crop, Grid2x2, LayoutGrid, Scaling, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FileMeta } from "../api";
 import FilePicker, { FileRow, FilesCard, fileSummary } from "../components/FilePicker";
@@ -13,8 +13,9 @@ import { idsFrom, type Route } from "../router";
 import { toast } from "../toast";
 import { ACCEPT, PAPERS } from "../tools";
 
-type LayoutMode = "nup" | "crop" | "poster" | "resize";
+type LayoutMode = "nup" | "crop" | "poster" | "resize" | "booklet";
 type Orientation = "otomatik" | "dikey" | "yatay";
+type Binding = "sol" | "sag";
 type PerSheet = 1 | 2 | 4 | 6 | 9 | 16;
 type CropMode = "auto" | "manual";
 
@@ -24,6 +25,12 @@ const MODES: { value: LayoutMode; label: string; hint: string; icon: LucideIcon 
     icon: LayoutGrid,
     label: "Çoklu Sayfa (N\u2011up)",
     hint: "Birden fazla sayfayı ya da ders slaytını tek kağıda sığdır; istersen sağda not çizgileri aç.",
+  },
+  {
+    value: "booklet",
+    icon: BookOpen,
+    label: "Kitapçık",
+    hint: "Sayfaları sırt dikişli çift yüzlü kitapçık sırasıyla yatay kağıda ikili yerleştir; 4'ün katına boş sayfayla tamamlar.",
   },
   {
     value: "crop",
@@ -66,6 +73,8 @@ export default function LayoutTool({ route }: { route: Route }) {
   const [marginMm, setMarginMm] = useState(6);
   const [gapMm, setGapMm] = useState(4);
   const [border, setBorder] = useState(true);
+  const [binding, setBinding] = useState<Binding>("sol");
+  const [bookletBorder, setBookletBorder] = useState(false);
   const [cropMode, setCropMode] = useState<CropMode>("auto");
   const [cropTopMm, setCropTopMm] = useState(0);
   const [cropRightMm, setCropRightMm] = useState(0);
@@ -111,11 +120,12 @@ export default function LayoutTool({ route }: { route: Route }) {
       spec,
       paper,
       orientation,
+      binding,
       per_sheet: perSheet,
       notes_side: notesSide,
       margin_mm: marginMm,
       gap_mm: gapMm,
-      border,
+      border: mode === "booklet" ? bookletBorder : border,
       crop_mode: cropMode,
       crop_top_mm: cropTopMm,
       crop_right_mm: cropRightMm,
@@ -230,6 +240,70 @@ export default function LayoutTool({ route }: { route: Route }) {
                   <input type="checkbox" checked={border} onChange={(e) => setBorder(e.target.checked)} />
                   <span>{t("Her sayfa hücresinin etrafına ince çerçeve çiz")}</span>
                 </label>
+              </>
+            )}
+
+            {mode === "booklet" && (
+              <>
+                <fieldset className="field plain">
+                  <legend>{t("Ciltleme yönü")}</legend>
+                  <div className="segmented seg-track" role="group" aria-label={t("Ciltleme yönü")}>
+                    <button
+                      type="button"
+                      className={binding === "sol" ? "on" : undefined}
+                      onClick={() => setBinding("sol")}
+                    >
+                      {t("Sol")}
+                    </button>
+                    <button
+                      type="button"
+                      className={binding === "sag" ? "on" : undefined}
+                      onClick={() => setBinding("sag")}
+                    >
+                      {t("Sağ")}
+                    </button>
+                  </div>
+                </fieldset>
+
+                <div className="fields">
+                  <label className="field">
+                    {t("Kenar boşluğu (mm)")}
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      max={50}
+                      step={1}
+                      value={marginMm}
+                      onChange={(e) => setMarginMm(clampNum(e.target.value, 0, 50, 6))}
+                    />
+                  </label>
+                  <label className="field">
+                    {t("Sayfalar arası boşluk (mm)")}
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      max={30}
+                      step={1}
+                      value={gapMm}
+                      onChange={(e) => setGapMm(clampNum(e.target.value, 0, 30, 4))}
+                    />
+                  </label>
+                </div>
+
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={bookletBorder}
+                    onChange={(e) => setBookletBorder(e.target.checked)}
+                  />
+                  <span>{t("Her sayfa hücresinin etrafına ince çerçeve çiz")}</span>
+                </label>
+
+                <p className="muted small layout-booklet-tip">
+                  {t("Yazdırırken: Çift yüzlü — kısa kenardan çevir (short-edge flip) seçeneğini aç.")}
+                </p>
               </>
             )}
 
@@ -400,7 +474,7 @@ export default function LayoutTool({ route }: { route: Route }) {
                   </select>
                 </label>
               )}
-              {mode !== "crop" && (
+              {mode !== "crop" && mode !== "booklet" && (
                 <label className="field">
                   {t("Yön")}
                   <select value={orientation} onChange={(e) => setOrientation(e.target.value as Orientation)}>
@@ -429,6 +503,9 @@ export default function LayoutTool({ route }: { route: Route }) {
               [t("Dosya"), fileSummary(file)],
               [t("Mod"), t(activeMode.label)],
               ...(mode !== "crop" ? ([[t("Kağıt"), paper]] as [string, string][]) : []),
+              ...(mode === "booklet"
+                ? ([[t("Ciltleme"), binding === "sag" ? t("Sağ") : t("Sol")]] as [string, string][])
+                : []),
             ]}
             label={job.running ? t("İşleniyor…") : t("Uygula")}
             disabled={!file || job.running}

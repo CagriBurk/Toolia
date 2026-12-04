@@ -275,3 +275,72 @@
     grid-template-areas: "type text acts";
   }
 }
+
+/* Çıktı zincirleme: "Devam et ▾" açılır menüsü */
+.continue-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.continue-trigger {
+  gap: 4px;
+}
+
+.continue-trigger .flip {
+  transform: rotate(180deg);
+}
+
+.continue-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  min-width: 196px;
+  max-width: calc(100vw - 32px);
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 18px 44px rgb(10 14 22 / 0.18);
+}
+
+.continue-row {
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.continue-row:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-2);
+}
+
+.continue-row > .icon {
+  color: var(--muted);
+}
+
+.output-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.output-bulk-actions > .button {
+  flex: 1 1 200px;
+}
+
+.output-bulk-actions .continue-menu {
+  flex: 0 1 auto;
+}

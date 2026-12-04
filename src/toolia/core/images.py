@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,15 +80,26 @@ def _frames(path: Path) -> Iterator[_Frame]:
                 continue
 
             frame = ImageOps.exif_transpose(img)
-            has_alpha = frame.mode in ("RGBA", "LA", "PA") or (
-                frame.mode == "P" and "transparency" in frame.info
-            )
-            buf = io.BytesIO()
-            if has_alpha or fmt in ("PNG", "GIF", "BMP", "TIFF"):
-                frame.convert("RGBA" if has_alpha else "RGB").save(buf, "PNG", optimize=True)
-            else:
-                frame.convert("RGB").save(buf, "JPEG", quality=92, subsampling=0)
-            yield _Frame(buf.getvalue(), frame.width, frame.height, dpi)
+            converted: Image.Image | None = None
+            try:
+                width, height = frame.width, frame.height
+                has_alpha = frame.mode in ("RGBA", "LA", "PA") or (
+                    frame.mode == "P" and "transparency" in frame.info
+                )
+                buf = io.BytesIO()
+                if has_alpha or fmt in ("PNG", "GIF", "BMP", "TIFF"):
+                    converted = frame.convert("RGBA" if has_alpha else "RGB")
+                    converted.save(buf, "PNG", optimize=True)
+                else:
+                    converted = frame.convert("RGB")
+                    converted.save(buf, "JPEG", quality=92, subsampling=0)
+                data = buf.getvalue()
+            finally:
+                if converted is not None and converted is not frame and converted is not img:
+                    converted.close()
+                if frame is not img:
+                    frame.close()
+            yield _Frame(data, width, height, dpi)
 
 
 def _page_size(frame: _Frame, page_size: str, orientation: str) -> tuple[float, float]:
@@ -112,6 +123,7 @@ def images_to_pdf(
     page_size: str = "A4",
     orientation: str = "otomatik",
     margin_mm: float = 0,
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> Path:
     """Resimleri sırayla PDF sayfası yapar.
 
@@ -123,10 +135,15 @@ def images_to_pdf(
         raise ValueError("En az bir resim gerekli.")
     if orientation not in ("otomatik", "dikey", "yatay"):
         raise ValueError(f"Bilinmeyen yön: {orientation}")
+    report = on_progress or (lambda _f, _m: None)
+    total = len(images)
     doc = pymupdf.open()
     try:
-        for path in images:
+        for index, path in enumerate(images):
+            proc.raise_if_cancelled()
+            report(index / total * 0.95, f"Resim ekleniyor: {index + 1}/{total}")
             for frame in _frames(Path(path)):
+                proc.raise_if_cancelled()
                 width, height = _page_size(frame, page_size, orientation)
                 page = doc.new_page(width=width, height=height)
                 margin = 0 if page_size == "resim" else margin_mm * PT_PER_MM
@@ -134,6 +151,8 @@ def images_to_pdf(
                 if box.is_empty:
                     raise ValueError("Kenar boşluğu sayfadan büyük.")
                 page.insert_image(box, stream=frame.data, keep_proportion=True)
+        proc.raise_if_cancelled()
+        report(0.95, "Kaydediliyor")
         return save_pdf(doc, Path(output))
     finally:
         doc.close()
