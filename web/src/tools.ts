@@ -17,6 +17,7 @@ import {
   Scissors,
   Sigma,
   Table,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type { EngineKey, FileMeta } from "./api";
@@ -64,6 +65,7 @@ const DEFS: Omit<Tool, "tone">[] = [
   { id: "compress", title: "Sıkıştır", description: "Kayıpsız, dengeli veya güçlü küçültme", route: "sikistir", group: "Optimize ve güvenlik", icon: Minimize2 },
   { id: "ocr", title: "OCR", description: "Taranmış PDF'i aranabilir yap (Türkçe)", route: "ocr", group: "Optimize ve güvenlik", icon: ScanText, needs: ["tesseract", "ghostscript"] },
   { id: "protect", title: "Güvenlik ve Bakım", description: "AES-256 şifre, şifre kaldırma, meta veri temizliği, onarım", route: "guvenlik", group: "Optimize ve güvenlik", icon: Lock },
+  { id: "recipes", title: "İş Akışı Reçeteleri", description: "Birden çok PDF işlemini tek tıkla arka arkaya çalıştır, özel reçeteler kaydet", route: "receteler", group: "Optimize ve güvenlik", icon: Workflow },
 ];
 
 export const TOOLS: Tool[] = DEFS.map((t) => ({ ...t, tone: GROUP_TONE[t.group] }));

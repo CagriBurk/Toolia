@@ -31,6 +31,7 @@ const Editor = lazy(() => import("./pages/Editor"));
 const Watermark = lazy(() => import("./pages/Watermark"));
 const PageNumbers = lazy(() => import("./pages/PageNumbers"));
 const LayoutTool = lazy(() => import("./pages/LayoutTool"));
+const Recipes = lazy(() => import("./pages/Recipes"));
 
 // Sekme başlıkları için ekran adları (menünün kendisi TopBar'da).
 const NAV = [
@@ -155,6 +156,12 @@ export default function App() {
   else if (section === "sikistir") content = <Compress route={route} />;
   else if (section === "ocr") content = <Ocr route={route} engines={engines} />;
   else if (section === "guvenlik") content = <Protect route={route} />;
+  else if (section === "receteler")
+    content = (
+      <Suspense fallback={null}>
+        <Recipes route={route} engines={engines} local={settings?.local} />
+      </Suspense>
+    );
   else if (section === "birlestir") content = <Merge route={route} />;
   else if (section === "bol") content = <Split route={route} />;
   else if (section === "yazdirma")

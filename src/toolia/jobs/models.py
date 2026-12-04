@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 from toolia.core.content import MAX_OPS, Op
 from toolia.core.paper import PAPERS
 from toolia.formats import ALL_CONVERT_TARGETS
+from toolia.recipes import PipelineStep
 
 FileId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Passwords = dict[FileId, str]
@@ -274,12 +275,23 @@ class InstallEngineRequest(_Base):
     engine: Literal["libreoffice", "miktex"]
 
 
+class PipelineRequest(_Base):
+    """Birden çok PDF işlemini sırayla tek bir geçici zincirde çalıştırır."""
+
+    type: Literal["pipeline"]
+    file: FileId
+    steps: list[PipelineStep] = Field(min_length=1, max_length=8)
+    recipe_name: str | None = Field(default=None, max_length=80)
+    password: str | None = Field(default=None, max_length=128, exclude=True)
+    name: str | None = Field(default=None, max_length=200)
+
+
 JobRequest = Annotated[
     ComposeRequest | MergeRequest | SplitRequest | ImagesToPdfRequest | PdfToImagesRequest
     | PdfToWordRequest | PdfToExcelRequest | PdfToMarkdownRequest | MdToPdfRequest
     | OfficeToPdfRequest | ApplyRequest
     | CompressRequest | OcrRequest | LayoutRequest
     | EncryptRequest | DecryptRequest | CleanMetadataRequest | RepairRequest
-    | ConvertRequest | InstallEngineRequest | TexToPdfRequest,
+    | ConvertRequest | InstallEngineRequest | TexToPdfRequest | PipelineRequest,
     Field(discriminator="type"),
 ]
