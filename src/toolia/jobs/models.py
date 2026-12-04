@@ -108,7 +108,7 @@ class PdfToMarkdownRequest(_Base):
     pages: str = Field(default="", max_length=2000)
     extract_images: bool = True
     password: str | None = Field(default=None, max_length=128, exclude=True)
-    name: str | None = None
+    name: OutputName | None = None
 
 
 class MdOptionsModel(BaseModel):
@@ -283,7 +283,7 @@ class PipelineRequest(_Base):
     steps: list[PipelineStep] = Field(min_length=1, max_length=8)
     recipe_name: str | None = Field(default=None, max_length=80)
     password: str | None = Field(default=None, max_length=128, exclude=True)
-    name: str | None = Field(default=None, max_length=200)
+    name: OutputName | None = None
 
 
 JobRequest = Annotated[

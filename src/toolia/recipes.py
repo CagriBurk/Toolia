@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import threading
 import time
 import unicodedata
@@ -239,29 +240,48 @@ class RecipeStore:
         self.data_dir = Path(data_dir)
         self.path = self.data_dir / FILENAME
 
-    def _read_custom_unlocked(self) -> list[Recipe]:
-        if not self.path.is_file():
-            return []
+    def _read_custom_unlocked(self, *, for_write: bool = False) -> list[Recipe]:
+        """Özel reçeteler. Listelemede okunamayan dosya/kayıt atlanır. Yazmadan önce
+        (`for_write`) okunamayan dosya yazmayı durdurur; atlanan kayıt varsa özgün dosya
+        `recipes.json.bozuk-…` olarak saklanır: tek bir okuma hatası bütün özel reçeteleri
+        sessizce silmesin (GUVENLIK_KURALLARI.md, K4)."""
         try:
+            if not self.path.is_file():
+                return []
             if self.path.stat().st_size > MAX_FILE_BYTES:
                 log.warning("Reçete dosyası çok büyük, atlandı: %s", self.path.name)
+                self._keep_broken(for_write)
                 return []
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            log.warning("Reçete dosyası okunamadı, yerleşik reçeteler kullanılacak: %s", e)
+            text = self.path.read_text(encoding="utf-8")
+        except OSError as e:
+            if for_write:
+                raise TooliaError("Reçete dosyası şu an okunamıyor (başka bir program "
+                                  "kullanıyor olabilir); biraz sonra yeniden dene.") from e
+            log.warning("Reçete dosyası okunamadı, yerleşik reçeteler kullanılacak: %s",
+                        e.strerror or type(e).__name__)
+            return []
+        try:
+            raw = json.loads(text)
+        except ValueError as e:
+            log.warning("Reçete dosyası bozuk, özel reçeteler atlandı: %s", e)
+            self._keep_broken(for_write)
             return []
 
         items = raw.get("recipes") if isinstance(raw, dict) else raw
         if not isinstance(items, list):
             log.warning("Reçete dosyası geçersiz biçimde; özel reçeteler atlandı.")
+            self._keep_broken(for_write)
             return []
 
         out: list[Recipe] = []
         seen: set[str] = set(BUILTIN_IDS)
+        dropped = False
         for entry in items:
             if len(out) >= MAX_CUSTOM_RECIPES:
+                dropped = True
                 break
             if not isinstance(entry, dict):
+                dropped = True
                 continue
             try:
                 _reject_password_keys(entry)
@@ -269,12 +289,28 @@ class RecipeStore:
                 recipe = Recipe.model_validate(cleaned)
             except (ValidationError, TooliaError) as e:
                 log.warning("Geçersiz reçete kaydı atlandı: %s", e)
+                dropped = True
                 continue
             if recipe.id in seen:
+                dropped = True
                 continue
             seen.add(recipe.id)
             out.append(recipe)
+        if dropped:
+            self._keep_broken(for_write)
         return out
+
+    def _keep_broken(self, for_write: bool) -> None:
+        """Yazmadan önce, okunamayan içeriği yedekler (üzerine yazılıp kaybolmasın)."""
+        if not for_write:
+            return
+        backup = self.path.with_name(f"{FILENAME}.bozuk-{time.strftime('%Y%m%d-%H%M%S')}")
+        try:
+            shutil.copyfile(self.path, backup)
+        except OSError as e:
+            raise TooliaError("Reçete dosyası okunamadı ve yedeklenemedi; özel reçeteler "
+                              "kaybolmasın diye kaydedilmedi.") from e
+        log.warning("Okunamayan reçete kayıtları %s dosyasına yedeklendi.", backup.name)
 
     def _write_custom_unlocked(self, recipes: list[Recipe]) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -326,7 +362,7 @@ class RecipeStore:
             )
 
         with _LOCK:
-            custom = self._read_custom_unlocked()
+            custom = self._read_custom_unlocked(for_write=True)
             if len(custom) >= MAX_CUSTOM_RECIPES:
                 raise TooliaError(
                     f"En fazla {MAX_CUSTOM_RECIPES} özel reçete kaydedilebilir; "
@@ -347,8 +383,8 @@ class RecipeStore:
         if recipe_id in BUILTIN_IDS:
             raise TooliaError("Yerleşik reçeteler silinemez.")
         with _LOCK:
-            custom = self._read_custom_unlocked()
-            remaining = [r for r in custom if r.id != recipe_id]
+            custom = self._read_custom_unlocked(for_write=True)
+            remaining =[r for r in custom if r.id != recipe_id]
             if len(remaining) == len(custom):
                 raise RecipeNotFoundError(recipe_id)
             self._write_custom_unlocked(remaining)

@@ -172,6 +172,53 @@ def test_custom_recipe_limit_and_corrupt_file_recovery(tmp_path: Path):
     assert len(all_recipes) == 4
     assert all(r.builtin for r in all_recipes)
 
+    # Bozuk dosyanın üzerine yazmadan önce yedeği alınır (K4: içerik sessizce kaybolmaz).
+    store.save("Yeni", [{"type": "clean_metadata"}])
+    backups = list(tmp_path.glob("recipes.json.bozuk-*"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == "{bozuk-json"
+    assert [r.name for r in store.list_custom()] == ["Yeni"]
+
+
+def test_unreadable_recipe_file_blocks_write_instead_of_erasing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Dosya geçici olarak okunamazsa (virüs tarayıcı, OneDrive kilidi) kaydetme reddedilir;
+    eskiden boş liste sanılıp bütün özel reçetelerin üzerine yazılıyordu."""
+    store = RecipeStore(tmp_path)
+    for i in range(3):
+        store.save(f"Reçete {i}", [{"type": "clean_metadata"}])
+    before = (tmp_path / "recipes.json").read_bytes()
+
+    real_read = Path.read_text
+
+    def locked(self, *a, **kw):
+        if self.name == "recipes.json":
+            raise PermissionError(13, "kilitli")
+        return real_read(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "read_text", locked)
+    assert [r.builtin for r in store.list_all()] == [True] * 4  # listeleme düşmez
+    with pytest.raises(TooliaError, match="okunamıyor"):
+        store.save("Dördüncü", [{"type": "clean_metadata"}])
+    with pytest.raises(TooliaError, match="okunamıyor"):
+        store.delete("ozel-000000000000")
+    monkeypatch.undo()
+    assert (tmp_path / "recipes.json").read_bytes() == before
+
+
+def test_invalid_entry_is_backed_up_before_rewrite(tmp_path: Path):
+    store = RecipeStore(tmp_path)
+    store.save("Sağlam", [{"type": "clean_metadata"}])
+    data = json.loads((tmp_path / "recipes.json").read_text(encoding="utf-8"))
+    data["recipes"].append({"id": "ozel-eski", "name": "Eski", "steps": [{"type": "yok"}]})
+    (tmp_path / "recipes.json").write_text(json.dumps(data), encoding="utf-8")
+
+    store.save("Yeni", [{"type": "clean_metadata"}])
+    backups = list(tmp_path.glob("recipes.json.bozuk-*"))
+    assert len(backups) == 1 and "ozel-eski" in backups[0].read_text(encoding="utf-8")
+    assert [r.name for r in store.list_custom()] == ["Sağlam", "Yeni"]
+
 
 def test_lan_phone_can_read_but_cannot_write_or_delete_recipes(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
@@ -188,19 +235,18 @@ def test_lan_phone_can_read_but_cannot_write_or_delete_recipes(
     created = routes_recipes.create_recipe(local_req, body)
     custom_id = created["id"]
 
-    # Telefon okuyabilir ama yazamaz / silemez.
+    # Telefon yalnız yerleşik reçeteleri okur (bilgisayarın özel reçeteleri ona görünmez),
+    # yazamaz / silemez.
     phone_list = routes_recipes.list_recipes(phone_req)
     assert phone_list["local"] is False
-    assert any(r["id"] == custom_id for r in phone_list["recipes"])
+    assert phone_list["recipes"] and all(r["builtin"] for r in phone_list["recipes"])
+    assert not any(r["id"] == custom_id for r in phone_list["recipes"])
 
-    with pytest.raises(HTTPException) as post_exc:
+    with pytest.raises(TooliaError, match="bilgisayardan"):
         routes_recipes.create_recipe(phone_req, body)
-    assert post_exc.value.status_code == 403
-    assert "bilgisayardan" in str(post_exc.value.detail)
 
-    with pytest.raises(HTTPException) as del_exc:
+    with pytest.raises(TooliaError, match="bilgisayardan"):
         routes_recipes.delete_recipe(phone_req, custom_id)
-    assert del_exc.value.status_code == 403
 
     assert any(r["id"] == custom_id for r in routes_recipes.list_recipes(local_req)["recipes"])
 
@@ -419,8 +465,8 @@ def test_api_recipes_and_pipeline_http(
         assert phone.post(
             "/api/recipes",
             json={"name": "Telefon", "steps": [{"type": "clean_metadata"}]},
-        ).status_code == 403
-        assert phone.delete(f"/api/recipes/{rid}").status_code == 403
+        ).status_code == 400
+        assert phone.delete(f"/api/recipes/{rid}").status_code == 400
 
         src = _pdf_with_metadata(tmp_path / "http.pdf", pages=2)
         up = local.post("/api/files", files=[("files", ("http.pdf", src.read_bytes()))])
