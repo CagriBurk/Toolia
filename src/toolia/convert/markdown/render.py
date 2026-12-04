@@ -30,6 +30,7 @@ from toolia.convert.browser import (
 )
 from toolia.convert.markdown.document import (
     ASSETS,
+    MERMAID_ASSETS,
     MdOptions,
     build_html,
     print_csp,
@@ -128,6 +129,8 @@ class MarkdownPrinter:
             prefix="pa-md-", dir=engines.snap_temp_base(self.browser_path)
         )
         shutil.copytree(ASSETS / "katex", Path(self._tmp.name) / "katex")
+        if MERMAID_ASSETS.is_dir():
+            shutil.copytree(MERMAID_ASSETS, Path(self._tmp.name) / "mermaid")
         try:
             self._ob.start()
         except Exception:
@@ -169,7 +172,7 @@ class MarkdownPrinter:
             return path.as_uri()
 
         parse = dict(base_dir=source.parent, vault=self.vault, url_for=url_for,
-                     confine=self.confine)
+                     confine=self.confine, source_path=source)
         # Satır sonu ayarı ayrıştırmadan önce lazım: ön bilgi için hızlı bir ilk geçiş.
         first = parse_markdown(text, **parse)
         opts = resolve_options(options or MdOptions(), first.front_matter, warnings,
@@ -180,8 +183,10 @@ class MarkdownPrinter:
         tmp_root = Path(self._tmp.name).resolve()
         html_path = tmp_root / "belge.html"
         nonce = secrets.token_urlsafe(16)
-        html_path.write_text(build_html(parsed, opts, csp=print_csp(nonce), nonce=nonce),
-                             encoding="utf-8")
+        html_path.write_text(
+            build_html(parsed, opts, csp=print_csp(nonce), nonce=nonce, mermaid_dir="mermaid"),
+            encoding="utf-8",
+        )
         if html_out:
             Path(html_out).write_text(build_html(parsed, opts, katex_dir=(
                 ASSETS / "katex").as_uri()), encoding="utf-8")
@@ -198,6 +203,9 @@ class MarkdownPrinter:
             for err in result["errors"]:
                 where = f"Satır {err['line']}: " if err.get("line") else ""
                 warnings.append(f"{where}formül çizilemedi — {err['message']}")
+            for err in result.get("mermaidErrors") or []:
+                where = f"Satır {err['line']}: " if err.get("line") else ""
+                warnings.append(f"{where}Mermaid diyagramı çizilemedi — {err['message']}")
             for src in result["broken"]:
                 if src.startswith(("http:", "https:")):
                     blocked.append(src)  # CSP istek çıkmadan durdurur, `route`'a hiç ulaşmaz

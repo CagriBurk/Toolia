@@ -8,6 +8,7 @@ import functools
 import hashlib
 import html
 import json
+import re
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from toolia.convert.markdown.parser import Heading, ParsedMarkdown, pygments_css
 from toolia.core.paper import PAPERS
 
 ASSETS = Path(__file__).parent / "assets"
+MERMAID_ASSETS = Path(__file__).resolve().parents[2] / "assets" / "mermaid"
 THEMES = ("ders", "rapor", "sade")
 TR_MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
              "Eylül", "Ekim", "Kasım", "Aralık")
@@ -217,14 +219,55 @@ KATEX_SCRIPT = r"""
     }
     return errors;
   };
+  window.__paRenderMermaid = async (root) => {
+    window.__mermaidErrors = [];
+    const nodes = [...root.querySelectorAll('.mermaid')];
+    if (!nodes.length) return [];
+    if (typeof window.mermaid !== 'undefined' && typeof window.mermaid.initialize === 'function') {
+      window.mermaid.initialize({startOnLoad: false, securityLevel: 'strict', theme: 'neutral'});
+      for (let i = 0; i < nodes.length; i++) {
+        const el = nodes[i];
+        if (el.dataset.mermaidRendered === '1') continue;
+        const src = el.textContent || '';
+        const line = el.dataset.line || '';
+        try {
+          const out = await window.mermaid.render('toolia-m-' + i, src);
+          el.classList.add('mermaid-diagram');
+          el.dataset.mermaidRendered = '1';
+          el.innerHTML = out.svg;
+        } catch (e) {
+          const msg = String(e && e.message || e);
+          window.__mermaidErrors.push({line, message: msg});
+          el.className = 'mermaid-error';
+          el.dataset.mermaidRendered = '1';
+          el.textContent = '';
+          const head = document.createElement('div');
+          head.className = 'mermaid-error-msg';
+          head.textContent = 'Mermaid diyagram hatası: ' + msg;
+          const pre = document.createElement('pre');
+          const code = document.createElement('code');
+          code.textContent = src;
+          pre.appendChild(code);
+          el.appendChild(head);
+          el.appendChild(pre);
+        }
+      }
+      return window.__mermaidErrors;
+    }
+    if (typeof window.__tooliaMermaid !== 'undefined') {
+      return window.__tooliaMermaid.renderAll(root);
+    }
+    return window.__mermaidErrors;
+  };
   const errors = window.__paRender(document);
+  const mermaidErrors = await window.__paRenderMermaid(document);
   await Promise.all([...document.images].map(img => img.complete ? null :
     new Promise(r => { img.onload = img.onerror = r; })));
   await document.fonts.ready;
   const safeDecode = (s) => { try { return decodeURI(s); } catch { return s; } };
   const broken = [...document.images].filter(i => !i.naturalWidth)
     .map(i => safeDecode(i.getAttribute('src') || ''));
-  window.__sonuc = {errors, broken};
+  window.__sonuc = {errors, broken, mermaidErrors};
 })();
 """
 
@@ -284,11 +327,41 @@ def _css(theme: str) -> str:
     ])
 
 
+def has_mermaid(body_html: str) -> bool:
+    """Belge gövdesinde Mermaid diyagram bloğu olup olmadığını döndürür."""
+    return '<div class="mermaid"' in body_html or '<div class="mermaid ' in body_html
+
+
+def mermaid_script_path() -> Path | None:
+    """Tam `mermaid.min.js` varsa onu, yoksa yerleşik `mermaid-offline.js`'yi döndürür."""
+    full = MERMAID_ASSETS / "mermaid.min.js"
+    if full.is_file():
+        return full
+    offline = MERMAID_ASSETS / "mermaid-offline.js"
+    if offline.is_file():
+        return offline
+    return None
+
+
+def _mermaid_script_tag(nonce_attr: str, mermaid_dir: str | None) -> str:
+    path = mermaid_script_path()
+    if path is None:
+        return ""
+    if mermaid_dir:
+        src = f"{html.escape(mermaid_dir)}/{html.escape(path.name)}"
+        return f'<script{nonce_attr} src="{src}"></script>\n'
+    js_code = path.read_text(encoding="utf-8")
+    js_safe = re.sub(r"</(script)", r"<\/\1", js_code, flags=re.IGNORECASE)
+    return f'<script{nonce_attr} data-mermaid="{html.escape(path.name)}">\n{js_safe}\n</script>\n'
+
+
 def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex",
-               preview: bool = False, csp: str | None = None, nonce: str | None = None) -> str:
+               preview: bool = False, csp: str | None = None, nonce: str | None = None,
+               mermaid_dir: str | None = None) -> str:
     """Tek dosyalık HTML. KaTeX dosyaları `katex_dir` göreli yolundan yüklenir.
 
     `csp` ve `nonce` verilirse sayfaya içerik güvenlik politikası eklenir (tarayıcı önizlemesi).
+    Belgede `<div class="mermaid"` yoksa Mermaid betiği eklenmez.
     """
     css = _css(opts.theme or DEFAULTS.theme or "ders")
     if opts.font_size_pt:
@@ -301,6 +374,7 @@ def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex"
     n = f' nonce="{html.escape(nonce)}"' if nonce else ""
     csp_meta = (f'<meta http-equiv="Content-Security-Policy" content="{html.escape(csp)}">'
                 if csp else "")
+    mermaid_tag = _mermaid_script_tag(n, mermaid_dir) if has_mermaid(parsed.body_html) else ""
     return f"""<!doctype html>
 <html lang="tr">
 <head>
@@ -319,7 +393,7 @@ def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex"
 <main class="content">
 {parsed.body_html}
 </main>
-<script{n}>{KATEX_SCRIPT}</script>
+{mermaid_tag}<script{n}>{KATEX_SCRIPT}</script>
 </body>
 </html>
 """
