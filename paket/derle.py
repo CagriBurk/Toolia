@@ -38,9 +38,13 @@ from pe_bagimlilik import local_closure  # noqa: E402
 
 PY_VERSION = "3.11.9"
 PY_URL = f"https://www.python.org/ftp/python/{PY_VERSION}/python-{PY_VERSION}-embed-amd64.zip"
+# Zip'in sabit özeti (G-13): PSF imza denetiminden geçmiş dosyanınki. PY_VERSION değişince
+# yeni zip indirilir, imzası denetlenir ve özeti buraya yazılır.
+PY_SHA256 = "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
 LINUX_PY_SPEC = "cpython-3.11-linux-x86_64-gnu"
-# Bütünlük: Windows'ta HTTPS + PSF Authenticode imzası (check_signature); Linux'ta uv'nin
-# yerleşik SHA-256 doğrulamalı python-build-standalone dağıtımı.
+# Bütünlük: Windows'ta sabit SHA-256 + PSF Authenticode imzası (check_signature); Linux'ta uv'nin
+# yerleşik SHA-256 doğrulamalı python-build-standalone dağıtımı. Python paketleri kilit
+# dosyasındaki özetlerle (`--require-hashes`) kurulur.
 TESSERACT = Path(r"C:\Program Files\Tesseract-OCR")
 GS_GLOB = r"C:\Program Files\gs\gs*"
 OCR_LANGS = ("tur", "eng", "osd")
@@ -194,7 +198,12 @@ def fetch_python(cache: Path) -> Path:
         cache.mkdir(parents=True, exist_ok=True)
         with urllib.request.urlopen(PY_URL, timeout=120) as resp:
             zip_path.write_bytes(resp.read())
-    log(f"  sha256 {hashlib.sha256(zip_path.read_bytes()).hexdigest()}")
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    if digest != PY_SHA256:
+        zip_path.unlink(missing_ok=True)  # bozuk ya da değiştirilmiş önbellek bir daha kullanılmaz
+        raise SystemExit(f"Python zip'inin özeti beklenenden farklı: {digest} (beklenen "
+                         f"{PY_SHA256}). Dosya silindi; derlemeyi yeniden çalıştır.")
+    log(f"  sha256 {digest} (sabit özetle aynı)")
     return zip_path
 
 
@@ -264,7 +273,8 @@ def _requirement_names(req: Path) -> set[str]:
 
     names = set()
     for line in req.read_text(encoding="utf-8").splitlines():
-        spec, _, marker = line.strip().partition(";")
+        # Özetli biçim: "ad==sürüm ; işaret \\" satırı ve altında "--hash=..." satırları.
+        spec, _, marker = line.strip().removesuffix("\\").strip().partition(";")
         m = re.match(r"^([A-Za-z0-9_.-]+)==", spec.strip())
         # İşaretçiler bu yorumlayıcıya göre (Windows, CPython 3.11) değerlendirilir.
         if m and (not marker.strip() or Marker(marker.strip()).evaluate()):
@@ -303,14 +313,14 @@ def copy_from_venv(site: Path, req: Path) -> None:
 def install_packages(site: Path, work: Path, *, from_venv: bool = False) -> None:
     site.mkdir(parents=True, exist_ok=True)
     req = work / "gereksinimler.txt"
-    run(["uv", "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project",
+    run(["uv", "export", "--frozen", "--no-dev", "--no-emit-project",
          "--format", "requirements-txt", "-o", req], cwd=ROOT)
     target = ["--target", site, "--python-version", "3.11",
               "--python-platform", "x86_64-pc-windows-msvc", "--only-binary", ":all:"]
     if from_venv:
         copy_from_venv(site, req)
     else:
-        run(["uv", "pip", "install", "--quiet", *target, "-r", req], cwd=ROOT)
+        run(["uv", "pip", "install", "--quiet", "--require-hashes", *target, "-r", req], cwd=ROOT)
     wheel_dir = work / "teker"
     run(["uv", "build", "--wheel", "--out-dir", wheel_dir], cwd=ROOT)
     wheel = next(wheel_dir.glob("toolia-*.whl"))
@@ -329,12 +339,12 @@ def install_packages(site: Path, work: Path, *, from_venv: bool = False) -> None
 def install_packages_linux(site: Path, py_exe: Path, work: Path) -> None:
     site.mkdir(parents=True, exist_ok=True)
     req = work / "gereksinimler.txt"
-    run(["uv", "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project",
+    run(["uv", "export", "--frozen", "--no-dev", "--no-emit-project",
          "--format", "requirements-txt", "-o", req], cwd=ROOT)
     # python-build-standalone PEP 668 EXTERNALLY-MANAGED taşır; paket kendi izole Python'umuz.
     base = ["uv", "pip", "install", "--quiet", "--python", py_exe, "--break-system-packages",
             "--only-binary", ":all:"]
-    run([*base, "-r", req], cwd=ROOT)
+    run([*base, "--require-hashes", "-r", req], cwd=ROOT)
     wheel_dir = work / "teker"
     run(["uv", "build", "--wheel", "--out-dir", wheel_dir], cwd=ROOT)
     wheel = next(wheel_dir.glob("toolia-*.whl"))
@@ -347,7 +357,16 @@ def install_packages_linux(site: Path, py_exe: Path, work: Path) -> None:
         shutil.rmtree(cache_dir, ignore_errors=True)
 
 
-def copy_tesseract(dest: Path) -> None:
+def _tool_version(exe: Path) -> str:
+    """`<exe> --version` çıktısının ilk satırı (pakete giren motorun sürümü kayda geçsin)."""
+    r = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=60)
+    text = (r.stdout or r.stderr).strip()
+    return text.splitlines()[0].strip() if text else "?"
+
+
+def copy_tesseract(dest: Path) -> str:
+    """Tesseract'ı pakete kopyalar; sürümünü döndürür."""
     exe = TESSERACT / "tesseract.exe"
     if not exe.is_file():
         raise SystemExit(f"Tesseract yok: {exe} (ya da --motorsuz)")
@@ -364,15 +383,25 @@ def copy_tesseract(dest: Path) -> None:
     for sub in ("configs", "tessconfigs"):
         if (TESSERACT / "tessdata" / sub).is_dir():
             shutil.copytree(TESSERACT / "tessdata" / sub, out / "tessdata" / sub)
+    return _tool_version(exe)
 
 
-def copy_ghostscript(dest: Path) -> None:
+def copy_ghostscript(dest: Path) -> str:
+    """Ghostscript'i pakete kopyalar; sürümünü döndürür. Güvenlik açığı bilinen sürüm pakete
+    girmez (engines.MIN_GHOSTSCRIPT, K6)."""
     import glob
+
+    from toolia.engines import MIN_GHOSTSCRIPT, _version_tuple
 
     found = sorted(glob.glob(GS_GLOB), reverse=True)
     if not found:
         raise SystemExit("Ghostscript yok (ya da --motorsuz)")
     gs = Path(found[0])
+    gs_version = _tool_version(gs / "bin" / "gswin64c.exe")
+    v = _version_tuple(gs_version)
+    if v is None or v < MIN_GHOSTSCRIPT:
+        raise SystemExit(f"Ghostscript {gs_version} pakete giremez: en az "
+                         f"{'.'.join(map(str, MIN_GHOSTSCRIPT))} gerekli.")
     out = dest / "ghostscript"
     (out / "bin").mkdir(parents=True)
     for name in ("gswin64c.exe", "gsdll64.dll"):
@@ -383,6 +412,7 @@ def copy_ghostscript(dest: Path) -> None:
     lic = gs / "doc" / "COPYING"
     if lic.is_file():
         shutil.copyfile(lic, out / "COPYING")
+    return gs_version
 
 
 def make_icon(dest: Path, version: str) -> None:
@@ -519,9 +549,11 @@ def _build_windows(version: str, build: Path, work: Path, args: argparse.Namespa
     log("3/5 Motorlar")
     engines_dir = out / "motorlar"
     engines_dir.mkdir()
+    engine_versions: dict[str, str] = {}
     if not args.motorsuz:
-        copy_tesseract(engines_dir)
-        copy_ghostscript(engines_dir)
+        engine_versions["tesseract"] = copy_tesseract(engines_dir)
+        engine_versions["ghostscript"] = copy_ghostscript(engines_dir)
+        log(f"  {engine_versions}")
     log("4/5 Başlatıcılar ve belgeler")
     make_icon(out / "simgeler", version)
     write_launchers(out)
@@ -531,7 +563,7 @@ def _build_windows(version: str, build: Path, work: Path, args: argparse.Namespa
         (ROOT / "LICENSE").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     (out / "toolia-kurulum.json").write_text(json.dumps(
         {"version": version, "python": PY_VERSION, "engines": not args.motorsuz,
-         "platform": "windows"}), "utf-8")
+         "engine_versions": engine_versions, "platform": "windows"}), "utf-8")
     log("5/5 Deneme")
     smoke_test(out)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
