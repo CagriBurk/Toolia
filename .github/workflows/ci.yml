@@ -3,9 +3,19 @@ name: CI
 on:
   push:
   pull_request:
+  # Haftalık: yeni yayımlanan bağımlılık açıkları (pip-audit, npm audit) ve araç kaymaları,
+  # kod değişmese de yakalansın.
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# Aynı dala art arda gönderimde eski koşu iptal edilir; main'in her koşusu tamamlanır.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
@@ -18,7 +28,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -79,7 +89,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -146,7 +156,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -178,7 +188,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 
