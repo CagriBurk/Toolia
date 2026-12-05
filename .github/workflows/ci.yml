@@ -44,6 +44,9 @@ jobs:
       - name: Arayüz kod denetimi (eslint)
         run: npm --prefix web run lint
 
+      - name: Eksik İngilizce çeviri (i18n)
+        run: npm --prefix web run i18n
+
       - name: Arayüz birim testleri (vitest)
         run: npm --prefix web test
 
