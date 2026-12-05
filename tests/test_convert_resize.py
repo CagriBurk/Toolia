@@ -166,6 +166,54 @@ def test_invalid_max_side_raises_toolia_error(tmp_path, bad):
     assert not out.exists()
 
 
+def _stripes(mode: str, size=(400, 400), period=2) -> Image.Image:
+    """Sık siyah-beyaz çizgiler: küçültmede yumuşak (ara gri) görünmeli."""
+    img = Image.new("L", size, 0)
+    for x in range(0, size[0], period * 2):
+        img.paste(255, (x, 0, x + period, size[1]))
+    return img.convert(mode)
+
+
+@pytest.mark.parametrize(("mode", "src_name", "target"), [
+    ("P", "palet.png", ".png"),
+    ("P", "palet.png", ".webp"),
+    ("1", "ikili.tiff", ".tiff"),
+    ("1", "ikili.png", ".png"),
+])
+def test_palette_and_bilevel_images_are_resized_smoothly(tmp_path, mode, src_name, target):
+    """Pillow "1" ve "P" kipinde LANCZOS'u yok sayıp NEAREST kullanır: küçültme dişli çıkıyordu.
+    Küçültme kip dönüşümünden sonra (ve "1" → "L") yapılır."""
+    src = tmp_path / src_name
+    _stripes(mode).save(src)
+    out = tmp_path / f"out{target}"
+    convert_image(src, out, target=target, quality=95, background="#ffffff", max_side=100)
+    with Image.open(out) as res:
+        assert res.size == (100, 100)
+        assert res.mode != "1"
+        gray = res.convert("L")
+        levels = {v for v in gray.getdata()}
+        assert any(40 < v < 215 for v in levels), sorted(levels)[:10]
+
+
+def test_paletted_png_with_transparency_resized_without_halo(tmp_path):
+    """Saydam paletli PNG: kenarlarda saydam pikselin rengi sızmamalı."""
+    src = tmp_path / "pa.png"
+    img = Image.new("P", (400, 400), 0)
+    img.putpalette([255, 0, 0, 0, 0, 255])  # 0: kırmızı (saydam), 1: mavi
+    img.paste(1, (0, 0, 400, 200))
+    img.save(src, transparency=0)
+    with Image.open(src) as check:
+        assert check.mode == "P" and "transparency" in check.info
+    out = tmp_path / "out.png"
+    convert_image(src, out, target=".png", quality=90, background="#ffffff", max_side=100)
+    with Image.open(out) as res:
+        rgba = res.convert("RGBA")
+        assert rgba.size == (100, 100)
+        for y in range(100):
+            r, _g, _b, a = rgba.getpixel((50, y))
+            assert a == 0 or r < 60, (y, rgba.getpixel((50, y)))
+
+
 # --- API & Worker ------------------------------------------------------------------------------
 
 
@@ -247,7 +295,44 @@ def test_api_convert_mixed_batch_resizes_same_and_different_without_upscaling(cl
         assert img2.size == (600, 400)
 
 
+def test_api_convert_same_format_within_max_side_is_copied_unchanged(client, tmp_path):
+    """Sınırın altındaki aynı biçim resim yeniden kodlanmaz: JPEG kalite kaybetmez."""
+    src = tmp_path / "foto.jpg"
+    Image.new("RGB", (800, 400), (40, 120, 220)).save(src, quality=97)
+    meta = _upload(client, src, "foto.jpg")
+    job = _run_job(client, {"type": "convert", "files": [meta["id"]], "target": ".jpg",
+                            "quality": 50, "max_side": 1000})
+    assert job["status"] == "bitti", job["error"]
+    assert any("olduğu gibi alındı" in w for w in job["warnings"])
+    out_path = client.app.state.store.path(job["outputs"][0])
+    assert out_path.read_bytes() == src.read_bytes()
+
+
+def test_api_convert_multipage_tiff_within_max_side_keeps_pages(client, tmp_path):
+    src = tmp_path / "sayfalar.tiff"
+    pages = [Image.new("RGB", (300, 200), c) for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255))]
+    pages[0].save(src, save_all=True, append_images=pages[1:])
+    meta = _upload(client, src, "sayfalar.tiff")
+    job = _run_job(client, {"type": "convert", "files": [meta["id"]], "target": ".tiff",
+                            "max_side": 1000})
+    assert job["status"] == "bitti", job["error"]
+    with Image.open(client.app.state.store.path(job["outputs"][0])) as img:
+        assert img.n_frames == 3
+
+
 # --- CLI: donustur --maks-kenar / --max-side ---------------------------------------------------
+
+
+def test_cli_donustur_same_format_within_max_side_skips(tmp_path):
+    src = _make_rgb(tmp_path / "foto.jpg", (600, 300))
+    out_dir = tmp_path / "cikti"
+    res = CliRunner().invoke(
+        cli_app,
+        ["donustur", str(src), "--hedef", "jpg", "--maks-kenar", "1000", "-d", str(out_dir)],
+    )
+    assert res.exit_code == 0, res.output
+    assert "Atlandı (zaten JPG" in res.output
+    assert not (out_dir / "foto.jpg").exists()
 
 
 @pytest.mark.parametrize("flag", ["--maks-kenar", "--max-side"])

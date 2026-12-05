@@ -17,7 +17,6 @@ from __future__ import annotations
 import logging
 import re
 import shutil
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,7 +24,7 @@ from typing import Literal
 
 import pymupdf
 
-from toolia import proc
+from toolia import proc, tempdirs
 from toolia.core.pdfio import atomic_output, opened
 from toolia.errors import TooliaError
 
@@ -159,7 +158,7 @@ def compress(src: Path, output: Path, level: Level = "dengeli", *, password: str
     warnings: list[str] = []
     use_gs = level == "guclu" and ghostscript
     mu_share = 0.5 if use_gs else 1.0  # ilerleme çubuğunda PyMuPDF'in payı
-    with tempfile.TemporaryDirectory(prefix="pa-sik-", ignore_cleanup_errors=True) as tmp:
+    with tempdirs.temp_dir(prefix="pa-sik-") as tmp:
         candidates: list[tuple[Path, str]] = []
         mu = Path(tmp) / "mu.pdf"
         _pymupdf(src, mu, level, password, lambda f, m: say(f * mu_share, m))

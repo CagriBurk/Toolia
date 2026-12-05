@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from toolia.safepath import safe_relative
+
 DEFAULT_RADIUS = 2
 MAX_LINE_CHARS = 200
 MAX_ERRORS = 10
@@ -55,12 +57,14 @@ class ErrorContext:
 
 
 def _safe_tex_path(project_root: Path, file_path: str, base_dir: Path | None = None) -> Path | None:
-    """`file_path` proje klasörü içinde var olan bir `.tex` dosyasıysa çözülmüş yolunu döndürür."""
-    if not file_path or "\x00" in file_path:
+    """`file_path` proje klasörü içinde var olan bir `.tex` dosyasıysa çözülmüş yolunu döndürür.
+
+    Yol motorun günlüğünden gelir (belge etkileyebilir): yalnız `base_dir`'e göreli, güvenli
+    yazımlı başvuru kabul edilir (`safe_relative`; mutlak, UNC, sürücülü, `..`, aygıt adı
+    reddedilir). Sembolik bağ, `resolve()`'dan ÖNCE her bileşende reddedilir (K1)."""
+    if not file_path:
         return None
     norm = file_path.replace("\\", "/").strip()
-    if not norm or norm.startswith("//"):
-        return None
     if PurePosixPath(norm).suffix.lower() != ".tex":
         return None
     try:
@@ -70,11 +74,16 @@ def _safe_tex_path(project_root: Path, file_path: str, base_dir: Path | None = N
         return None
     if not base_resolved.is_relative_to(root_resolved):
         return None
-    p = Path(norm)
-    if p.drive and not p.is_absolute():
+    joined = safe_relative(base_resolved, file_path)
+    if joined is None:
         return None
     try:
-        candidate = p.resolve() if p.is_absolute() else (base_resolved / p).resolve()
+        step = base_resolved
+        for part in joined.relative_to(base_resolved).parts:
+            step = step / part
+            if step.is_symlink():
+                return None
+        candidate = joined.resolve()
     except (OSError, ValueError):
         return None
     if not candidate.is_relative_to(root_resolved):
@@ -115,9 +124,14 @@ def read_line_context(
     if target is None:
         return None
     try:
-        raw_lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+        text = target.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+    # TeX yalnız \n ve \r'yi satır sonu sayar; `splitlines()` \x0c, \x1c-\x1e, \x85,  'de
+    # de böler ve bağlam yanlış satırı gösterir.
+    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if raw_lines and raw_lines[-1] == "":
+        raw_lines.pop()  # dosya sonundaki satır sonu yeni satır açmaz
     if not raw_lines:
         return None
     start = max(1, line - radius)

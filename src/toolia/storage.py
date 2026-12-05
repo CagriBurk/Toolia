@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 import uuid
@@ -36,6 +37,7 @@ SCHEMA = 1  # meta.json biçim sürümü; yeni sürüm bilinmeyen alanları yok 
 # sabitlenmiş olsalar da silinirler, yoksa telefon diski kalıcı doldurabilirdi (M-01).
 DEVICE_FILE_TTL_S = 9 * 3600
 log = logging.getLogger("toolia.storage")
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)  # Windows bağı/junction
 
 
 class FileNotInStoreError(TooliaError):
@@ -209,6 +211,13 @@ class FileStore:
     @classmethod
     def _move_in(cls, src: Path, dest: Path) -> None:
         src = Path(src)
+        # `os.replace` bağın kendisini taşır: depodaki "dosya" depo dışını gösterirdi. Çoklu
+        # sabit bağ da başka bir dosyanın içeriğidir. Bizim yazdığımız çıktı hiçbiri değildir;
+        # belirsizse alınmaz (K4).
+        st = os.lstat(src)
+        if (stat.S_ISLNK(st.st_mode) or st.st_nlink > 1
+                or getattr(st, "st_file_attributes", 0) & _REPARSE_POINT):
+            raise TooliaError("Çıktı dosyası bir bağ (link); güvenlik için depoya alınmadı.")
         try:
             os.replace(src, dest)
             return

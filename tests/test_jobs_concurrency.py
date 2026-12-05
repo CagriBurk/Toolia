@@ -127,6 +127,43 @@ def test_persist_cleans_tmp_on_replace_error(manager: JobManager, monkeypatch: p
     assert list(manager.dir.glob("*.tmp")) == []
 
 
+def test_persist_older_snapshot_never_overwrites_newer(
+    manager: JobManager, monkeypatch: pytest.MonkeyPatch
+):
+    """Anlık görüntü kilit altında, yazma dışında alınıyordu: önce görüntü alan ama geç yazan
+    çağrı, diskteki yeni kaydın üstüne eskisini yazabiliyordu (iş diskte 'calisiyor' kalır)."""
+    from toolia.jobs import manager as manager_mod
+
+    job = Job(id="7" * 32, type="merge", status="calisiyor", created=time.time(), request={})
+    with manager._lock:
+        manager._jobs[job.id] = job
+    first_in = threading.Event()
+    go = threading.Event()
+    calls = 0
+
+    def slow_dumps(data, **kw):
+        nonlocal calls
+        calls += 1
+        if calls == 1:  # ilk yazar görüntüyü aldı, yazmadan önce bekliyor
+            first_in.set()
+            go.wait(5)
+        return json.dumps(data, **kw)
+
+    monkeypatch.setattr(manager_mod, "json", SimpleNamespace(dumps=slow_dumps, loads=json.loads))
+    a = threading.Thread(target=manager._persist, args=(job,))
+    a.start()
+    assert first_in.wait(5)
+    manager._update(job, status="bitti")  # yeni durum (rev artar)
+    b = threading.Thread(target=manager._persist, args=(job,))
+    b.start()
+    b.join(0.3)  # düzeltmeden önce B burada bitip yeni kaydı yazıyordu
+    go.set()
+    a.join(5)
+    b.join(5)
+    saved = json.loads((manager.dir / f"{job.id}.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "bitti" and saved["rev"] == job.rev
+
+
 # --- 3. _update() status sırası ve kilitli snapshot --------------------------------------------
 
 
@@ -344,3 +381,46 @@ def test_libreoffice_shared_pool_and_limits(
     assert manager.wait(j_convert.id, timeout=10).status == "bitti"
     assert max_active == 1
     assert order == ["office_start", "office_end", "convert_start", "convert_end"]
+
+
+# --- 7. reçete (pipeline) OCR ile aynı tek havuzda -----------------------------------------------
+
+
+def test_pipeline_shares_single_ocr_pool(
+    manager: JobManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Reçetenin OCR adımı kendi havuzunda çalışıyordu: OCR işiyle aynı anda iki Tesseract
+    (bellek/işlemci) açılabiliyordu; tek OCR sınırı aşılıyordu."""
+    from toolia.jobs.models import PipelineRequest
+
+    assert manager._limited["pipeline"] is manager._limited["ocr"]
+    fid = _fake_pdf(manager.store, tmp_path)
+    active = max_active = 0
+    lock = threading.Lock()
+    first_in = threading.Event()
+    release = threading.Event()
+
+    def fake(name):
+        def run(store_, settings_, req, report, tmp, job_id):
+            nonlocal active, max_active
+            with lock:
+                active += 1
+                max_active = max(max_active, active)
+            first_in.set()
+            release.wait(5)
+            with lock:
+                active -= 1
+            return workers.WorkResult([])
+        return run
+
+    monkeypatch.setattr(workers, "ocr", fake("ocr"))
+    monkeypatch.setattr(workers, "pipeline", fake("pipeline"))
+    j_ocr = manager.submit(OcrRequest(type="ocr", file=fid))
+    assert first_in.wait(5)
+    j_pipe = manager.submit(PipelineRequest(type="pipeline", file=fid,
+                                            steps=[{"type": "ocr"}]))
+    time.sleep(0.15)
+    release.set()
+    assert manager.wait(j_ocr.id, timeout=10).status == "bitti"
+    assert manager.wait(j_pipe.id, timeout=10).status == "bitti"
+    assert max_active == 1

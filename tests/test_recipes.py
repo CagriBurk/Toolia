@@ -293,6 +293,28 @@ def test_pipeline_three_steps_no_intermediate_leak(manager: JobManager, tmp_path
         assert not (doc.metadata or {}).get("author")
 
 
+def test_pipeline_step_error_names_user_file_not_intermediate(
+    manager: JobManager, tmp_path: Path, monkeypatch
+):
+    """Ara adımın hatası `step_01.pdf` gibi geçici adı değil, kullanıcının dosyasını anar."""
+    from toolia.errors import BrokenPdfError
+
+    def broken(src, out, password=None):
+        raise BrokenPdfError(Path(src))
+
+    monkeypatch.setattr(security, "repair", broken)
+    meta = manager.store.add_file(_pdf_with_metadata(tmp_path / "ders.pdf"), "ders notu.pdf",
+                                  source="upload")
+    req = _JOB_ADAPTER.validate_python({
+        "type": "pipeline", "file": meta.id,
+        "steps": [{"type": "clean_metadata"}, {"type": "repair"}],
+    })
+    job = manager.wait(manager.submit(req).id, timeout=120)
+    assert job.status == "hata"
+    assert "step_" not in job.error, job.error
+    assert "ders notu.pdf" in job.error and "Adım 2/2" in job.error, job.error
+
+
 def test_pipeline_watermark_nup_and_booklet_repair(manager: JobManager, tmp_path: Path):
     src = fx.numbered(tmp_path / "slayt.pdf", 4, with_toc=False)
     meta = manager.store.add_file(src, "slayt.pdf", source="upload")

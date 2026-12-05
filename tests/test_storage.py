@@ -110,6 +110,56 @@ def test_add_file_move_cross_device_fallback(store, tmp_path, monkeypatch):
     assert store.path(meta.id).read_bytes() == expected
 
 
+def test_add_file_move_rejects_symlink(store, tmp_path):
+    """`os.replace` bağın kendisini depoya taşıyordu: depodaki "dosya" depo dışını gösterirdi
+    (motorun bıraktığı bağ kullanıcının başka bir dosyasını telefona açabilirdi)."""
+    target = tmp_path / "gizli.txt"
+    target.write_bytes(b"gizli")
+    link = tmp_path / "cikti.md"
+    try:
+        os.symlink(target, link)
+    except OSError:
+        pytest.skip("sembolik bağ oluşturulamadı (Windows izni)")
+    with pytest.raises(TooliaError, match="bağ"):
+        store.add_file(link, "cikti.md", move=True)
+    assert target.read_bytes() == b"gizli"
+    assert list(store.root.iterdir()) == []
+
+
+def test_add_file_move_rejects_link_like_sources(store, tmp_path, monkeypatch):
+    """Bağ oluşturma izni olmayan makinede de: `lstat` bağ ya da çoklu sabit bağ gösterirse
+    dosya depoya alınmaz."""
+    import stat as stat_mod
+    from types import SimpleNamespace
+
+    src = tmp_path / "cikti.md"
+    src.write_bytes(b"x")
+    real_lstat = os.lstat
+
+    def fake_lstat(path, *a, **k):
+        st = real_lstat(path, *a, **k)
+        if os.fspath(path) == os.fspath(src):
+            return SimpleNamespace(st_mode=stat_mod.S_IFLNK | 0o777, st_nlink=1,
+                                   st_file_attributes=0)
+        return st
+
+    monkeypatch.setattr(os, "lstat", fake_lstat)
+    with pytest.raises(TooliaError, match="bağ"):
+        store.add_file(src, "cikti.md", move=True)
+    assert src.exists()
+
+    def fake_hardlink(path, *a, **k):
+        st = real_lstat(path, *a, **k)
+        if os.fspath(path) == os.fspath(src):
+            return SimpleNamespace(st_mode=st.st_mode, st_nlink=2, st_file_attributes=0)
+        return st
+
+    monkeypatch.setattr(os, "lstat", fake_hardlink)
+    with pytest.raises(TooliaError, match="bağ"):
+        store.add_file(src, "cikti.md", move=True)
+    assert list(store.root.iterdir()) == []
+
+
 def test_add_file_default_copy_keeps_source(store, tmp_path):
     src = fx.numbered(tmp_path / "kopya.pdf", 1, with_toc=False)
     meta = store.add_file(src, "kopya.pdf")

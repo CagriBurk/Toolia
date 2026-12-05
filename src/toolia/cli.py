@@ -506,9 +506,17 @@ def pdf_md(
     """PDF'i yapılandırılmış Markdown'a (.md veya görsellerle .zip) çevirir."""
     from toolia.convert.to_markdown import pdf_to_markdown
 
+    out = cikti
+    if out is None:
+        # Sonuç .md ya da .zip olabilir: ikisi de boş olan ad seçilir (var olan .zip ezilmez).
+        out = pdf.with_suffix(".md")
+        n = 2
+        while out.exists() or out.with_suffix(".zip").exists():
+            out = pdf.with_name(f"{pdf.stem} ({n}).md")
+            n += 1
     r = pdf_to_markdown(
         pdf,
-        cikti or _beside(pdf, ".md"),
+        out,
         spec=sayfalar,
         extract_images=not gorselsiz,
         password=sifre,
@@ -739,9 +747,17 @@ def donustur(
     for src in dosyalar:
         ext = src.suffix.lower()
         # Gönder menüsünde karışık seçim olağan: zaten hedef biçimdeki dosya hata değil.
-        if same_format(ext) == target and not (ext in RASTER_IMAGE_EXTS and maks_kenar is not None):
-            typer.echo(f"Atlandı (zaten {target.lstrip('.').upper()}): {src.name}")
-            continue
+        if same_format(ext) == target:
+            resize = ext in RASTER_IMAGE_EXTS and maks_kenar is not None
+            if not resize:
+                typer.echo(f"Atlandı (zaten {target.lstrip('.').upper()}): {src.name}")
+                continue
+            from toolia.convert.image_format import fits_max_side
+
+            if fits_max_side(src, maks_kenar):  # yeniden kodlanmaz (JPEG kalite, TIFF sayfa)
+                typer.echo(f"Atlandı (zaten {target.lstrip('.').upper()}, uzun kenar "
+                           f"{maks_kenar} pikseli aşmıyor): {src.name}")
+                continue
         if target not in family_targets(ext):
             failed += 1
             typer.secho(f"Hata: '{src.name}' {target.lstrip('.').upper()} biçimine çevrilemez.",

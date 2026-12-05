@@ -8,13 +8,12 @@ from __future__ import annotations
 import contextlib
 import re
 import shutil
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from toolia import access, engines, proc
+from toolia import access, engines, proc, tempdirs
 from toolia.convert.markdown.render import BrowserNotFoundError
 from toolia.core import compress as compresslib
 from toolia.core import content, images, pages, security
@@ -101,7 +100,7 @@ def run(manager, req, report: Report, job_id: str) -> WorkResult:
         "tex_to_pdf": tex_to_pdf,
         "pipeline": pipeline,
     }[req.type]
-    with tempfile.TemporaryDirectory(prefix="pa-is-", ignore_cleanup_errors=True) as tmp:
+    with tempdirs.temp_dir(prefix="pa-is-") as tmp:
         try:
             return fn(manager.store, manager.settings, req, report, Path(tmp), job_id)
         except TooliaError as e:
@@ -240,11 +239,11 @@ def pdf_to_md(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
 
     meta, path = _require(store, req.file, "pdf")
     stem = _stem(meta)
-    out_stem = (
-        safe_filename(strip_ext(Path(req.name).name, ".md"), fallback=stem, max_len=STEM_MAX)
-        if req.name
-        else stem
-    )
+    # Sonuç .md ya da (görselliyse) .zip olur: istenen addan ikisi de atılır, çift uzantı olmaz.
+    out_stem = stem
+    if req.name:
+        asked = strip_ext(strip_ext(Path(req.name).name, ".zip"), ".md")
+        out_stem = safe_filename(asked, fallback=stem, max_len=STEM_MAX)
     out = tmp / f"{out_stem}.md"
     pw = req.password or req.passwords.get(req.file)
     r = convert(
@@ -255,8 +254,7 @@ def pdf_to_md(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
         password=pw,
         on_progress=report,
     )
-    ext = ".zip" if r.is_zip else ".md"
-    name = _out_name(req.name, stem, ext)
+    name = out_stem + (".zip" if r.is_zip else ".md")
     notes = [_NO_PASSWORD_NOTE.format("Markdown")] if meta.encrypted else []
     return WorkResult(
         [store.add_file(r.output, name, job_id=job_id, move=True)],
@@ -367,6 +365,7 @@ def office_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult
 def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     """Biçim dönüştürme. Resimler tek tek Pillow ile, Office belgeleri tek LibreOffice
     çağrısında çevrilir. Bir dosyanın hatası işi durdurmaz; LibreOffice eksikse durdurur."""
+    from toolia.convert.image_format import fits_max_side
     from toolia.formats import family_targets, same_format
 
     metas = [store.get(fid) for fid in req.files]
@@ -382,7 +381,10 @@ def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             results[i] = TooliaError(f"'{m.name}' {fmt} biçimine çevrilemez.")
             continue
         outs[i] = tmp / f"{i:04d}{req.target}"
-        if same_format(ext) == req.target and not (m.kind == "image" and req.max_side is not None):
+        if same_format(ext) == req.target and not (
+                m.kind == "image" and req.max_side is not None
+                and not fits_max_side(store.path(m.id), req.max_side)):
+            # Sınırın altındaki resim de yeniden kodlanmaz (JPEG kalite, TIFF sayfa kaybetmez).
             shutil.copyfile(store.path(m.id), outs[i])
             results[i] = [f"Zaten {fmt}; olduğu gibi alındı."]
             continue
@@ -737,9 +739,25 @@ _PIPELINE_STEP_LABELS = {
 }
 
 
+_STEP_FILE_RE = re.compile(r"step_\d{2}\.pdf")
+
+
 def pipeline(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     """PDF → PDF adım zincirini geçici klasörde sırayla çalıştırır; yalnızca son çıktı depoya
-    eklenir."""
+    eklenir. Ara adımın hatası geçici dosyanın adını (`step_01.pdf`) değil kullanıcının
+    dosyasını ve adımı anar; ara dosyayı anmayan hata olduğu gibi kalır."""
+    state = {"prefix": ""}
+    try:
+        return _pipeline(store, settings, req, report, tmp, job_id, state)
+    except TooliaError as e:
+        msg = str(e)
+        if not _STEP_FILE_RE.search(msg):
+            raise
+        name = store.get(req.file).name
+        raise TooliaError(f"{state['prefix']}: {_STEP_FILE_RE.sub(lambda _m: name, msg)}") from e
+
+
+def _pipeline(store, settings, req, report, tmp: Path, job_id, state: dict) -> WorkResult:
     meta, src_path = _require(store, req.file, "pdf")
     pw = req.password if req.password is not None else req.passwords.get(req.file)
     total = len(req.steps)
@@ -752,6 +770,7 @@ def pipeline(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
         step_no = idx + 1
         label = _PIPELINE_STEP_LABELS.get(step.type, step.type)
         prefix = f"Adım {step_no}/{total}: {label}"
+        state["prefix"] = prefix
         report(idx / total, prefix)
         nxt = tmp / f"step_{step_no:02d}.pdf"
 

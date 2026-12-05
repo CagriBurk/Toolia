@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from toolia import __version__, access, engines, lan, native, paths
+from toolia import __version__, access, engines, lan, native, paths, tempdirs
 from toolia.api import (
     routes_content,
     routes_files,
@@ -102,6 +102,9 @@ def _cleanup_loop(store: FileStore, jobs: JobManager, settings: Settings,
             old = jobs.cleanup(hours)
             if old:
                 log.info("Temizlik: %d eski iş kaydı silindi", old)
+            # Silinemeyip %TEMP%'te kalan geçici klasörler (şifresi çözülmüş PDF kopyası
+            # olabilir): açılışta ve her turda bir günden eskiler silinir.
+            tempdirs.sweep_stale()
         except Exception:
             log.exception("Temizlik başarısız")
         if stop.wait(CLEANUP_INTERVAL_S):

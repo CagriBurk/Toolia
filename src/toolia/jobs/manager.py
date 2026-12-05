@@ -46,10 +46,13 @@ LIMITS = {
     "pdf_to_images": 1,
     "pipeline": 1,
 }
-# Aynı dış motoru (LibreOffice) kullanan türler tek iş parçacıklı ortak havuzu paylaşır.
+# Aynı dış motoru kullanan türler tek iş parçacıklı ortak havuzu paylaşır: LibreOffice; OCR
+# (reçetenin OCR adımı da Tesseract açar, ayrı havuzda tek OCR sınırı aşılıyordu).
 SHARED_POOLS = {
     "office_to_pdf": "libreoffice",
     "convert": "libreoffice",
+    "ocr": "ocr",
+    "pipeline": "ocr",
 }
 DONE_STATUSES = frozenset({"bitti", "hata", "iptal"})
 GENERAL_WORKERS = 4
@@ -159,6 +162,7 @@ class JobManager:
                     max_workers=n, thread_name_prefix=f"is-{t}"
                 )
         self._lock = threading.Lock()
+        self._write_lock = threading.Lock()  # iş kayıtlarının diske yazılması (`_persist`)
         self._jobs: dict[str, Job] = {}
         self._cancel: dict[str, threading.Event] = {}
         self._closing = False
@@ -197,6 +201,12 @@ class JobManager:
             return job.view()
 
     def _persist(self, job: Job) -> None:
+        # Görüntü alma ve yazma aynı kilit altında: önce görüntü alıp geç yazan çağrı diskteki
+        # yeni kaydın üstüne eskisini yazamaz. Kayıtlar küçük; tek kilit yeter.
+        with self._write_lock:
+            self._persist_locked(job)
+
+    def _persist_locked(self, job: Job) -> None:
         path = self.dir / f"{job.id}.json"
         tmp = self.dir / f"{job.id}.{uuid.uuid4().hex[:8]}.tmp"
         data = self.snapshot(job)

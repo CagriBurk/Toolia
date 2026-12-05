@@ -56,7 +56,7 @@ import pymupdf
 from toolia import engines, proc
 from toolia.convert.latex_context import extract_error_contexts
 from toolia.errors import TooliaError
-from toolia.safepath import is_reserved_name, safe_relative
+from toolia.safepath import is_network_path, is_reserved_name, safe_relative
 
 logger = logging.getLogger("toolia.latex")
 ENGINES = engines.LATEX_ENGINES
@@ -399,12 +399,22 @@ _NOISE = ("Emergency stop", "==> Fatal error occurred", "Job aborted", "job abor
 
 
 def _relative(path: str, base: Path | None) -> str:
+    """Günlükteki dosya yolunu gösterim için kısaltır. Yol belgenin etkileyebildiği günlükten
+    gelir (`\\immediate\\write-1{//sunucu/s/x.tex:1: e}`): dosya sistemine HİÇ verilmez, yalnız
+    yazımla karşılaştırılır (K1; `resolve()` ağ yolunda SMB bağlantısı açıyordu)."""
     path = _short(path)
+    if is_network_path(path):
+        return PurePosixPath(path).name
     if base is not None:
-        try:
-            return Path(path).resolve().relative_to(base.resolve()).as_posix()
-        except (ValueError, OSError):
-            pass
+        if (rel := safe_relative(base, path)) is not None:
+            return rel.relative_to(base).as_posix()
+        if re.match(r"^[A-Za-z]:/", path):
+            # Proje içindeki tam yol (MiKTeX çoğu zaman böyle yazar): yazımla karşılaştırılır.
+            full = Path(os.path.normpath(path))
+            with contextlib.suppress(OSError):
+                for root in (base, base.resolve()):  # taban bizim klasörümüz
+                    if full.is_relative_to(root):
+                        return full.relative_to(root).as_posix()
         # Paket dosyası: tam yol yerine yalnız adı (MiKTeX "C:/...", TeX Live "/usr/share/...").
         if path.startswith("/") or re.match(r"^[A-Za-z]:/", path):
             return PurePosixPath(path).name
@@ -585,6 +595,11 @@ _ENV_FORCE = {"openin_any": "p", "openout_any": "p", "shell_escape": "f",
 # makeindex'e belgeden yalnız güvenli adlar gider; LuaLaTeX mutlak yoldan okuyabilir (MiKTeX'te
 # zaten öyle; LaTeX telefon modunda kapalı; GUVENLIK_KURALLARI.md bilinen borç).
 _OPENIN_RESTRICTED = frozenset({"lualatex", "luatex", "luahbtex", "makeindex"})
+# Motor dışında çalıştırılan MiKTeX programları. MiKTeX'in ortak seçeneği
+# `--miktex-disable-installer`ı tanır (2026-12-04, MiKTeX 26.5: makeindex ve bibtex kabul ediyor,
+# tanımsız `--miktex-x`i reddediyor; xdvipdfmx tanımadığı seçeneği yok sayıyor). biber MiKTeX
+# programı değil, almaz.
+_MIKTEX_TOOLS = frozenset({"bibtex", "makeindex", "xdvipdfmx"})
 
 
 def tex_environment(bin_dir: Path, base: dict[str, str] | None = None) -> dict[str, str]:
@@ -700,6 +715,11 @@ class _Runner:
         env = env or self.env
         if exe.stem.lower() in _OPENIN_RESTRICTED and env.get("openin_any") == "p":
             env = env | {"openin_any": "r"}
+        if self.miktex and self.offline and exe.stem.lower() in _MIKTEX_TOOLS:
+            # Çevrimdışı mod: MiKTeX'in "eksik paketi kendiliğinden kur" ayarı (configure_miktex
+            # açar) motorun yanında bu araçlarda da kapanır (K6, K9). Motorun kendisi
+            # `--disable-installer` alır (`tex`).
+            args = ["--miktex-disable-installer", *args]
         try:
             # stdin kapalı: TeX hiçbir durumda girdi beklerken takılmasın.
             return proc.run_lines([str(exe), *args], timeout=self.remaining(),
