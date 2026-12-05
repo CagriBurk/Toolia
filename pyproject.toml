@@ -36,6 +36,7 @@ dev = [
     "pytest>=8.3",
     "httpx>=0.28",
     "ruff>=0.8",
+    "pytest-timeout>=2.3",
 ]
 
 [build-system]
@@ -48,7 +49,11 @@ packages = ["src/toolia"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-q"
+# --strict-markers: yazım hatalı işaret (ör. `gercek_soke`) sessizce yok sayılmasın.
+# timeout: takılan bir test (kilitlenmiş motor, bekleyen soket) CI işini 30 dk bekletmesin;
+# yığın izini döküp düşer. En yavaş testler (e2e, LaTeX derleme) bir dakikanın altında.
+addopts = "-q --strict-markers"
+timeout = 600
 
 [tool.ruff]
 line-length = 100
