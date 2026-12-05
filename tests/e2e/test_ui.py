@@ -22,10 +22,12 @@ from toolia.api.app import WEB_DIST, create_app
 from toolia.settings import Settings
 
 BROWSER = engines.detect_browser(Settings()).path
-pytestmark = pytest.mark.skipif(
-    not BROWSER or not (WEB_DIST / "index.html").is_file(),
-    reason="Tarayıcı ya da derlenmiş arayüz (npm --prefix web run build) yok",
-)
+_MISSING = "Tarayıcı ya da derlenmiş arayüz (npm --prefix web run build) yok"
+_CANNOT_RUN = not BROWSER or not (WEB_DIST / "index.html").is_file()
+# CI'da (TOOLIA_E2E_ZORUNLU=1) e2e sessizce atlanmaz: toplama hatası verir.
+if _CANNOT_RUN and os.environ.get("TOOLIA_E2E_ZORUNLU") == "1":
+    raise RuntimeError(f"E2E zorunlu ama çalışamıyor: {_MISSING}")
+pytestmark = pytest.mark.skipif(_CANNOT_RUN, reason=_MISSING)
 TIMEOUT_MS = 20_000
 
 

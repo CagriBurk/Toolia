@@ -176,8 +176,12 @@ engel).
   bakımı süren bir paketle eklenir. CI `pip-audit` ve `npm audit` çalıştırır.
 - GitHub Actions eylemleri 40 karakterlik commit SHA'sına sabitlenir, etiket yorumda durur
   (`uses: actions/checkout@<sha>  # v4`).
-- Gömülü Python güvenlik desteği süren bir sürümdür; indirilen her şey sabit SHA-256 ile
-  doğrulanır (bilinen borç G-13).
+- Gömülü Python güvenlik desteği süren bir sürümdür (bilinen borç G-13); indirilen her şey
+  sabit SHA-256 ile doğrulanır: Python zip'i `derle.PY_SHA256` (+ PSF imzası), Python
+  paketleri kilit dosyasındaki özetlerle (`uv pip install --require-hashes`). Pakete giren
+  motorların sürümü `toolia-kurulum.json`'a yazılır; açığı bilinen Ghostscript pakete girmez.
+- Dependabot (uv, npm, eylemler) haftalık PR açar; CodeQL ve haftalık CI koşusu yeni açıkları
+  yakalar.
 - **Denetim:** `test_guvenlik_kurallari.py::test_k11_github_actions_are_pinned_to_commits`.
 
 ### K12. Kanıtla düzelt, testle kilitle
@@ -239,7 +243,8 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **G-06 (kalan):** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor
   (`<meta http-equiv=refresh>` çerçeveyi uygulamanın bir ucuna yönlendirebilir). Çözüm `nh3`
   ile temizlik ve `postMessage`'lı çerçeve; yeni bağımlılık ve arayüz değişikliği, karar Çağrı'da.
-- **G-13:** gömülü Python 3.11.9, ZIP özeti doğrulanmıyor, `uv export --no-hashes`.
+- **G-13 (kalan):** gömülü Python 3.11.9 (3.11 için python.org son Windows ikilisi; güvenlik
+  desteği Ekim 2027'de biter). Yükseltme kararı Çağrı'da.
 - **M-01 (kalan):** eşleşmiş cihaz oturumu süresince sayısal bir dosya kotası yok (disk payı
   `DISK_RESERVE_MB` korunuyor; dosyalar oturum bitince siliniyor). Kota boyutu ürün kararı.
 - **M-02 (kalan):** `pdf2docx`'te tek sayfanın içi kesilemiyor (aynı süreçte çalışıyor).
@@ -250,8 +255,6 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **L-07 (kalan):** TeX Live'da (Linux) xdvipdfmx şablonu kabuktan geçer; dosya adı tek
   tırnakla korunuyor (TeX Live'ın kendi şablonu gibi), adında `'` olan EPS'de kaçış mümkün.
   MiKTeX'in kendi `mgs.exe`'si (9.25) artık çağrılmıyor ama diskte duruyor.
-- **M-06 (kalan):** geliştirici kurulumundaki masaüstü kısayolu `%*` geçiren `baslat.bat`'ı
-  hedefliyor.
 - **D-01 (kalan):** taslakların `localStorage`'da düz metin durması (ortak tarayıcı profili;
   çözüm biçimi kullanıcı kararı). Bu bilgisayarın kendi kullanıcısına giden iletilerde yol
   kalıyor (kendi dosyası, bilerek).

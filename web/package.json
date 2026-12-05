@@ -9,6 +9,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0",
+    "i18n": "node scripts/i18n-eksik.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -21,7 +21,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from toolia import access
 from toolia.core.pdfio import base_name, safe_filename, safe_name_with_ext, split_ext, strip_ext
@@ -313,15 +313,16 @@ class FileStore:
             except OSError as e:
                 raise self._corrupt(file_id, e) from e
         try:
-            raw = json.loads(raw_text)
+            raw = json.loads(raw_text or "")  # döngü okuyamadıysa yukarıda hata verdi
         except (ValueError, TypeError) as e:  # yarım yazılmış ya da bozuk JSON
             raise self._corrupt(file_id, e) from e
         try:
             # Bilinmeyen alanlar (daha yeni bir sürümün yazdıkları) yok sayılır.
             versions = [Version(**{k: v[k] for k in v if k in _VERSION_FIELDS})
                         for v in raw["versions"]]
-            meta = FileMeta(**{k: raw[k] for k in raw if k in _META_FIELDS}
-                            | {"versions": versions})
+            fields: dict[str, Any] = {k: raw[k] for k in raw if k in _META_FIELDS}
+            fields["versions"] = versions
+            meta = FileMeta(**fields)
             if not versions or meta.id != file_id:
                 raise ValueError("sürüm listesi boş ya da kimlik klasörle tutmuyor")
         except (KeyError, TypeError, ValueError, AttributeError) as e:

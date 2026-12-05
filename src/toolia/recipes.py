@@ -13,6 +13,7 @@ import threading
 import time
 import unicodedata
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -345,7 +346,7 @@ class RecipeStore:
     def save(
         self,
         name: str,
-        steps: list[PipelineStep | dict],
+        steps: Sequence[PipelineStep | dict],
         description: str = "",
     ) -> Recipe:
         _reject_password_keys(steps)

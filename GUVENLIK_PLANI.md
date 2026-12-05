@@ -149,10 +149,11 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
 
 ## Notlar
 
-- **Adım 1, kalan küçük risk:** Geliştirici kurulumundaki `baslat.bat` hâlâ `%*` aktarıyor; README
-  `baslat.bat --lan` / `--port` kullanımını belgeliyor. Yalnızca geliştirme kurulumunda (paket
-  değil) ve masaüstündeki "Toolia" simgesinin üstüne bir dosya sürüklenirse etkili. Paketteki
-  masaüstü kısayolu doğrudan `pythonw.exe`'yi çalıştırır, bu sorundan etkilenmez.
+- **Adım 1, kalan küçük risk (2026-12-05 kapandı, M-06):** geliştirici kurulumundaki `baslat.bat`
+  `%*` aktarıyordu (masaüstündeki "Toolia" simgesine dosya sürüklenirse etkili). Artık argüman
+  almıyor; port ve telefon modu `uv run python -m toolia serve --port …` ile.
+  `test_guvenlik_kurallari.py::test_k2_batch_files_never_expand_arguments` depodaki her toplu iş
+  dosyasını denetler (eski kodda kırmızı).
 - **Adım 1, güncellemeye etkisi:** Kurulum her güncellemede klasörü silip yeniden kopyalar ve
   kısayolları baştan yazar. Bu yüzden eski `pdfe-cevir.cmd` / `jpge-cevir.cmd` dosyaları ve onlara
   giden kısayollar 0.13.0'a güncellenince kendiliğinden gider. **0.12.x kullanan herkes

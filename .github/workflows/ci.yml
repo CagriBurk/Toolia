@@ -3,9 +3,19 @@ name: CI
 on:
   push:
   pull_request:
+  # Haftalık: yeni yayımlanan bağımlılık açıkları (pip-audit, npm audit) ve araç kaymaları,
+  # kod değişmese de yakalansın.
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# Aynı dala art arda gönderimde eski koşu iptal edilir; main'in her koşusu tamamlanır.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
@@ -18,7 +28,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -28,11 +38,18 @@ jobs:
       - name: Kod denetimi
         run: uv run python -m ruff check .
 
+      # Kapsam pyproject.toml [tool.pyright]'ta (çekirdek modüller).
+      - name: Tip denetimi (pyright)
+        run: uvx pyright@1.1.414
+
       - name: Arayüz bağımlılıkları
         run: npm --prefix web ci --no-fund --no-audit
 
       - name: Arayüz kod denetimi (eslint)
         run: npm --prefix web run lint
+
+      - name: Eksik İngilizce çeviri (i18n)
+        run: npm --prefix web run i18n
 
       - name: Arayüz birim testleri (vitest)
         run: npm --prefix web test
@@ -44,6 +61,8 @@ jobs:
       # Tesseract ve Ghostscript kurulu değil: onları isteyen testler atlanır.
       - name: Testler
         run: uv run python -m pytest --tb=short -rs
+        env:
+          TOOLIA_E2E_ZORUNLU: "1"  # tarayıcı/arayüz yoksa e2e atlanmaz, düşer
 
   # Bilinen açık taraması (GUVENLIK_PLANI.md, adım 6): Python bağımlılıkları (kilit dosyasından)
   # ve arayüzün pakete giren çalışma bağımlılıkları. Yeni bir açık yayımlanınca bu iş kırmızı
@@ -79,7 +98,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -101,6 +120,8 @@ jobs:
 
       - name: Testler
         run: uv run python -m pytest --tb=short -rs
+        env:
+          TOOLIA_E2E_ZORUNLU: "1"  # tarayıcı/arayüz yoksa e2e atlanmaz, düşer
 
   # LaTeX → PDF: gerçek derleme testleri yalnız TeX kuruluyken koşar; öbür işlerde atlanır.
   # TeX Live dağıtımın paketlerinden (önerilen paketler olmadan: default-jre gibi ağır
@@ -146,7 +167,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -178,7 +199,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: lts/*
+          node-version: 24  # sabit ana sürüm (lts/* kayıyordu)
           cache: npm
           cache-dependency-path: web/package-lock.json
 

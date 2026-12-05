@@ -14,7 +14,7 @@ import re
 import subprocess
 from dataclasses import asdict, dataclass, field
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from toolia import paths
 from toolia.settings import Settings
@@ -86,7 +86,9 @@ def windows_program(rel: tuple[str, ...]) -> str:
     önce çalışma klasöründe aranır: komut satırı İndirilenler'de çalışırken oraya bırakılmış
     sahte `powershell.exe` çalışırdı (GUVENLIK_DENETIM_RAPORU.md, G-09)."""
     root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or "C:\\Windows"
-    return str(Path(root, *rel))
+    # PureWindowsPath: her zaman Windows yolu (testler os.name'i "nt" yapınca Linux'taki
+    # Python 3.11 `WindowsPath` oluşturamaz).
+    return str(PureWindowsPath(root, *rel))
 
 
 def _hint(windows: str, linux: str) -> str:

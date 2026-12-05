@@ -36,5 +36,7 @@ if errorlevel 1 (
   )
 )
 
-uv run python -m toolia serve %*
+rem Arguman aktarilmaz: cmd argumani satira acar, kisayola suruklenen ozel karakterli
+rem dosya adi komut calistirirdi (M-06). Port ya da telefon modu icin: uv run python -m toolia serve --port 8800
+uv run python -m toolia serve
 if errorlevel 1 pause

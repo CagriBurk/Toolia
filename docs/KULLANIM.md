@@ -107,7 +107,7 @@ görüyorsa telefon bağlanamaz; güvendiğin ağı "Özel" yap.
 - **Diskte yer yok:** Yükleme sırasında dosyanın iki katı kadar boş yer gerekir. Dosya başına
   sınır 8 GB'tır (`max_upload_mb`).
 - **Port kullanımda:** Masaüstü uygulaması boş bir port seçer. Geliştirme sunucusunda:
-  `baslat.bat --port 8800`.
+  `uv run python -m toolia serve --port 8800`.
 - **Uzun klasör yolu:** Yol 260 karakteri geçerse LibreOffice ve Ghostscript bozulabilir;
   projeyi kısa bir yola (ör. `C:\Toolia`) koy.
 
