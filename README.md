@@ -12,18 +12,21 @@ The interface is available in Turkish and English; Türkçe açıklama aşağıd
 
 ## What it does
 
-- **Convert:** Markdown / Word / Excel / PowerPoint / HTML → PDF, PDF → Word / Excel / images,
-  and format conversion for images (HEIC → JPG, PNG ↔ WEBP…) and Office files (DOCX ↔ ODT,
-  XLSX ↔ CSV…).
+- **Convert:** Markdown / Word / Excel / PowerPoint / HTML → PDF, PDF → Word / Excel / images /
+  Markdown, and format conversion for images (HEIC → JPG, PNG ↔ WEBP…, with optional resizing)
+  and Office files (DOCX ↔ ODT, XLSX ↔ CSV…).
 - **LaTeX → PDF:** compile an Overleaf project (.zip) or a .tex file locally with MiKTeX or
   TeX Live, free of Overleaf's compile time limit; errors are shown with file and line.
 - **Edit:** a drag-and-drop page editor (reorder, rotate, delete, insert, undo/redo, full
   keyboard support), an annotation editor (text, images, signatures, shapes) and true
   redaction that removes the underlying content, not just covers it.
-- **Process:** merge, split, watermark, page numbers, three-level compression, Turkish + English
-  OCR, AES-256 encryption, metadata cleanup and PDF repair.
+- **Process:** merge, split, watermark, page numbers, N-up and booklet layouts, three-level
+  compression, Turkish + English OCR, AES-256 encryption, metadata cleanup and PDF repair.
+- **Workflow recipes:** chain several steps (OCR → compress → clean metadata…) and run them in
+  one go; save your own recipes.
 - **Markdown → PDF:** live preview, LaTeX math (KaTeX), chemistry formulas, Obsidian syntax
-  (callouts, wiki links, embeds), code highlighting, table of contents and themes.
+  (callouts, wiki links, note embeds), offline Mermaid diagrams, code highlighting, table of
+  contents and themes.
 - **Phone mode:** use it from a phone on the same Wi-Fi through a one-time QR pairing.
 - **CLI:** every tool is also available from the command line.
 
@@ -39,8 +42,8 @@ The interface is available in Turkish and English; Türkçe açıklama aşağıd
     (including the port), and phone sessions use one-time QR codes, are bound to the paired network
     address and expire after 8 hours.
   - A dedicated security test suite measures network egress during every conversion.
-- **Testing and CI:** 540+ pytest tests (unit, security and end-to-end with the built UI),
-  85 Vitest tests, ruff and ESLint. GitHub Actions runs everything on Windows and Ubuntu on
+- **Testing and CI:** 1,300+ pytest tests (unit, security and end-to-end with the built UI),
+  160+ Vitest tests, ruff and ESLint. GitHub Actions runs everything on Windows and Ubuntu on
   every push.
 - **Distribution:** ready-made packages for Windows (`.zip` + `Kur.cmd`) and Linux
   (`-linux-x86_64.tar.gz` + `./kur.sh`) with embedded Python, no admin rights needed for app
@@ -80,15 +83,19 @@ Dosyalar internete çıkmaz; kayıt, reklam ya da dosya boyutu sınırı yoktur.
 
 ### Neler yapar
 
-- **Dönüştürme:** Markdown, Word, Excel, PowerPoint ve HTML → PDF; PDF → Word, Excel ve resim.
-  Resim (HEIC → JPG, PNG ↔ WEBP) ve Office biçimleri (DOCX ↔ ODT, XLSX ↔ CSV) arasında dönüştürme.
+- **Dönüştürme:** Markdown, Word, Excel, PowerPoint ve HTML → PDF; PDF → Word, Excel, resim ve
+  Markdown. Resim (HEIC → JPG, PNG ↔ WEBP; istenirse küçültülerek) ve Office biçimleri
+  (DOCX ↔ ODT, XLSX ↔ CSV) arasında dönüştürme.
 - **LaTeX → PDF:** Overleaf projesi (.zip) ya da .tex dosyası MiKTeX / TeX Live ile bilgisayarda,
   Overleaf'in süre sınırına takılmadan derlenir; hatalar dosya ve satır numarasıyla gösterilir.
 - **Düzenleme:** sürükle-bırak sayfa düzenleyici; yazı, resim ve imza ekleme; altındaki içeriği
   gerçekten silen karartma.
-- **İşleme:** birleştirme, bölme, filigran, sayfa numarası, sıkıştırma, Türkçe + İngilizce OCR,
-  AES-256 şifreleme.
-- **Markdown → PDF:** canlı önizleme, LaTeX formüller, Obsidian sözdizimi, içindekiler ve temalar.
+- **İşleme:** birleştirme, bölme, filigran, sayfa numarası, sayfa başına birden çok sayfa ve
+  kitapçık dizilimi, sıkıştırma, Türkçe + İngilizce OCR, AES-256 şifreleme.
+- **İş akışı reçeteleri:** birkaç adımı (OCR → sıkıştırma → meta veri temizliği…) tek seferde
+  uygulama; kendi reçeteni kaydetme.
+- **Markdown → PDF:** canlı önizleme, LaTeX formüller, Obsidian sözdizimi ve not gömme,
+  çevrimdışı Mermaid diyagramları, içindekiler ve temalar.
 - **Telefon modu:** aynı Wi-Fi'deki telefondan, tek kullanımlık QR kodla eşleşerek kullanım.
 - **Komut satırı:** bütün araçlar `python -m toolia` ile de çalışır.
 
