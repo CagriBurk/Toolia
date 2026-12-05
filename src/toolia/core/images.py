@@ -204,6 +204,25 @@ def pdf_to_images(
     return outputs
 
 
+def xref_image_size(doc: pymupdf.Document, xref: int) -> tuple[int, int] | None:
+    """Görüntü nesnesinin (genişlik, yükseklik) pikseli, resmi çözmeden; okunamazsa None.
+
+    Sözlükteki /Width ve /Height, MuPDF'in resmi açarken ayırdığı boyuttur. JPX'te (JPEG 2000)
+    boyut akışın içindedir ve sözlüktekinden büyük olabilir; `extract_image` JPX'i çözmeden ham
+    akış olarak döndürür, boyut oradan okunur. Diğer biçimlerde `extract_image` çağrılmaz: Flate
+    gibi akışları PNG'ye çevirmek için resmin tamamını belleğe açar (sıkıştırma bombası, M-02).
+    """
+    try:
+        w = int(doc.xref_get_key(xref, "Width")[1])
+        h = int(doc.xref_get_key(xref, "Height")[1])
+        if "JPXDecode" in doc.xref_get_key(xref, "Filter")[1]:
+            data = doc.extract_image(xref)
+            w, h = int(data["width"]), int(data["height"])
+    except (RuntimeError, ValueError, TypeError, KeyError, pymupdf.mupdf.FzErrorBase):
+        return None
+    return (w, h) if w > 0 and h > 0 else None
+
+
 def extract_images(
     input: Path, output_dir: Path, *, min_size: int = 16, password: str | None = None
 ) -> list[Path]:
@@ -222,16 +241,30 @@ def extract_images(
                 if xref in seen:
                     continue
                 seen.add(xref)
+                # Boyut, resim açılmadan denetlenir: `extract_image` Flate akışını PNG'ye çevirmek
+                # için belleğe açar. JPEG ve JPX tek süzgeçliyse ham akış olarak, çözülmeden
+                # döner; dev olsa da yazılabilir. Boyutu okunamayan ya da sınırı aşan diğer resim
+                # atlanır (M-02).
+                size = xref_image_size(doc, xref)
+                raw = doc.xref_get_key(xref, "Filter")[1] in ("/DCTDecode", "/JPXDecode")
+                if size is None or (size[0] * size[1] > MAX_RENDER_PIXELS and not raw):
+                    continue
                 data = doc.extract_image(xref)
                 if not data or min(data["width"], data["height"]) < min_size:
                     continue
-                # Saydamlık maskesi ayrı saklanır; birleştirip PNG yap. Birleştirme resmi
-                # belleğe açar: dev resimde (piksel sınırı) özgün akış yazılır (M-02).
-                if smask and data["width"] * data["height"] <= MAX_RENDER_PIXELS:
+                # Saydamlık maskesi ayrı saklanır; birleştirip PNG yap. Birleştirme maskeyi de
+                # belleğe açar: maskenin kendi boyutu da sınır içinde ve resimle aynı olmalı;
+                # değilse özgün akış yazılır (M-02).
+                mask_size = xref_image_size(doc, smask) if smask else None
+                if (
+                    mask_size is not None
+                    and mask_size == (data["width"], data["height"])
+                    and data["width"] * data["height"] <= MAX_RENDER_PIXELS
+                ):
                     try:
                         pix = pymupdf.Pixmap(pymupdf.Pixmap(doc, xref), pymupdf.Pixmap(doc, smask))
                         image_bytes, ext = pix.tobytes("png"), "png"
-                    except (RuntimeError, ValueError):
+                    except (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase):
                         image_bytes, ext = data["image"], data["ext"]
                 else:
                     image_bytes, ext = data["image"], data["ext"]

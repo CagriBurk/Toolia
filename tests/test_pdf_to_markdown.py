@@ -310,6 +310,21 @@ def test_job_manager_pdf_to_md_pipeline_and_password_privacy(settings, tmp_path)
         out3 = store.get(j3.outputs[0])
         assert out3.name == "sekiller.md" and out3.kind == "markdown"
 
+        # İstenen addaki .md/.zip, sonucun türüne göre değişir; çift uzantı olmaz.
+        for asked, images, expected, inner in [("notlar.md", True, "notlar.zip", "notlar.md"),
+                                               ("paket.zip", False, "paket.md", None),
+                                               ("paket.zip", True, "paket.zip", "paket.md")]:
+            req = routes_jobs._adapter.validate_python(
+                {"type": "pdf_to_md", "file": img_meta.id, "extract_images": images,
+                 "name": asked})
+            job = manager.wait(manager.submit(req).id, timeout=30)
+            assert job.status == "bitti", job.error
+            out = store.get(job.outputs[0])
+            assert out.name == expected, (asked, out.name)
+            if inner:
+                with zipfile.ZipFile(store.path(out.id)) as zf:
+                    assert inner in zf.namelist(), zf.namelist()
+
         # 3. Şifreli PDF: `password` iş kaydına ve view'a sızmamalı.
         enc_meta = store.add_file(
             fx.numbered(tmp_path / "kilitli.pdf", 2, with_toc=False, password="cok-gizli-sifre"),
@@ -402,3 +417,10 @@ def test_cli_pdf_md_command(tmp_path):
     r2 = runner.invoke(cli_app, ["pdf-md", str(pdf), "--sayfalar", "1"])
     assert r2.exit_code == 0, r2.output
     assert (tmp_path / "not.zip").is_file()
+
+    # Var olan not.zip'in üzerine yazılmaz (yalnız .md adı boş diye).
+    before = (tmp_path / "not.zip").read_bytes()
+    r3 = runner.invoke(cli_app, ["pdf-md", str(pdf)])
+    assert r3.exit_code == 0, r3.output
+    assert (tmp_path / "not.zip").read_bytes() == before
+    assert (tmp_path / "not (2).zip").is_file()
