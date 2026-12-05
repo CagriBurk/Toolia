@@ -38,6 +38,10 @@ jobs:
       - name: Kod denetimi
         run: uv run python -m ruff check .
 
+      # Kapsam pyproject.toml [tool.pyright]'ta (çekirdek modüller).
+      - name: Tip denetimi (pyright)
+        run: uvx pyright@1.1.414
+
       - name: Arayüz bağımlılıkları
         run: npm --prefix web ci --no-fund --no-audit
 

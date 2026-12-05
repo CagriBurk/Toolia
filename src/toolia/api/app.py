@@ -6,6 +6,7 @@ import logging
 import mimetypes
 import threading
 import uuid
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -305,7 +306,7 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     return app
 
 
-def _first_error(errors: list) -> str:
+def _first_error(errors: Sequence) -> str:
     if not errors:
         return "Geçersiz istek."
     e = errors[0]

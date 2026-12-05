@@ -50,8 +50,9 @@ def job_view(
     view = data | {"files": files}
     if access.is_device():  # iletilerde bilgisayarın yolları ve kullanıcı adı yok (K10)
         for key in ("error", "message"):
-            if isinstance(view.get(key), str):
-                view[key] = access.redact(view[key])
+            value = view.get(key)
+            if isinstance(value, str):
+                view[key] = access.redact(value)
         view["warnings"] = [access.redact(w) for w in view.get("warnings") or []]
     return view
 

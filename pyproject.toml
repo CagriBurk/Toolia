@@ -55,6 +55,23 @@ pythonpath = ["."]
 addopts = "-q --strict-markers"
 timeout = 600
 
+# Tip denetimi (pyright "basic"): güvenlik açısından çekirdek modüller (ayarlar, depo, sahip
+# yalıtımı, API, kurulum, reçeteler). Kapsam hatası temizlenen modüllerle genişletilir; bütün
+# `src` şu an ~175 hata veriyor. CI: `uvx pyright@<sürüm>` (ci.yml).
+[tool.pyright]
+include = [
+    "src/toolia/settings.py",
+    "src/toolia/storage.py",
+    "src/toolia/access.py",
+    "src/toolia/api",
+    "src/toolia/kurulum.py",
+    "src/toolia/recipes.py",
+]
+typeCheckingMode = "basic"
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
