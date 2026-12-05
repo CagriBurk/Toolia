@@ -578,6 +578,12 @@ _ENV_KEEP_PREFIX = ("LC_", "XDG_", "FONTCONFIG_", "MIKTEX_")
 # ve gizli dosya okunmaz (varsayılan `a`: belge `\input{/etc/passwd}` ile her dosyayı okuyordu).
 _ENV_FORCE = {"openin_any": "p", "openout_any": "p", "shell_escape": "f",
               "max_print_line": "1000"}  # son satır: günlük satırları 79 karakterde bölünmesin
+# pdfTeX/XeTeX `p` iken TeX ağacındaki dosyaya "genişletilmiş denetimle" izin verir; LuaTeX'in
+# `io.open`'ı (luaotfload, ScriptExtensions.txt) ve makeindex (`-s nomencl.ist`) vermez: ikisi de
+# mutlak yoldan okuyamayıp düşüyordu. Bunlar `r` ile çalışır (nokta dosyaları yine kapalı).
+# makeindex'e belgeden yalnız güvenli adlar gider; LuaLaTeX mutlak yoldan okuyabilir (MiKTeX'te
+# zaten öyle; LaTeX telefon modunda kapalı; GUVENLIK_KURALLARI.md bilinen borç).
+_OPENIN_RESTRICTED = frozenset({"lualatex", "luatex", "luahbtex", "makeindex"})
 
 
 def tex_environment(bin_dir: Path, base: dict[str, str] | None = None) -> dict[str, str]:
@@ -689,10 +695,13 @@ class _Runner:
         self.report(min(0.9, 0.05 + 0.13 * self.steps), f"{label} ({self.steps}. adım)")
         guard = _DiskGuard(self.cwd)
         cancelled = proc.cancel_check()
+        env = env or self.env
+        if exe.stem.lower() in _OPENIN_RESTRICTED and env.get("openin_any") == "p":
+            env = env | {"openin_any": "r"}
         try:
             # stdin kapalı: TeX hiçbir durumda girdi beklerken takılmasın.
             return proc.run_lines([str(exe), *args], timeout=self.remaining(),
-                                  on_line=lambda _l: None, cwd=self.cwd, env=env or self.env,
+                                  on_line=lambda _l: None, cwd=self.cwd, env=env,
                                   stdin=subprocess.DEVNULL,
                                   should_cancel=lambda: cancelled() or guard.exceeded())
         except proc.Cancelled:
@@ -721,13 +730,13 @@ class _Runner:
         # yalnız .xdv yazar; sürücü tam yolla, PS çevirisi Toolia'nın Ghostscript'iyle (tam yol,
         # sürüm denetimli, -dSAFER) çalışır.
         code, tail = self.run(exe, [*args, "-no-pdf", main.name], exe.stem)
+        xdv = main.with_suffix(".xdv")
+        if not (self.cwd / xdv.name).is_file():  # ölümcül hata: sürücüye iş yok
+            return code, tail
         driver = self.tool("xdvipdfmx")
         if driver is None:
             raise TooliaError("xdvipdfmx bu bilgisayarda yok; XeLaTeX PDF yazamaz. TeX dağıtımına "
                               "ekle ya da başka motor seç.")
-        xdv = main.with_suffix(".xdv")
-        if not (self.cwd / xdv.name).is_file():
-            return code, tail
         d_code, d_tail = self.run(driver, ["-q", "-D", self.ps_command, "-o",
                                            main.with_suffix(".pdf").name, xdv.name], "xdvipdfmx")
         return (code, tail) if d_code == 0 else (d_code, d_tail)

@@ -232,6 +232,10 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   kullanıcının tüm ortamını devralıyor.
 - **Windows TeX:** MiKTeX `\input{//sunucu/...}` ile UNC açabiliyor (Toolia'nın kodunda değil,
   motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
+- **LuaLaTeX dosya okuması:** Linux'ta (TeX Live) LuaLaTeX ve makeindex `openin_any=r` ile
+  çalışıyor (`p` ile luaotfload ve `-s nomencl.ist` mutlak yoldan okuyamayıp düşüyor); LuaLaTeX
+  belgesi proje dışındaki dosyayı mutlak yoldan okuyabilir (MiKTeX'te zaten öyle). pdfLaTeX ve
+  XeLaTeX `p`'de. Çözüm yalıtım katmanı.
 - **G-06 (kalan):** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor
   (`<meta http-equiv=refresh>` çerçeveyi uygulamanın bir ucuna yönlendirebilir). Çözüm `nh3`
   ile temizlik ve `postMessage`'lı çerçeve; yeni bağımlılık ve arayüz değişikliği, karar Çağrı'da.

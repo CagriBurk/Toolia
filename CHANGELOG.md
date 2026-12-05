@@ -2,6 +2,13 @@
 
 ## Yayımlanmamış
 
+### Düzeltmeler
+- Linux'ta LuaLaTeX ile derleme ve nomencl sözlüğü yeniden çalışıyor (güvenlik sertleştirmesi
+  onları bozmuştu).
+- Kurulum klasörünün yolunda Windows'un dil ayarında olmayan harfler (ör. İngilizce Windows'ta
+  `Çağrı`) olunca masaüstü ve Gönder kısayolları yanlış yeri gösteriyor ya da hiç
+  oluşmuyordu.
+
 ### Güvenlik
 - Kritik: başkasından gelen bir LaTeX projesine konmuş bir program, XeLaTeX derlemesi sırasında
   çalışabiliyordu. XeLaTeX artık şekilleri yalnız Toolia'nın güncel Ghostscript'iyle çeviriyor

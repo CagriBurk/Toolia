@@ -398,31 +398,35 @@ def test_create_and_remove_shortcuts(tmp_path, monkeypatch):
     # Yolda `’` (U+2019): PowerShell onu da dize sonu sayar. Değer betiğe gömülseydi `ni pwned`
     # (New-Item) çalışıp çalışma klasöründe dosya oluştururdu (GUVENLIK_DENETIM_RAPORU.md, G-01).
     monkeypatch.chdir(tmp_path)
-    target = tmp_path / "Programs" / "Çağrı'nın a’; ni pwned; ’ Toolia"
+    # `ł`, `Ω`: Türkçe kod sayfasında yok. WScript.Shell bunları reddediyor ya da (CI, cp1252)
+    # `ğ`→`g` diye en yakın harfe çevirip yanlış hedef yazıyordu.
+    target = tmp_path / "Programs" / "Çağrı'nın Ołga Ω a’; ni pwned; ’ Toolia"
     versioned = target / "simgeler" / "toolia-0.12.2.ico"  # sürüm adlı simge (önbellek)
     versioned.parent.mkdir(parents=True)
     versioned.write_bytes(b"ico")
+    (target / "python").mkdir()  # kurulumda kısayoldan önce kopyalanır
+    for exe in ("python.exe", "pythonw.exe"):
+        (target / "python" / exe).write_bytes(b"MZ")
     kurulum.create_shortcuts(target)
     assert not (tmp_path / "pwned").exists(), "yol PowerShell komutu olarak çalıştı"
     assert refreshed == [1]  # Windows simge önbelleği yenilendi
     assert not links["eski_masaustu"].exists()
     assert all(p.is_file() for k, p in links.items() if not k.startswith("eski_"))
-    # Kısayolu Windows'un okuduğu gibi geri oku: hedef, pencere biçimi, simge
-    script = ("$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KISAYOL); "
-              "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
-              "\"$($l.TargetPath)|$($l.Arguments)|$($l.WindowStyle)|$($l.IconLocation)|"
-              "$($l.Description)\"")
-    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
-    env["KISAYOL"] = str(links["gonder_jpg"])
-    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                         capture_output=True, encoding="utf-8", check=True, env=env).stdout
-    lnk_target, args, style, icon, desc = out.strip().split("|")
+    # Kısayolu dosya biçiminden (MS-SHLLINK) oku: WScript.Shell okurken de kod sayfasına çevirir.
+    lnk = links["gonder_jpg"].read_bytes()
+    show_cmd = int.from_bytes(lnk[0x3C:0x40], "little")
+
+    def has(text: str) -> bool:
+        return text.encode("utf-16-le") in lnk
+
     # .cmd değil, doğrudan python.exe: dosya yolları cmd.exe'den geçmez (güvenlik adım 1)
-    assert lnk_target == str(target / "python" / "python.exe")
-    assert args == "-I -m toolia.gonder_menu jpg"
-    assert style == "7"
-    assert icon == str(versioned) + ",0"
-    assert desc == "Seçili resimleri JPG'ye çevirir"
+    assert has(str(target / "python" / "python.exe")), "hedef Unicode olarak yazılmadı"
+    assert has("-I -m toolia.gonder_menu jpg")
+    assert show_cmd == 7  # simge durumunda, etkinleştirmeden
+    assert has(str(versioned))
+    assert has("Seçili resimleri JPG'ye çevirir")
+    desktop = links["masaustu"].read_bytes()
+    assert str(target / "python" / "pythonw.exe").encode("utf-16-le") in desktop
     kurulum.remove_shortcuts()
     assert not any(p.exists() for p in links.values())
 

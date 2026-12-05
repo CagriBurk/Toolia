@@ -159,6 +159,56 @@ def refresh_icon_cache() -> None:
                        creationflags=NO_WINDOW, capture_output=True)
 
 
+# Kısayol, Windows'un Unicode arayüzüyle (IShellLinkW) yazılır. WScript.Shell yolu kod
+# sayfasına çeviriyordu: kod sayfasında olmayan harfli yolu ("Ł", "Ω") reddediyor, İngilizce
+# Windows'ta "Çağrı"yı "Cagri" yapıp var olmayan bir hedef yazıyordu. Betik sabittir; değerler
+# ortam değişkeninden gelir (K2).
+_SHELL_LINK_TYPE = r"""Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+public static class TooliaKisayol {
+  [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class CShellLink {}
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown),
+   Guid("000214F9-0000-0000-C000-000000000046")]
+  interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int c, IntPtr fd,
+                 uint fl);
+    void GetIDList(out IntPtr ppidl);
+    void SetIDList(IntPtr pidl);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder n, int c);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string n);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder d, int c);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string d);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder a, int c);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string a);
+    void GetHotkey(out short k);
+    void SetHotkey(short k);
+    void GetShowCmd(out int s);
+    void SetShowCmd(int s);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder p, int c,
+                         out int i);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string p, int i);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string p, uint r);
+    void Resolve(IntPtr h, uint f);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string f);
+  }
+  public static void Save(string lnk, string target, string args, string dir, string icon,
+                          string desc, int show) {
+    IShellLinkW l = (IShellLinkW)new CShellLink();
+    l.SetPath(target);
+    l.SetArguments(args);
+    l.SetWorkingDirectory(dir);
+    l.SetIconLocation(icon, 0);
+    l.SetDescription(desc);
+    l.SetShowCmd(show);
+    ((IPersistFile)l).Save(lnk, true);
+  }
+}
+'@"""
+
+
 def create_shortcuts(target: Path) -> None:
     """Her kurulumda (güncelleme dahil) baştan yazılır: eski sürümün üzerine kurulunca yeni
     eklenen kısayollar da oluşur, eski addaki kısayollar silinir."""
@@ -170,24 +220,15 @@ def create_shortcuts(target: Path) -> None:
         if key.startswith("eski_"):
             path.unlink(missing_ok=True)
     v = _PsValues()
-    lines = ["$s = New-Object -ComObject WScript.Shell"]
+    lines = [_SHELL_LINK_TYPE]
     for key in ("masaustu", "baslat"):
-        lines += [f"$l = $s.CreateShortcut({v(links[key])})",
-                  f"$l.TargetPath = {v(pyw)}",
-                  f"$l.Arguments = {v('-I -m toolia uygulama')}",
-                  f"$l.WorkingDirectory = {v(target)}",
-                  f"$l.IconLocation = {v(str(icon) + ',0')}",
-                  f"$l.Description = {v('Toolia: çevrimdışı PDF ve dosya araçları')}",
-                  "$l.Save()"]
+        lines.append(f"[TooliaKisayol]::Save({v(links[key])}, {v(pyw)}, "
+                     f"{v('-I -m toolia uygulama')}, {v(target)}, {v(icon)}, "
+                     f"{v('Toolia: çevrimdışı PDF ve dosya araçları')}, 1)")
     for key, (kind, description) in SENDTO_COMMANDS.items():
-        lines += [f"$l = $s.CreateShortcut({v(links[key])})",
-                  f"$l.TargetPath = {v(py)}",
-                  f"$l.Arguments = {v(sendto_arguments(kind))}",
-                  f"$l.WorkingDirectory = {v(target)}",
-                  f"$l.IconLocation = {v(str(icon) + ',0')}",
-                  "$l.WindowStyle = 7",
-                  f"$l.Description = {v(description)}",
-                  "$l.Save()"]
+        # 7: simge durumunda, etkinleştirmeden (eski WindowStyle = 7)
+        lines.append(f"[TooliaKisayol]::Save({v(links[key])}, {v(py)}, "
+                     f"{v(sendto_arguments(kind))}, {v(target)}, {v(icon)}, {v(description)}, 7)")
     _powershell("\n".join(lines), v)
     refresh_icon_cache()
 
