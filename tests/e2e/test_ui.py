@@ -5,6 +5,7 @@ Derlenmiş arayüz (web/dist) ya da tarayıcı yoksa atlanır.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import socket
 import threading
@@ -120,7 +121,19 @@ def _tile_images(page, n: int) -> list[str]:
     expect(tiles).to_have_count(n)  # wait_for_function dize değerlendirir: CSP engeller
     for i in range(n):
         tiles.nth(i).locator("img").wait_for()
-    return [tiles.nth(i).locator("img").get_attribute("src") for i in range(n)]
+    # Küçük resimler blob URL: aynı içerik her çizimde yeni bir adres alır (eskiden data URL
+    # idi, adres içeriği taşırdı). Karşılaştırma görüntünün pikselleriyle yapılır.
+    pixels = """img => new Promise(done => {
+        const draw = () => {
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth; c.height = img.naturalHeight;
+            c.getContext('2d').drawImage(img, 0, 0);
+            done(c.toDataURL('image/png'));
+        };
+        if (img.complete && img.naturalWidth) draw(); else img.addEventListener('load', draw);
+    })"""
+    return [hashlib.sha256(tiles.nth(i).locator("img").evaluate(pixels).encode()).hexdigest()
+            for i in range(n)]
 
 
 def test_thumbnails_follow_version_after_undo_and_resave(server, page, tmp_path):
@@ -856,9 +869,16 @@ def test_organizer_fetches_only_visible_pages(server, page, tmp_path):
             break
     size = pdf.stat().st_size
     assert 0 < settled < size * 0.6, (settled, size)
-    # Aşağı kaydırınca sonraki sayfalar yine çizilir.
-    page.locator(".page-tile").nth(pages - 1).scroll_into_view_if_needed()
-    page.locator(".page-tile").nth(pages - 1).locator("img").wait_for()
+    # Aşağı kaydırınca sonraki sayfalar yine çizilir. Izgara sanal (yalnız görünen satırlar
+    # DOM'da): son karo ancak sona kaydırınca oluşur. Satır yüksekliği ilk çizimde ölçülüp
+    # sayfa uzayabildiği için kullanıcı gibi birkaç kez sona kaydırılır.
+    last = page.locator(f'.page-tile[aria-posinset="{pages}"]')
+    for _ in range(20):
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        page.wait_for_timeout(300)
+        if last.count():
+            break
+    last.locator("img").wait_for()
 
 
 # --- PDF → Word / Excel -----------------------------------------------------------------------

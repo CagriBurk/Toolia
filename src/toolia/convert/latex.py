@@ -54,8 +54,9 @@ from pathlib import Path, PurePosixPath
 import pymupdf
 
 from toolia import engines, proc
+from toolia.convert.latex_context import extract_error_contexts
 from toolia.errors import TooliaError
-from toolia.safepath import is_reserved_name, safe_relative
+from toolia.safepath import is_network_path, is_reserved_name, safe_relative
 
 logger = logging.getLogger("toolia.latex")
 ENGINES = engines.LATEX_ENGINES
@@ -398,12 +399,22 @@ _NOISE = ("Emergency stop", "==> Fatal error occurred", "Job aborted", "job abor
 
 
 def _relative(path: str, base: Path | None) -> str:
+    """Günlükteki dosya yolunu gösterim için kısaltır. Yol belgenin etkileyebildiği günlükten
+    gelir (`\\immediate\\write-1{//sunucu/s/x.tex:1: e}`): dosya sistemine HİÇ verilmez, yalnız
+    yazımla karşılaştırılır (K1; `resolve()` ağ yolunda SMB bağlantısı açıyordu)."""
     path = _short(path)
+    if is_network_path(path):
+        return PurePosixPath(path).name
     if base is not None:
-        try:
-            return Path(path).resolve().relative_to(base.resolve()).as_posix()
-        except (ValueError, OSError):
-            pass
+        if (rel := safe_relative(base, path)) is not None:
+            return rel.relative_to(base).as_posix()
+        if re.match(r"^[A-Za-z]:/", path):
+            # Proje içindeki tam yol (MiKTeX çoğu zaman böyle yazar): yazımla karşılaştırılır.
+            full = Path(os.path.normpath(path))
+            with contextlib.suppress(OSError):
+                for root in (base, base.resolve()):  # taban bizim klasörümüz
+                    if full.is_relative_to(root):
+                        return full.relative_to(root).as_posix()
         # Paket dosyası: tam yol yerine yalnız adı (MiKTeX "C:/...", TeX Live "/usr/share/...").
         if path.startswith("/") or re.match(r"^[A-Za-z]:/", path):
             return PurePosixPath(path).name
@@ -584,6 +595,11 @@ _ENV_FORCE = {"openin_any": "p", "openout_any": "p", "shell_escape": "f",
 # makeindex'e belgeden yalnız güvenli adlar gider; LuaLaTeX mutlak yoldan okuyabilir (MiKTeX'te
 # zaten öyle; LaTeX telefon modunda kapalı; GUVENLIK_KURALLARI.md bilinen borç).
 _OPENIN_RESTRICTED = frozenset({"lualatex", "luatex", "luahbtex", "makeindex"})
+# Motor dışında çalıştırılan MiKTeX programları. MiKTeX'in ortak seçeneği
+# `--miktex-disable-installer`ı tanır (2026-12-04, MiKTeX 26.5: makeindex ve bibtex kabul ediyor,
+# tanımsız `--miktex-x`i reddediyor; xdvipdfmx tanımadığı seçeneği yok sayıyor). biber MiKTeX
+# programı değil, almaz.
+_MIKTEX_TOOLS = frozenset({"bibtex", "makeindex", "xdvipdfmx"})
 
 
 def tex_environment(bin_dir: Path, base: dict[str, str] | None = None) -> dict[str, str]:
@@ -668,11 +684,12 @@ class _Runner:
     """Derleme adımlarını tek süre sınırı içinde çalıştırır."""
 
     def __init__(self, tex: Path, cwd: Path, report: Progress,
-                 ghostscript: str | Path | None = None) -> None:
+                 ghostscript: str | Path | None = None, *, offline: bool = False) -> None:
         self.tex_path = tex
         self.bin = tex.parent
         self.cwd = cwd
         self.report = report
+        self.offline = offline
         self.deadline = time.monotonic() + TIMEOUT_S
         self.env = tex_environment(self.bin)
         self.miktex = engines.is_miktex(tex)
@@ -698,6 +715,11 @@ class _Runner:
         env = env or self.env
         if exe.stem.lower() in _OPENIN_RESTRICTED and env.get("openin_any") == "p":
             env = env | {"openin_any": "r"}
+        if self.miktex and self.offline and exe.stem.lower() in _MIKTEX_TOOLS:
+            # Çevrimdışı mod: MiKTeX'in "eksik paketi kendiliğinden kur" ayarı (configure_miktex
+            # açar) motorun yanında bu araçlarda da kapanır (K6, K9). Motorun kendisi
+            # `--disable-installer` alır (`tex`).
+            args = ["--miktex-disable-installer", *args]
         try:
             # stdin kapalı: TeX hiçbir durumda girdi beklerken takılmasın.
             return proc.run_lines([str(exe), *args], timeout=self.remaining(),
@@ -715,7 +737,8 @@ class _Runner:
         args = ["-interaction=nonstopmode", "-file-line-error", "-no-shell-escape"]
         if self.miktex:
             # MiKTeX "eksik paketi sor" ayarındaysa görünmez pencerede takılır: sormadan kursun.
-            args.append("--enable-installer")
+            # Çevrimdışı modda paket indirme kapatılır.
+            args.append("--disable-installer" if self.offline else "--enable-installer")
             if exe.stem.lower() != "lualatex":  # MiKTeX'in lualatex'i bu seçeneği tanımıyor
                 args.append("-max-print-line=1000")
         if exe.stem.lower() == "lualatex":
@@ -934,10 +957,11 @@ def _convert_eps(root: Path, ghostscript: str | Path | None, runner: _Runner) ->
 
 def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
                     engine: str = "auto", on_progress: Progress | None = None,
-                    ghostscript: str | Path | None = None) -> TexResult:
+                    ghostscript: str | Path | None = None,
+                    offline: bool = False) -> TexResult:
     """`main`'i (root altında) derler, PDF'i `out`'a koyar. `tex`: pdflatex'in yolu (öbür
     motorlar ve bibtex/biber/makeindex onun yanında ya da PATH'te aranır). `ghostscript`: EPS
-    şekilleri PDF'e çevirmek için."""
+    şekilleri PDF'e çevirmek için. `offline`: MiKTeX'in eksik paket indirmesini kapatır."""
     report = on_progress or (lambda _f, _m: None)
     tex = Path(tex)
     # Baştaki boşluk: TeX onu atlayıp `&`/`*`/`\` işler. `...tex` adının kökü `..` olur ve
@@ -959,7 +983,7 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
                           "onu kendi programı sanıp çalıştırabilir. Güvenlik için derlenmedi: "
                           "program dosyalarını kaldır ya da .tex dosyalarını ayrı bir klasöre "
                           "taşı.")
-    runner = _Runner(tex, main.parent, report, ghostscript)
+    runner = _Runner(tex, main.parent, report, ghostscript, offline=offline)
     exe = runner.tool(chosen)
     if exe is None:
         raise TooliaError(f"{chosen} bu bilgisayarda yok; TeX dağıtımına ekle ya da başka "
@@ -983,7 +1007,7 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
         try:
             if chosen != "xelatex":  # XeLaTeX EPS'yi kendisi (xdvipdfmx) çevirir
                 aux.notes += _convert_eps(root, ghostscript, runner)
-            if chosen == "pdflatex":
+            if chosen == "pdflatex" and not offline:
                 aux.notes += _ensure_cm_super(runner)
             code, tail = runner.tex(exe, main)
             passes = 1
@@ -1003,15 +1027,20 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
                               "yeniden dene.") from None
 
         errors = parse_errors(log, main.parent)
+        contexts = extract_error_contexts(errors, root, base_dir=main.parent,
+                                          format_message=_friendly)
         hint = (babel_shorthand_hint([_read(p) for p in _tex_files(root)][:200], errors, log)
                 or (None if runner.miktex else outside_project_hint(log)))
         if not _valid_pdf(pdf):
             logger.info("LaTeX PDF üretmedi (%s, çıkış %s). Çıktının sonu:\n%s", main.name,
                         code, tail)
             if errors:
-                raise TooliaError("LaTeX derlenemedi. " + str(errors[0])
-                                  + (f" (+{len(errors) - 1} hata daha)" if len(errors) > 1
-                                     else "") + (f" {hint}" if hint else ""))
+                msg = ("LaTeX derlenemedi. " + str(errors[0])
+                       + (f" (+{len(errors) - 1} hata daha)" if len(errors) > 1 else "")
+                       + (f" {hint}" if hint else ""))
+                if contexts:
+                    msg += "\n\n" + "\n\n".join(c.format_block() for c in contexts)
+                raise TooliaError(msg)
             detail = _tail_hint(tail)
             raise TooliaError("LaTeX derlenemedi; PDF üretilmedi."
                               + (f" {detail}" if detail else ""))
@@ -1027,6 +1056,7 @@ def compile_project(root: Path, main: Path, out: Path, *, tex: str | Path,
     if errors:
         warnings.append(f"Belgede {len(errors)} hata var; PDF yine de üretildi (Overleaf gibi). "
                         f"İlk hata: {errors[0]}")
+        warnings += [c.format_block() for c in contexts]
     if hint:
         warnings.append(hint)
     warnings += aux.notes + log_warnings(log, bib_failed=aux.bib_failed)

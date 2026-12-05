@@ -40,6 +40,8 @@ _MODES = {
 }
 # Biçimin kenar sınırı (piksel); aşılırsa kodlayıcı anlaşılmaz bir hata verir.
 _MAX_SIDE = {".jpg": 65_500, ".webp": 16_383}
+_MIN_MAX_SIDE = 64
+_MAX_MAX_SIDE = 16_000
 _JPEG_MAX_EXIF = 65_000  # JPEG'de EXIF tek bir 64 KB işaretçiye sığmalı
 _COLOR_NAMES = {"#ffffff": "beyaz", "#000000": "siyah"}
 _ORIENTATION = 0x0112
@@ -54,11 +56,12 @@ class ImageConvertError(TooliaError):
 
 
 def convert_image(src: Path, out: Path, *, target: str, quality: int,
-                  background: str) -> list[str]:
+                  background: str, max_side: int | None = None) -> list[str]:
     """`src` resmini `target` biçiminde `out`'a yazar; kullanıcıya gösterilecek uyarıları döner.
 
     target: '.jpg', '.png', '.webp', '.tiff'. quality: JPG/WEBP için 1–100.
     background: '#rrggbb'; saydam resim JPG'e çevrilirken saydam alanlar bu renkle doldurulur.
+    max_side: verilirse (64–16000) uzun kenar bu değeri aşan resimler orantılı küçültülür.
     """
     src, out = Path(src), Path(out)
     target = target.lower()
@@ -66,6 +69,14 @@ def convert_image(src: Path, out: Path, *, target: str, quality: int,
         raise TooliaError(f"Bilinmeyen hedef biçim: {target}")
     if not 1 <= quality <= 100:
         raise TooliaError("Kalite 1 ile 100 arasında olmalı.")
+    if max_side is not None and (
+        isinstance(max_side, bool)
+        or not isinstance(max_side, int)
+        or not _MIN_MAX_SIDE <= max_side <= _MAX_MAX_SIDE
+    ):
+        raise TooliaError(
+            f"Uzun kenar sınırı {_MIN_MAX_SIDE} ile {_MAX_MAX_SIDE} piksel arasında olmalı."
+        )
     bg = _parse_color(background)
     warnings: list[str] = []
 
@@ -97,6 +108,15 @@ def convert_image(src: Path, out: Path, *, target: str, quality: int,
         warnings.append(f"Hareketli ya da çok sayfalı resim: {n_frames} karenin yalnız ilki "
                         "alındı.")
 
+    try:
+        frame, icc = _to_target_mode(frame, src_mode, icc, target, bg, warnings)
+        # Küçültme kip dönüşümünden SONRA: Pillow "1"/"P" kipinde LANCZOS yerine NEAREST
+        # kullanır (dişli kenar), "PA"/"La"/tek saydam renkli resimde de kenarda renk sızar.
+        if max_side is not None and max(frame.width, frame.height) > max_side:
+            frame = _resize_max_side(frame, max_side)
+    except MemoryError as e:
+        raise ImageTooLargeError(src) from e
+
     limit = _MAX_SIDE.get(target)
     if limit and max(frame.size) > limit:
         name = target.lstrip(".").upper()
@@ -104,13 +124,49 @@ def convert_image(src: Path, out: Path, *, target: str, quality: int,
             src, f"'{src.name}' {name} için çok büyük (en fazla {limit} piksel kenar). PNG ya "
             "da TIFF seç.")
 
-    try:
-        frame, icc = _to_target_mode(frame, src_mode, icc, target, bg, warnings)
-    except MemoryError as e:
-        raise ImageTooLargeError(src) from e
-
     _save(frame, src, out, target, quality=quality, icc=icc, dpi=dpi, exif=exif)
     return warnings
+
+
+_MAX_SIZE_FRAMES = 1000  # bu kadar kareden fazlası taranmaz (sınır aşılınca yeniden kodlanır)
+
+
+def fits_max_side(src: Path, max_side: int) -> bool:
+    """Resmin (her karesinin) uzun kenarı `max_side`'ı aşmıyor mu? Yalnız başlık okunur, pikseller
+    çözülmez. Aynı biçime dönüşümde böyle bir resim yeniden kodlanmadan olduğu gibi alınır (JPEG
+    kalite, çok sayfalı TIFF sayfa kaybetmez). Okunamaz ya da sınır aşılırsa False: dosya
+    dönüştürmeye gider, sorun orada anlaşılır bir hatayla bildirilir (K4)."""
+    try:
+        with Image.open(src) as img:
+            n_frames = getattr(img, "n_frames", 1)
+            if n_frames > _MAX_SIZE_FRAMES:
+                return False
+            for i in range(n_frames):
+                if i:
+                    img.seek(i)
+                if max(img.size) > max_side:
+                    return False
+            return True
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError,
+            SyntaxError, EOFError):
+        return False
+
+
+def _resize_max_side(img: Image.Image, max_side: int) -> Image.Image:
+    """Uzun kenarı `max_side` pikselin üstündeyse en-boy oranını koruyarak küçültür."""
+    w, h = img.size
+    longest = max(w, h)
+    if longest <= max_side:
+        return img
+    ratio = max_side / longest
+    new_size = (max(1, round(w * ratio)), max(1, round(h * ratio)))
+    # Pillow bu kiplerde LANCZOS'u yok sayıp NEAREST kullanır; önce yumuşatılabilir kipe geçilir
+    # ("1" → "L": küçültülen ikili resim gri tonlu olur; TIFF "L"yi de yazar).
+    if img.mode == "1":
+        img = img.convert("L")
+    elif img.mode in ("P", "PA"):
+        img = img.convert("RGBA" if img.mode == "PA" or "transparency" in img.info else "RGB")
+    return img.resize(new_size, Image.Resampling.LANCZOS)
 
 
 # --- kip dönüşümleri -------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import functools
 import hashlib
 import html
 import json
+import re
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from toolia.convert.markdown.parser import Heading, ParsedMarkdown, pygments_css
 from toolia.core.paper import PAPERS
 
 ASSETS = Path(__file__).parent / "assets"
+MERMAID_ASSETS = Path(__file__).resolve().parents[2] / "assets" / "mermaid"
 THEMES = ("ders", "rapor", "sade")
 TR_MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
              "Eylül", "Ekim", "Kasım", "Aralık")
@@ -218,14 +220,29 @@ KATEX_SCRIPT = r"""
     }
     return errors;
   };
+  // Yalnız kendi özellik: nottaki `<a id="__tooliaMermaid">` aynı adla görünür (DOM
+  // clobbering); onu çizici sanıp hata atarsak `__sonuc` hiç yazılmaz, baskı zaman aşımına düşer.
+  const own = (k) => Object.prototype.hasOwnProperty.call(window, k);
+  window.__paRenderMermaid = (root) => {
+    window.__mermaidErrors = [];
+    if (!root.querySelector('.mermaid')) return [];
+    if (!own('__tooliaMermaid')) return [{line: '', message: 'Mermaid çizicisi yüklenemedi'}];
+    try {
+      const out = window.__tooliaMermaid.renderAll(root);
+      return Array.isArray(out) ? out : [];
+    } catch (e) {
+      return [{line: '', message: String(e && e.message || e)}];
+    }
+  };
   const errors = window.__paRender(document);
+  const mermaidErrors = window.__paRenderMermaid(document);
   await Promise.all([...document.images].map(img => img.complete ? null :
     new Promise(r => { img.onload = img.onerror = r; })));
   await document.fonts.ready;
   const safeDecode = (s) => { try { return decodeURI(s); } catch { return s; } };
   const broken = [...document.images].filter(i => !i.naturalWidth)
     .map(i => safeDecode(i.getAttribute('src') || ''));
-  window.__sonuc = {errors, broken};
+  window.__sonuc = {errors, broken, mermaidErrors};
 })();
 """
 
@@ -244,13 +261,15 @@ body.yatay { max-width: 297mm; }
 """
 
 
-def preview_csp(nonce: str, katex_url: str, asset_url: str) -> str:
-    """Önizleme için içerik güvenlik politikası: yalnızca bizim betiklerimiz (nonce) ve KaTeX
-    dosyaları çalışır. Notun içindeki <script>, onclick=... gibi şeyler çalışmaz, ağa çıkılmaz.
+def preview_csp(nonce: str, katex_url: str, asset_url: str, mermaid_url: str = "") -> str:
+    """Önizleme için içerik güvenlik politikası: yalnızca bizim betiklerimiz (nonce), KaTeX
+    dosyaları ve Mermaid çizicisi (`mermaid_url`, tek dosya) çalışır. Notun içindeki <script>,
+    onclick=... gibi şeyler çalışmaz, ağa çıkılmaz.
     Resimler yalnız not resimlerinin sunulduğu yoldan (`asset_url`): `'self'` iken notun
     `<img src="/api/update">`'i oturumlu istek atıyordu (GUVENLIK_DENETIM_RAPORU.md, G-06)."""
+    scripts = f"'nonce-{nonce}' {katex_url}" + (f" {mermaid_url}" if mermaid_url else "")
     return (
-        f"default-src 'none'; script-src 'nonce-{nonce}' {katex_url}; "
+        f"default-src 'none'; script-src {scripts}; "
         f"style-src 'unsafe-inline' {katex_url}; font-src {katex_url}; "
         f"img-src {asset_url} data:; "
         "base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
@@ -288,11 +307,43 @@ def _css(theme: str) -> str:
     ])
 
 
+def has_mermaid(body_html: str) -> bool:
+    """Belge gövdesinde Mermaid diyagram bloğu olup olmadığını döndürür."""
+    return '<div class="mermaid"' in body_html or '<div class="mermaid ' in body_html
+
+
+MERMAID_SCRIPT_NAME = "mermaid-offline.js"
+
+
+def mermaid_script_path() -> Path | None:
+    """Yerleşik, depodaki `mermaid-offline.js` (DOM ile SVG üretir, innerHTML yok). Klasöre
+    sonradan konmuş başka bir dosya (`mermaid.min.js` gibi) kullanılmaz."""
+    offline = MERMAID_ASSETS / MERMAID_SCRIPT_NAME
+    return offline if offline.is_file() else None
+
+
+def _mermaid_script_tag(nonce_attr: str, mermaid_dir: str | None) -> str:
+    """`mermaid_dir` verilirse betik oradan yüklenir (önizleme: sunucunun sabit ucu; baskı:
+    geçici klasör). Yoksa satır içi (tek dosyalık HTML çıktısı)."""
+    path = mermaid_script_path()
+    if path is None:
+        return ""
+    if mermaid_dir:
+        src = f"{html.escape(mermaid_dir)}/{html.escape(path.name)}"
+        return f'<script{nonce_attr} src="{src}"></script>\n'
+    js_code = path.read_text(encoding="utf-8")
+    js_safe = re.sub(r"</(script)", r"<\/\1", js_code, flags=re.IGNORECASE)
+    return f'<script{nonce_attr} data-mermaid="{html.escape(path.name)}">\n{js_safe}\n</script>\n'
+
+
 def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex",
-               preview: bool = False, csp: str | None = None, nonce: str | None = None) -> str:
+               preview: bool = False, csp: str | None = None, nonce: str | None = None,
+               mermaid_dir: str | None = None) -> str:
     """Tek dosyalık HTML. KaTeX dosyaları `katex_dir` göreli yolundan yüklenir.
 
     `csp` ve `nonce` verilirse sayfaya içerik güvenlik politikası eklenir (tarayıcı önizlemesi).
+    Belgede `<div class="mermaid"` yoksa Mermaid betiği eklenmez. Betik `<head>`'dedir: canlı
+    önizleme kabuğu (head) değişince çerçeveyi yeniden yükler, gövdeyi yerinde günceller.
     """
     css = _css(opts.theme or DEFAULTS.theme or "ders")
     if opts.font_size_pt:
@@ -305,6 +356,7 @@ def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex"
     n = f' nonce="{html.escape(nonce)}"' if nonce else ""
     csp_meta = (f'<meta http-equiv="Content-Security-Policy" content="{html.escape(csp)}">'
                 if csp else "")
+    mermaid_tag = _mermaid_script_tag(n, mermaid_dir) if has_mermaid(parsed.body_html) else ""
     return f"""<!doctype html>
 <html lang="tr">
 <head>
@@ -315,7 +367,7 @@ def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex"
 <style>{css}</style>
 <script{n} src="{katex_dir}/katex.min.js"></script>
 <script{n} src="{katex_dir}/contrib/mhchem.min.js"></script>
-<script type="application/json" id="katex-macros">{macros}</script>
+{mermaid_tag}<script type="application/json" id="katex-macros">{macros}</script>
 </head>
 <body class="{'yatay' if opts.landscape else ''}">
 {_title_block(parsed, opts)}

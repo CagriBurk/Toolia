@@ -5,15 +5,15 @@ Her çalışan: geçici klasöre (kısa yol) yazar, sonuçları depoya ekler, `W
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from toolia import access, engines
+from toolia import access, engines, proc, tempdirs
 from toolia.convert.markdown.render import BrowserNotFoundError
 from toolia.core import compress as compresslib
 from toolia.core import content, images, pages, security
@@ -84,6 +84,7 @@ def run(manager, req, report: Report, job_id: str) -> WorkResult:
         "pdf_to_images": pdf_to_images,
         "pdf_to_word": pdf_to_word,
         "pdf_to_excel": pdf_to_excel,
+        "pdf_to_md": pdf_to_md,
         "md_to_pdf": md_to_pdf,
         "office_to_pdf": office_to_pdf,
         "apply": apply,
@@ -97,8 +98,9 @@ def run(manager, req, report: Report, job_id: str) -> WorkResult:
         "convert": convert,
         "install_engine": install_engine,
         "tex_to_pdf": tex_to_pdf,
+        "pipeline": pipeline,
     }[req.type]
-    with tempfile.TemporaryDirectory(prefix="pa-is-") as tmp:
+    with tempdirs.temp_dir(prefix="pa-is-") as tmp:
         try:
             return fn(manager.store, manager.settings, req, report, Path(tmp), job_id)
         except TooliaError as e:
@@ -182,10 +184,10 @@ def split(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
 
 def images_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     metas, paths = zip(*(_require(store, f, "image") for f in req.files), strict=True)
-    report(0.2, "Resimler yerleştiriliyor")
     out = tmp / "resimler.pdf"
     images.images_to_pdf(list(paths), out, page_size=req.page_size,
-                         orientation=req.orientation, margin_mm=req.margin_mm)
+                         orientation=req.orientation, margin_mm=req.margin_mm,
+                         on_progress=report)
     name = _out_name(req.name, _stem(metas[0]) if len(metas) == 1 else "resimler")
     return WorkResult([store.add_file(out, name, job_id=job_id)])
 
@@ -230,6 +232,34 @@ def pdf_to_excel(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     notes = [_NO_PASSWORD_NOTE.format("Excel")] if meta.encrypted else []
     return WorkResult([store.add_file(r.output, _out_name(None, _stem(meta), ".xlsx"),
                                       job_id=job_id)], [summary, *r.warnings, *notes])
+
+
+def pdf_to_md(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
+    from toolia.convert.to_markdown import pdf_to_markdown as convert
+
+    meta, path = _require(store, req.file, "pdf")
+    stem = _stem(meta)
+    # Sonuç .md ya da (görselliyse) .zip olur: istenen addan ikisi de atılır, çift uzantı olmaz.
+    out_stem = stem
+    if req.name:
+        asked = strip_ext(strip_ext(Path(req.name).name, ".zip"), ".md")
+        out_stem = safe_filename(asked, fallback=stem, max_len=STEM_MAX)
+    out = tmp / f"{out_stem}.md"
+    pw = req.password or req.passwords.get(req.file)
+    r = convert(
+        path,
+        out,
+        spec=req.pages,
+        extract_images=req.extract_images,
+        password=pw,
+        on_progress=report,
+    )
+    name = out_stem + (".zip" if r.is_zip else ".md")
+    notes = [_NO_PASSWORD_NOTE.format("Markdown")] if meta.encrypted else []
+    return WorkResult(
+        [store.add_file(r.output, name, job_id=job_id, move=True)],
+        r.warnings + notes,
+    )
 
 
 def md_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
@@ -335,6 +365,7 @@ def office_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult
 def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     """Biçim dönüştürme. Resimler tek tek Pillow ile, Office belgeleri tek LibreOffice
     çağrısında çevrilir. Bir dosyanın hatası işi durdurmaz; LibreOffice eksikse durdurur."""
+    from toolia.convert.image_format import fits_max_side
     from toolia.formats import family_targets, same_format
 
     metas = [store.get(fid) for fid in req.files]
@@ -350,7 +381,10 @@ def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             results[i] = TooliaError(f"'{m.name}' {fmt} biçimine çevrilemez.")
             continue
         outs[i] = tmp / f"{i:04d}{req.target}"
-        if same_format(ext) == req.target:  # karışık seçimde zaten hedef biçimde olan
+        if same_format(ext) == req.target and not (
+                m.kind == "image" and req.max_side is not None
+                and not fits_max_side(store.path(m.id), req.max_side)):
+            # Sınırın altındaki resim de yeniden kodlanmaz (JPEG kalite, TIFF sayfa kaybetmez).
             shutil.copyfile(store.path(m.id), outs[i])
             results[i] = [f"Zaten {fmt}; olduğu gibi alındı."]
             continue
@@ -363,7 +397,8 @@ def convert(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             report(0.9 * len(results) / total, f"{len(results) + 1}/{total}: {metas[i].name}")
             try:
                 results[i] = convert_image(store.path(metas[i].id), outs[i], target=req.target,
-                                           quality=req.quality, background=req.background)
+                                           quality=req.quality, background=req.background,
+                                           max_side=req.max_side)
             except TooliaError as e:
                 results[i] = e
 
@@ -508,6 +543,7 @@ _LAYOUT_LABELS = {
     "crop": ("Kenar boşlukları kırpılıyor", "kirpilmis"),
     "poster": ("Poster parçalarına bölünüyor", "poster"),
     "resize": ("Sayfa boyutu değiştiriliyor", "boyut"),
+    "booklet": ("Kitapçık diziliyor", "kitapcik"),
 }
 
 
@@ -537,6 +573,12 @@ def layout(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
             path, out, spec=req.spec, paper=req.paper, orientation=req.orientation,
             poster_cols=req.poster_cols, poster_rows=req.poster_rows,
             overlap_mm=req.overlap_mm, margin_mm=req.margin_mm, password=pw, on_progress=progress,
+        )
+    elif req.mode == "booklet":
+        layoutlib.booklet_pdf(
+            path, out, spec=req.spec, paper=req.paper, binding=req.binding,
+            margin_mm=req.margin_mm, gap_mm=req.gap_mm, border=req.border,
+            password=pw, on_progress=progress,
         )
     else:
         layoutlib.resize_pages_pdf(
@@ -623,7 +665,8 @@ def tex_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     notes += found
     result = compile_project(root, main, tmp / "cikti.pdf", tex=status.path,
                              engine=req.engine, on_progress=report,
-                             ghostscript=engines.detect_ghostscript(settings).path)
+                             ghostscript=engines.detect_ghostscript(settings).path,
+                             offline=req.offline)
     default = (_stem(zips[0]) if len(zips) == 1 and not req.main
                else safe_filename(main.stem, fallback="belge", max_len=STEM_MAX))
     meta = store.add_file(result.output, _out_name(req.name, default), job_id=job_id)
@@ -682,3 +725,192 @@ def install_engine(store, settings, req, report, tmp: Path, job_id) -> WorkResul
             notes.append("MiKTeX kuruldu ama pdflatex bulunamadı; Toolia'yı yeniden başlat.")
     report(0.98, "Motorlar yeniden taranıyor")
     return WorkResult([], notes)
+
+
+_PIPELINE_STEP_LABELS = {
+    "ocr": "Metin tanınıyor (OCR)...",
+    "compress": "Sıkıştırılıyor...",
+    "clean_metadata": "Meta veri temizleniyor...",
+    "repair": "Onarılıyor...",
+    "watermark": "Filigran ekleniyor...",
+    "page_numbers": "Sayfa numarası ekleniyor...",
+    "nup": "Sayfa düzeni uygulanıyor...",
+    "booklet": "Kitapçık diziliyor...",
+}
+
+
+_STEP_FILE_RE = re.compile(r"step_\d{2}\.pdf")
+
+
+def pipeline(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
+    """PDF → PDF adım zincirini geçici klasörde sırayla çalıştırır; yalnızca son çıktı depoya
+    eklenir. Ara adımın hatası geçici dosyanın adını (`step_01.pdf`) değil kullanıcının
+    dosyasını ve adımı anar; ara dosyayı anmayan hata olduğu gibi kalır."""
+    state = {"prefix": ""}
+    try:
+        return _pipeline(store, settings, req, report, tmp, job_id, state)
+    except TooliaError as e:
+        msg = str(e)
+        if not _STEP_FILE_RE.search(msg):
+            raise
+        name = store.get(req.file).name
+        raise TooliaError(f"{state['prefix']}: {_STEP_FILE_RE.sub(lambda _m: name, msg)}") from e
+
+
+def _pipeline(store, settings, req, report, tmp: Path, job_id, state: dict) -> WorkResult:
+    meta, src_path = _require(store, req.file, "pdf")
+    pw = req.password if req.password is not None else req.passwords.get(req.file)
+    total = len(req.steps)
+    current = src_path
+    current_pw = pw
+    warnings: list[str] = []
+
+    for idx, step in enumerate(req.steps):
+        proc.raise_if_cancelled()
+        step_no = idx + 1
+        label = _PIPELINE_STEP_LABELS.get(step.type, step.type)
+        prefix = f"Adım {step_no}/{total}: {label}"
+        state["prefix"] = prefix
+        report(idx / total, prefix)
+        nxt = tmp / f"step_{step_no:02d}.pdf"
+
+        def step_report(
+            frac: float,
+            detail: str = "",
+            *,
+            _idx: int = idx,
+            _prefix: str = prefix,
+        ) -> None:
+            proc.raise_if_cancelled()
+            clamped = max(0.0, min(frac, 1.0))
+            overall = (_idx + clamped) / total
+            msg = f"{_prefix} ({detail})" if detail else _prefix
+            report(overall, msg)
+
+        if step.type == "ocr":
+            from toolia.core import ocr as ocrlib
+
+            tess = engines.detect_tesseract(settings)
+            if not tess.available:
+                raise TooliaError(
+                    "OCR için Tesseract bulunamadı. Ayarlar sayfasındaki kurulum komutunu çalıştır."
+                )
+            langs = [lang for lang in step.lang.split("+") if lang]
+            r = ocrlib.ocr(
+                current,
+                nxt,
+                mode="skip",
+                langs=langs,
+                password=current_pw,
+                tesseract=tess.path,
+                ghostscript=engines.detect_ghostscript(settings).path,
+                on_progress=step_report,
+            )
+            warnings.append(
+                f"Adım {step_no} (OCR): {r.page_count} sayfanın {r.pages_with_text} tanesinde "
+                "metin var."
+            )
+            warnings.extend(f"Adım {step_no} (OCR): {w}" for w in r.warnings)
+            current_pw = None
+        elif step.type == "compress":
+            gs = engines.detect_ghostscript(settings).path if step.level == "guclu" else None
+            r = compresslib.compress(
+                current,
+                nxt,
+                step.level,
+                password=current_pw,
+                ghostscript=gs,
+                report=step_report,
+            )
+            if r.kept_original:
+                warnings.append(
+                    f"Adım {step_no} (Sıkıştırma): daha fazla küçülmedi, önceki çıktı korundu "
+                    f"({_size(r.before)})."
+                )
+            else:
+                pct = round((1 - r.after / r.before) * 100) if r.before else 0
+                warnings.append(
+                    f"Adım {step_no} (Sıkıştırma): {_size(r.before)} → {_size(r.after)} "
+                    f"(%{pct} küçüldü)"
+                )
+                current_pw = None
+            for w in r.warnings:
+                if "orijinal korundu" not in w:
+                    warnings.append(f"Adım {step_no} (Sıkıştırma): {w}")
+        elif step.type == "clean_metadata":
+            r = security.clean_metadata(current, nxt, current_pw)
+            warnings.extend(f"Adım {step_no} (Meta veri): {n}" for n in r.notes)
+            current_pw = None
+        elif step.type == "repair":
+            r = security.repair(current, nxt, current_pw)
+            warnings.extend(f"Adım {step_no} (Onarım): {n}" for n in r.notes)
+            current_pw = None
+        elif step.type == "watermark":
+            op = content.WatermarkOp(
+                type="watermark",
+                text=step.text,
+                opacity=step.opacity,
+                angle=step.angle,
+            )
+            r = content.apply_ops(current, nxt, [op], password=current_pw)
+            warnings.extend(f"Adım {step_no} (Filigran): {w}" for w in r.warnings)
+            current_pw = None
+        elif step.type == "page_numbers":
+            op = content.PageNumbersOp(
+                type="page_numbers",
+                position=step.position,
+                start=step.start,
+                skip_first=step.skip_first,
+            )
+            r = content.apply_ops(current, nxt, [op], password=current_pw)
+            warnings.extend(f"Adım {step_no} (Sayfa numarası): {w}" for w in r.warnings)
+            current_pw = None
+        elif step.type == "nup":
+            layoutlib.nup_pdf(
+                current,
+                nxt,
+                paper=step.paper,
+                per_sheet=step.per_sheet,
+                notes_side=step.notes_side,
+                password=current_pw,
+                on_progress=lambda f: step_report(f),
+            )
+            current_pw = None
+        elif step.type == "booklet":
+            layoutlib.booklet_pdf(
+                current,
+                nxt,
+                paper=step.paper,
+                binding=step.binding,
+                password=current_pw,
+                on_progress=lambda f: step_report(f),
+            )
+            current_pw = None
+        else:
+            raise TooliaError(f"Desteklenmeyen reçete adımı: {step.type}")
+
+        proc.raise_if_cancelled()
+        if idx > 0 and current != src_path:
+            with contextlib.suppress(OSError):
+                current.unlink(missing_ok=True)
+        current = nxt
+        report(step_no / total, prefix)
+
+    proc.raise_if_cancelled()
+    if meta.encrypted or pw:
+        warnings.extend(security.keep_encryption(src_path, current, pw))
+
+    if req.recipe_name:
+        suffix = safe_filename(req.recipe_name, fallback="recete", max_len=30)
+        default_name = f"{_stem(meta)}_{suffix}"
+    else:
+        default_name = f"{_stem(meta)}_islenmis"
+    out_name = _out_name(req.name, default_name)
+    out_meta = store.add_file(
+        current,
+        out_name,
+        job_id=job_id,
+        note=req.recipe_name or "İş akışı reçetesi",
+        move=True,
+    )
+    return WorkResult([out_meta], warnings)

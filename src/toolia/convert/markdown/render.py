@@ -30,6 +30,7 @@ from toolia.convert.browser import (
 )
 from toolia.convert.markdown.document import (
     ASSETS,
+    MERMAID_ASSETS,
     MdOptions,
     build_html,
     print_csp,
@@ -102,6 +103,20 @@ def match_heading_pages(headings: list[Heading], outline: list[list]) -> list[in
     return pages
 
 
+def main_heading_pages(headings: list[Heading], outline: list[Heading],
+                       pdf_outline: list[list]) -> list[int | None]:
+    """Ana notun başlıklarının sayfaları. Tarayıcı gömülü notların başlıklarını da yer imi
+    yapar: `outline` (belge sırasındaki bütün başlıklar) yer imleriyle sayıca tutuyorsa gömülü
+    olmayanlar sırayla alınır. Tutmuyorsa metin eşleştirmesine düşülür (aynı adlı gömülü başlık
+    ana başlığın sayfasını alabilir)."""
+    if outline and len(pdf_outline) == len(outline):
+        pages = [entry[2] for h, entry in zip(outline, pdf_outline, strict=True)
+                 if not h.embedded]
+        if len(pages) == len(headings):
+            return pages
+    return match_heading_pages(headings, pdf_outline)
+
+
 class MarkdownPrinter:
     """Bir tarayıcıyı açık tutar; çok dosyayı art arda hızlıca basmak için yeniden kullanılır.
 
@@ -132,6 +147,8 @@ class MarkdownPrinter:
             prefix="pa-md-", dir=engines.snap_temp_base(self.browser_path)
         )
         shutil.copytree(ASSETS / "katex", Path(self._tmp.name) / "katex")
+        if MERMAID_ASSETS.is_dir():
+            shutil.copytree(MERMAID_ASSETS, Path(self._tmp.name) / "mermaid")
         try:
             self._ob.start()
         except Exception:
@@ -173,7 +190,7 @@ class MarkdownPrinter:
             return path.as_uri()
 
         parse = dict(base_dir=source.parent, vault=self.vault, url_for=url_for,
-                     confine=self.confine)
+                     confine=self.confine, source_path=source)
         # Satır sonu ayarı ayrıştırmadan önce lazım: ön bilgi için hızlı bir ilk geçiş.
         first = parse_markdown(text, **parse)
         opts = resolve_options(options or MdOptions(), first.front_matter, warnings,
@@ -184,8 +201,10 @@ class MarkdownPrinter:
         tmp_root = Path(self._tmp.name).resolve()
         html_path = tmp_root / "belge.html"
         nonce = secrets.token_urlsafe(16)
-        html_path.write_text(build_html(parsed, opts, csp=print_csp(nonce), nonce=nonce),
-                             encoding="utf-8")
+        html_path.write_text(
+            build_html(parsed, opts, csp=print_csp(nonce), nonce=nonce, mermaid_dir="mermaid"),
+            encoding="utf-8",
+        )
         if html_out:
             # Baskıyla aynı politika: tarayıcıda açılınca notun <script>'i çalışmasın, ağa
             # çıkılmasın (önceden CSP'siz yazılıyordu; GUVENLIK_DENETIM_RAPORU.md, G-06).
@@ -206,6 +225,9 @@ class MarkdownPrinter:
             for err in result["errors"]:
                 where = f"Satır {err['line']}: " if err.get("line") else ""
                 warnings.append(f"{where}formül çizilemedi — {err['message']}")
+            for err in result.get("mermaidErrors") or []:
+                where = f"Satır {err['line']}: " if err.get("line") else ""
+                warnings.append(f"{where}Mermaid diyagramı çizilemedi — {err['message']}")
             for src in result["broken"]:
                 if src.startswith(("http:", "https:")):
                     blocked.append(src)  # CSP istek çıkmadan durdurur, `route`'a hiç ulaşmaz
@@ -232,7 +254,7 @@ class MarkdownPrinter:
             )
             pdf_bytes = page.pdf(**pdf_kwargs)
             headings = parsed.headings
-            heading_pages = self._heading_pages(pdf_bytes, headings, warnings)
+            heading_pages = self._heading_pages(pdf_bytes, headings, parsed.outline, warnings)
 
             if opts.toc and heading_pages is not None:
                 shown = toc_headings(headings, opts.toc_depth)
@@ -258,13 +280,13 @@ class MarkdownPrinter:
         )
 
     @staticmethod
-    def _heading_pages(pdf_bytes: bytes, headings: list[Heading], warnings: list[str]
-                       ) -> list[int | None] | None:
+    def _heading_pages(pdf_bytes: bytes, headings: list[Heading], outline: list[Heading],
+                       warnings: list[str]) -> list[int | None] | None:
         if not headings:
             return []
         with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            outline = doc.get_toc(simple=True)
-        pages = match_heading_pages(headings, outline)
+            pdf_outline = doc.get_toc(simple=True)
+        pages = main_heading_pages(headings, outline, pdf_outline)
         if all(p is None for p in pages):
             warnings.append("Başlıkların sayfaları bulunamadı; içindekiler numarasız kaldı.")
             return None

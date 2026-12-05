@@ -65,11 +65,17 @@ def test_thumb_returns_valid_jpeg_and_clamps_width(client: TestClient, tmp_path:
 def test_thumb_bounds_non_pdf_and_missing(client: TestClient, tmp_path: Path):
     pdf_meta = _upload(client, fx.numbered(tmp_path / "n.pdf", 2, with_toc=False))
     img_meta = _upload(client, fx.photo_jpeg(tmp_path / "foto.jpg"))
+    note = tmp_path / "not.md"
+    note.write_bytes(b"# not\n")
+    md_meta = _upload(client, note)
 
     assert client.get(f"/api/files/{pdf_meta['id']}/thumb/-1").status_code == 404
     assert client.get(f"/api/files/{pdf_meta['id']}/thumb/2").status_code == 404
     assert client.get(f"/api/files/{'0' * 32}/thumb/0").status_code == 404
-    assert client.get(f"/api/files/{img_meta['id']}/thumb/0").status_code == 400
+    # Resmin küçük resmi var (tests/test_thumb_badge.py); tek sayfası var, PDF/resim dışı 400.
+    assert client.get(f"/api/files/{img_meta['id']}/thumb/0").status_code == 200
+    assert client.get(f"/api/files/{img_meta['id']}/thumb/1").status_code == 404
+    assert client.get(f"/api/files/{md_meta['id']}/thumb/0").status_code == 400
 
 
 def test_thumb_encrypted_pdf_headers(client: TestClient, tmp_path: Path):

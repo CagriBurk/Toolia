@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 
 export type EngineKey = "libreoffice" | "browser" | "tesseract" | "ghostscript" | "latex";
 
@@ -153,6 +153,40 @@ export interface FontInfo {
   bold: boolean;
 }
 
+export type PipelineStep =
+  | { type: "ocr"; lang: "tur+eng" | "tur" | "eng" }
+  | { type: "compress"; level: "kayipsiz" | "dengeli" | "guclu" }
+  | { type: "clean_metadata" }
+  | { type: "repair" }
+  | { type: "watermark"; text: string; opacity: number; angle: number }
+  | {
+      type: "page_numbers";
+      position: "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
+      start: number;
+      skip_first: boolean;
+    }
+  | { type: "nup"; per_sheet: 1 | 2 | 4 | 6 | 9 | 16; notes_side: boolean; paper: string }
+  | { type: "booklet"; paper: string; binding: "sol" | "sag" };
+
+export interface Recipe {
+  id: string;
+  name: string;
+  description: string;
+  steps: PipelineStep[];
+  builtin: boolean;
+}
+
+export interface RecipeListResponse {
+  recipes: Recipe[];
+  local: boolean;
+}
+
+export interface RecipeCreateInput {
+  name: string;
+  description?: string;
+  steps: PipelineStep[];
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -222,6 +256,10 @@ export const api = {
     request<{ ok: boolean; page_count: number }>(`/api/files/${id}/password`, json({ password })),
 
   rawUrl: (id: string, version?: number) => `/api/files/${id}/raw${version ? `?v=${version}` : ""}`,
+  /** Küçük resim (PDF sayfası ya da küçültülmüş resim). `peek`: dosya listesi rozetleri içindir,
+   * sunucu dosyayı kullanımda saymaz (otomatik temizlik yalnız listelendi diye ertelenmesin). */
+  thumbUrl: (id: string, page = 0, w = 120, peek = false) =>
+    `/api/files/${id}/thumb/${page}?w=${w}${peek ? "&peek=1" : ""}`,
   downloadUrl: (id: string, version?: number) => `/api/files/${id}/download${version ? `?v=${version}` : ""}`,
   zipUrl: (ids: string[], name = "dosyalar") =>
     `/api/zip?ids=${ids.join(",")}&name=${encodeURIComponent(name)}`,
@@ -263,6 +301,11 @@ export const api = {
     form.append("file", file, name);
     return request<FileMeta>("/api/signatures", { method: "POST", body: form });
   },
+
+  recipes: () => request<RecipeListResponse>("/api/recipes"),
+  saveRecipe: (body: RecipeCreateInput) => request<Recipe>("/api/recipes", json(body)),
+  deleteRecipe: (id: string) =>
+    request<{ ok: boolean }>(`/api/recipes/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 /** İşi canlı izler (SSE). Bağlantı koparsa yoklamaya düşer; yoklama da art arda başarısız olursa
@@ -320,7 +363,7 @@ export function watchJob(id: string, onUpdate: (job: Job) => void, onLost?: () =
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }
 
 export function errorMessage(e: unknown): string {

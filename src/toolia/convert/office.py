@@ -28,14 +28,13 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
 
-from toolia import engines, proc
+from toolia import engines, proc, tempdirs
 from toolia.errors import TooliaError
 from toolia.formats import OFFICE_CONVERT_FAMILIES, OFFICE_EXTS
 
@@ -158,8 +157,8 @@ def _run_soffice(soffice: str, inputs: list[Path], outdir: Path, export: str,
     """Girdileri tek çağrıda çevirir (taze, sertleştirilmiş profil). LibreOffice'in çıktı
     metnini döndürür. `infilter` verilirse bütün girdiler o içe aktarma filtresiyle açılır
     (CSV okuma ayarları)."""
-    with tempfile.TemporaryDirectory(
-        prefix="pa-lo-profil-", dir=engines.snap_temp_base(soffice), ignore_cleanup_errors=True
+    with tempdirs.temp_dir(
+        prefix="pa-lo-profil-", dir=engines.snap_temp_base(soffice)
     ) as profile:
         harden_profile(Path(profile))
         uri = Path(profile).resolve().as_uri()
@@ -254,7 +253,9 @@ def convert_office(
     """Tek bir belgeyi PDF'e çevirir."""
     item = OfficeItem(Path(source), Path(output), display_name or Path(source).name)
     ext = _validate(soffice, item)
-    with tempfile.TemporaryDirectory(prefix="pa-lo-", dir=engines.snap_temp_base(soffice)) as tmp:
+    with tempdirs.temp_dir(
+        prefix="pa-lo-", dir=engines.snap_temp_base(soffice)
+    ) as tmp:
         work = Path(tmp)
         src = work / f"girdi{ext}"
         try:
@@ -307,7 +308,7 @@ def convert_office_many(
 
     done = 0
     for indices in groups.values():
-        with tempfile.TemporaryDirectory(
+        with tempdirs.temp_dir(
             prefix="pa-lo-", dir=engines.snap_temp_base(soffice)
         ) as tmp:
             work = Path(tmp)
@@ -553,7 +554,9 @@ def _format_one(item: OfficeItem, *, soffice: str, target: str,
                 timeout: float = DEFAULT_TIMEOUT_S) -> list[str]:
     """Tek belgeyi tek başına çevirir; çıkmazsa LibreOffice'in mesajıyla hata verir."""
     ext = item.source.suffix.lower()
-    with tempfile.TemporaryDirectory(prefix="pa-lo-", dir=engines.snap_temp_base(soffice)) as tmp:
+    with tempdirs.temp_dir(
+        prefix="pa-lo-", dir=engines.snap_temp_base(soffice)
+    ) as tmp:
         work = Path(tmp)
         src = work / f"girdi{ext}"
         outdir = work / "cikti"  # aynı uzantıya kaydetme girdinin üzerine yazmasın
@@ -612,7 +615,7 @@ def convert_office_format(
         groups.setdefault(infilter, []).append(i)
 
     for infilter, indices in groups.items():
-        with tempfile.TemporaryDirectory(
+        with tempdirs.temp_dir(
             prefix="pa-lo-", dir=engines.snap_temp_base(soffice)
         ) as tmp:
             work = Path(tmp)

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 from toolia.core.content import MAX_OPS, Op
 from toolia.core.paper import PAPERS
 from toolia.formats import ALL_CONVERT_TARGETS
+from toolia.recipes import PipelineStep
 
 FileId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Passwords = dict[FileId, str]
@@ -99,6 +100,15 @@ class PdfToExcelRequest(_Base):
     spec: str = Field(default="", max_length=2000)
     layout: Literal["tek", "ayri"] = "tek"
     numbers: bool = True
+
+
+class PdfToMarkdownRequest(_Base):
+    type: Literal["pdf_to_md"]
+    file: FileId
+    pages: str = Field(default="", max_length=2000)
+    extract_images: bool = True
+    password: str | None = Field(default=None, max_length=128, exclude=True)
+    name: OutputName | None = None
 
 
 class MdOptionsModel(BaseModel):
@@ -206,10 +216,11 @@ class RepairRequest(_SingleFile):
 class LayoutRequest(_Base):
     type: Literal["layout"]
     file: FileId
-    mode: Literal["nup", "crop", "poster", "resize"] = "nup"
+    mode: Literal["nup", "crop", "poster", "resize", "booklet"] = "nup"
     spec: str = Field(default="", max_length=2000)
     paper: Literal[*PAPERS] = "A4"  # type: ignore[valid-type]
     orientation: Literal["otomatik", "dikey", "yatay"] = "otomatik"
+    binding: Literal["sol", "sag"] = "sol"
     per_sheet: Literal[1, 2, 4, 6, 9, 16] = 2
     notes_side: bool = False
     margin_mm: float = Field(default=6, ge=0, le=50)
@@ -235,6 +246,7 @@ class ConvertRequest(_Base):
     target: str = Field(pattern=r"^\.[a-z]{3,4}$")
     quality: int = Field(default=90, ge=1, le=100)  # JPG / WEBP
     background: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")  # saydam → JPG
+    max_side: int | None = Field(default=None, ge=64, le=16000)
 
     @model_validator(mode="after")
     def _check(self) -> ConvertRequest:
@@ -253,6 +265,7 @@ class TexToPdfRequest(_Base):
     main: str | None = Field(default=None, max_length=300)
     engine: Literal["auto", "pdflatex", "xelatex", "lualatex"] = "auto"
     name: OutputName | None = None
+    offline: bool = False
 
 
 class InstallEngineRequest(_Base):
@@ -262,11 +275,23 @@ class InstallEngineRequest(_Base):
     engine: Literal["libreoffice", "miktex"]
 
 
+class PipelineRequest(_Base):
+    """Birden çok PDF işlemini sırayla tek bir geçici zincirde çalıştırır."""
+
+    type: Literal["pipeline"]
+    file: FileId
+    steps: list[PipelineStep] = Field(min_length=1, max_length=8)
+    recipe_name: str | None = Field(default=None, max_length=80)
+    password: str | None = Field(default=None, max_length=128, exclude=True)
+    name: OutputName | None = None
+
+
 JobRequest = Annotated[
     ComposeRequest | MergeRequest | SplitRequest | ImagesToPdfRequest | PdfToImagesRequest
-    | PdfToWordRequest | PdfToExcelRequest | MdToPdfRequest | OfficeToPdfRequest | ApplyRequest
+    | PdfToWordRequest | PdfToExcelRequest | PdfToMarkdownRequest | MdToPdfRequest
+    | OfficeToPdfRequest | ApplyRequest
     | CompressRequest | OcrRequest | LayoutRequest
     | EncryptRequest | DecryptRequest | CleanMetadataRequest | RepairRequest
-    | ConvertRequest | InstallEngineRequest | TexToPdfRequest,
+    | ConvertRequest | InstallEngineRequest | TexToPdfRequest | PipelineRequest,
     Field(discriminator="type"),
 ]

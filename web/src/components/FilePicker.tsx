@@ -5,8 +5,11 @@ import { useUpload } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import DropZone from "./DropZone";
+import FileBadge, { fileType, fileTypeTone } from "./FileBadge";
 import Icon from "./Icon";
 import PasswordDialog from "./PasswordDialog";
+
+export { fileType, fileTypeTone };
 
 interface Props {
   accept: string;
@@ -79,27 +82,7 @@ export default function FilePicker({ accept, kind, multiple = true, title, onAdd
   );
 }
 
-/** Dosya türü rozetindeki kısa ad: uzantı, yoksa tür. */
-export function fileType(name: string, kind: FileMeta["kind"]): string {
-  const dot = name.lastIndexOf(".");
-  const ext = dot > 0 ? name.slice(dot + 1) : kind;
-  return ext.slice(0, 4).toLocaleUpperCase("tr");
-}
-
-/** Dosya türü rozetinin renk sınıfı: göz tek bakışta PDF / Word / Excel / Sunu / Resim / MD ayırır. */
-export function fileTypeTone(name: string, kind: FileMeta["kind"]): string {
-  const dot = name.lastIndexOf(".");
-  const ext = dot > 0 ? name.slice(dot).toLowerCase() : "";
-  if (kind === "pdf" || ext === ".pdf") return "ft-pdf";
-  if (kind === "image") return "ft-img";
-  if (kind === "markdown" || kind === "tex") return "ft-md";
-  if ([".xlsx", ".xls", ".xlsm", ".ods", ".csv"].includes(ext)) return "ft-sheet";
-  if ([".pptx", ".ppt", ".pptm", ".odp"].includes(ext)) return "ft-slide";
-  if (kind === "office" || [".docx", ".doc", ".docm", ".odt", ".rtf", ".wpd"].includes(ext)) return "ft-doc";
-  return "ft-other";
-}
-
-/** Özet kartı için: "2 PDF · 26.8 MB" (boşsa "—"). */
+/** Özet kartı için: "2 PDF · 26,8 MB" (boşsa "—"). */
 export function filesSummary(files: FileMeta[], noun: "dosya" | "resim" | "PDF" = "dosya"): string {
   if (!files.length) return "—";
   const n = files.length;
@@ -146,9 +129,7 @@ export function FileRow({ file, onRemove, draggable }: { file: FileMeta; onRemov
           <Icon icon={GripVertical} />
         </span>
       )}
-      <span className={`ftype ${fileTypeTone(file.name, file.kind)}`} aria-hidden="true">
-        {fileType(file.name, file.kind)}
-      </span>
+      <FileBadge file={file} />
       <span className="file-text">
         <span className="file-name" title={file.name}>
           {file.name}

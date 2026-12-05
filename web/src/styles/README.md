@@ -23,6 +23,7 @@ geçişler eklendi.
 | `10-ayarlar-karsilama.css` | Ayarlar, karşılama, bildirim, hata ekranı, atlama bağlantısı |
 | `11-palet.css` | Kabuk: sayfa genişliği, üst çubuk, araç menüsü, araç ekranı başlığı (`PageHeader`), komut paleti |
 | `12-yazdirma.css` | Sayfa Düzeni ve Yazdırma |
+| `13-receteler.css` | İş Akışı Reçeteleri: reçete kartları, adım düzenleyici, kaydetme kutusu |
 
 Ortak sınıfı bir ekrana göre değiştirmek istiyorsan kapsamla (`.layout-card .seg-track { … }`),
 ortak kuralı ezme. Birden çok ekranın kullandığı kural ortak dosyada (01 / 02) durur.

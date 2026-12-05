@@ -13,7 +13,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import unquote, urlparse
 
 import yaml
@@ -29,11 +29,33 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
-from toolia.convert.markdown.obsidian import IMAGE_EXTS, obsidian_plugin, preprocess
-from toolia.safepath import is_network_path
+from toolia.convert.markdown.obsidian import (
+    IMAGE_EXTS,
+    NOTE_EXTS,
+    heading_tail,
+    obsidian_plugin,
+    preprocess,
+)
+from toolia.core.textio import decode_text
+from toolia.safepath import is_network_path, safe_relative
 
 _TR_ASCII = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛ", "cgiosuCGIOSUaiuAIU")
 _IGNORED_DIRS = {".obsidian", ".trash", ".git", "node_modules"}
+MAX_EMBED_DEPTH = 3
+# Belge başına ortak gömme bütçesi (iç içe gömmeler dahil). Yalnız derinlik sınırı yetmez:
+# her seviyede N gömme N³ ayrıştırma demektir. Aynı not iki kez gömülürse iki kez sayılır.
+MAX_EMBEDS = 50
+MAX_EMBED_CHARS = 5_000_000
+# Bölüm ararken bundan uzun satır başlık sayılmaz (gerçek başlık bu kadar uzun olmaz).
+MAX_HEADING_LINE = 4096
+_DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+# Doğrusal: başlık metni ve kapanış `#`'leri Python'da ayrılır (eski ifade O(n³) idi:
+# `# a` + binlerce boşluk + `x`).
+_ATX_HEADING = re.compile(r" {0,3}(#{1,6})(?=[ \t]|$)")
+# Satır içi formül: `$` dizisinin yalnız başından denenir, iyelikli niceleyici geri dönmez
+# (`$$$$…` satırında karesel arama olmasın).
+_INLINE_MATH = re.compile(r"(?<!\$)\$++[^$]++\$+")
 
 
 def slugify(text: str) -> str:
@@ -56,8 +78,11 @@ def _unique_slug(base: str, seen: set[str]) -> str:
 
 
 def _heading_anchors_rule(state: StateCore) -> None:
-    """Başlıklara tekil `id` atar; yinelenenlere `-2`, `-3` ekler."""
-    seen: set[str] = set()
+    """Başlıklara tekil `id` atar; yinelenenlere `-2`, `-3` ekler. Kümeyi belgenin bütün
+    (gömülü) ayrıştırmaları paylaşır: ana notun başlıkları önce kimlik alır, `[[#X]]` onlara
+    gider; gömülü notun aynı adlı başlığı `-2` olur."""
+    doc = state.env.get("doc") if isinstance(state.env, dict) else None
+    seen: set[str] = doc.slugs if doc is not None else set()
     for idx, token in enumerate(state.tokens):
         if token.type != "heading_open":
             continue
@@ -77,38 +102,95 @@ class Heading:
     html: str  # satır içi biçimlendirme dahil (formül, kalın...)
     text: str  # düz metin (PDF yer imi / eşleştirme için)
     line: int
+    embedded: bool = False  # gömülü nottan (içindekilere girmez)
 
 
 @dataclass
 class ParsedMarkdown:
     body_html: str
     front_matter: dict
-    headings: list[Heading]
+    headings: list[Heading]  # yalnız ana notun başlıkları
     warnings: list[str] = field(default_factory=list)
     title: str | None = None
+    # Belge sırasıyla bütün başlıklar (gömülüler dahil): tarayıcının PDF yer imleri bunlardır.
+    outline: list[Heading] = field(default_factory=list)
+
+
+@dataclass
+class _DocState:
+    """Bir belgenin bütün (iç içe) ayrıştırmalarının ortak durumu."""
+
+    embeds: int = 0  # not gömme denemeleri
+    embed_chars: int = 0  # gömülen metinlerin toplamı
+    texts: dict[Path, str | None] = field(default_factory=dict)  # okunmuş not (None: çok büyük)
+    slugs: set[str] = field(default_factory=set)
+    outline: list[Heading] = field(default_factory=list)
 
 
 class AssetResolver:
-    """Resim yollarını çözer: önce not klasörüne göre, sonra Obsidian kasasında dosya adıyla.
+    """Resim ve gömülü not yollarını çözer: önce ekler, sonra not klasörü, sonra Obsidian kasası.
 
-    Yalnızca resim uzantıları çözülür. `confine=True` iken (arayüzden gelen, güvenilmeyen not)
-    not klasörü ve kasa dışına çıkılamaz: `C:/...`, `../..`, kasadan dışarı sembolik bağlar.
+    `resolve()` yalnızca resim uzantılarını, `resolve_note()` yalnızca Markdown uzantılarını
+    (`.md`, `.markdown`) çözer. `confine=True` iken (arayüzden gelen, güvenilmeyen not)
+    not klasörü ve kasa dışına çıkılamaz: `C:/...`, `../..`, UNC (`\\\\`, `//`), sembolik bağlar
+    dosya sistemi çağrısından önce sözdizimsel olarak ve sonrasında kök kontrolüyle reddedilir.
+    Gömülen not ise her modda (komut satırında da) not klasörü ve kasa içinde kalır.
     """
 
     def __init__(self, base_dir: Path, vault: Path | None = None,
-                 attachments: dict[str, Path] | None = None, *, confine: bool = False) -> None:
+                 attachments: dict[str, Path] | None = None, *, confine: bool = False,
+                 _allowed_roots: list[Path] | None = None,
+                 _index: dict[str, Path] | None = None) -> None:
         self.base_dir = base_dir
         self.vault = vault
         self.confine = confine
         # Arayüzden notla birlikte yüklenen dosyalar: ad (küçük harf) → yol
         self.attachments = {k.lower(): v for k, v in (attachments or {}).items()}
-        self._index: dict[str, Path] | None = None
+        self._allowed_roots = _allowed_roots
+        self._index: dict[str, Path] | None = _index
+
+    def _roots(self) -> list[Path]:
+        if self._allowed_roots is not None:
+            return self._allowed_roots
+        return [self.base_dir, *([self.vault] if self.vault else [])]
+
+    def for_dir(self, base_dir: Path) -> AssetResolver:
+        """Gömülü not için alt çözücü: orijinal hapis köklerini ve kasa dizinini korur."""
+        child = AssetResolver(
+            base_dir,
+            self.vault,
+            confine=self.confine,
+            _allowed_roots=self._roots(),
+            _index=self._index,
+        )
+        child.attachments = self.attachments
+        return child
+
+    def _is_unsafe_path(self, raw: str) -> bool:
+        """Dosya sistemine dokunmadan önce sözdizimsel yol güvenliği kontrolü."""
+        if not raw or "\x00" in raw:
+            return True
+        # UNC / ağ yolları her modda (confine=False dahil) reddedilir: SMB/NTLM sızıntısı önlenir.
+        # Karışık (`\/sunucu`, `/\sunucu`) ve `\\?\UNC\` biçimleri de (safepath).
+        if is_network_path(raw):
+            return True
+        if self.confine:
+            if raw.startswith(("/", "\\")) or _DRIVE_PREFIX.match(raw):
+                return True
+            parts = [p for p in re.split(r"[/\\]+", raw) if p]
+            if ".." in parts:
+                return True
+            if PureWindowsPath(raw).is_absolute() or PurePosixPath(raw).is_absolute():
+                return True
+        return False
 
     def _allowed(self, path: Path) -> bool:
         if not self.confine:
             return True
-        roots = [self.base_dir, *([self.vault] if self.vault else [])]
-        return any(path.is_relative_to(root.resolve()) for root in roots)
+        return self._within_roots(path)
+
+    def _within_roots(self, path: Path) -> bool:
+        return any(path.is_relative_to(root.resolve()) for root in self._roots())
 
     def _vault_index(self) -> dict[str, Path]:
         if self._index is None:
@@ -122,7 +204,7 @@ class AssetResolver:
 
     def resolve(self, name: str) -> Path | None:
         name = unquote(name.strip())
-        if not name or Path(name).suffix.lower() not in IMAGE_EXTS:
+        if not name or self._is_unsafe_path(name) or Path(name).suffix.lower() not in IMAGE_EXTS:
             return None
         # `![](//sunucu/pay/a.png)`, `![[\\sunucu\pay\a.png]]`: `base_dir / name` UNC yolu olur ve
         # `is_file()` daha `_allowed` denetiminden önce SMB bağlantısı açıp NTLMv2 özetini
@@ -143,6 +225,47 @@ class AssetResolver:
             return found.resolve()
         return None
 
+    def resolve_note(self, name: str) -> Path | None:
+        """Gömülecek Markdown notunu güvenli biçimde çözer (yalnızca `.md` / `.markdown`).
+
+        Her modda: ad dosya sistemine verilmeden önce `safe_relative` ile denetlenir (mutlak,
+        sürücülü, UNC ya da karışık eğik çizgili yol, `..`, `:` (NTFS akışı), aygıt adı, `~`,
+        denetim karakteri reddedilir); bulunan not not klasörü ya da kasa içinde olmalıdır.
+        Komut satırında da: belge diskteki başka bir notu PDF'e taşıyamaz. Ekler (arayüzden
+        notla birlikte yüklenenler) adıyla eşleşir."""
+        name = unquote(name.strip())
+        if not name or is_network_path(name):
+            return None
+        suffix = PurePosixPath(name.replace("\\", "/")).suffix.lower()
+        if suffix in NOTE_EXTS:
+            candidate_names = [name]
+        elif suffix == "":
+            candidate_names = [f"{name}.md", f"{name}.markdown"]
+        else:
+            return None
+
+        for cand_name in candidate_names:
+            rel = safe_relative(self.base_dir, cand_name)
+            if rel is None:
+                return None
+            leaf = rel.name.lower()
+            if (attached := self.attachments.get(leaf)) and attached.is_file():
+                return attached
+            candidates = [rel]
+            if self.vault and (in_vault := safe_relative(self.vault, cand_name)) is not None:
+                candidates.append(in_vault)
+            for c in candidates:
+                if c.is_file():
+                    resolved = c.resolve()
+                    if resolved.suffix.lower() in NOTE_EXTS and self._within_roots(resolved):
+                        return resolved
+            found = self._vault_index().get(leaf)
+            if found and found.is_file():
+                resolved = found.resolve()
+                if resolved.suffix.lower() in NOTE_EXTS and self._within_roots(resolved):
+                    return resolved
+        return None
+
 
 def is_remote(src: str) -> bool:
     return urlparse(src).scheme in ("http", "https", "ftp")
@@ -158,10 +281,132 @@ def _size_style(alias: str | None) -> tuple[str, str]:
     return "", alias or ""
 
 
+def _strip_front_matter(text: str) -> str:
+    """Notun başındaki YAML ön bilgisini (--- ... ---) soyar."""
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return text
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() in ("---", "..."):
+            return "".join(lines[idx + 1 :])
+    return text
+
+
+def _heading_key(text: str) -> str:
+    """Başlık eşleştirmesi için satır içi formül ve biçim işaretlerini temizleyip slug üretir."""
+    cleaned = _INLINE_MATH.sub("", text)
+    cleaned = re.sub(r"[`*_~]", "", cleaned)
+    return slugify(cleaned)
+
+
+def _atx_heading(line: str) -> tuple[int, str] | None:
+    """ATX başlığı ise (seviye, metin); kapanış `#`'leri CommonMark'taki gibi atılır
+    (`## C#` → `C#`, `## Başlık ##` → `Başlık`)."""
+    line = line.rstrip("\r\n")
+    if len(line) > MAX_HEADING_LINE:
+        return None
+    m = _ATX_HEADING.match(line)
+    if not m:
+        return None
+    title = line[m.end():].strip(" \t")
+    closed = title.rstrip("#")
+    if closed != title and (not closed or closed[-1] in " \t"):
+        title = closed.rstrip(" \t")
+    return len(m.group(1)), title
+
+
+def _extract_heading_section(text: str, heading: str) -> str | None:
+    """Markdown metninden belirtilen başlık ve alt-başlıklarını (aynı veya daha yüksek
+    seviyedeki sonraki başlığa kadar) çıkarır. Bulunamazsa None döner."""
+    wanted_raw = heading_tail(heading)
+    if not wanted_raw.rstrip("#"):
+        return None
+    # Latin olmayan başlıklar ortak "baslik" kimliğine düşer: onlar yalnız metinle eşleşir.
+    wanted_slug = _heading_key(wanted_raw) if _heading_key(wanted_raw + "x") != "x" else None
+    wanted_fold = wanted_raw.casefold()
+
+    lines = text.splitlines(keepends=True)
+    fence: str | None = None
+    start_idx: int | None = None
+    start_level = 0
+    end_idx = len(lines)
+
+    for idx, line in enumerate(lines):
+        fm = _FENCE_RE.match(line)
+        if fence is None and fm:
+            fence = fm.group(1)
+            continue
+        if (
+            fence is not None
+            and fm
+            and fm.group(1)[0] == fence[0]
+            and len(fm.group(1)) >= len(fence)
+            and not line.strip()[len(fm.group(1)) :].strip()
+        ):
+            fence = None
+            continue
+        if fence is not None:
+            continue
+
+        hm = _atx_heading(line)
+        if hm is None:
+            continue
+        level, title = hm
+        if start_idx is None:
+            if title.casefold() == wanted_fold or (
+                wanted_slug is not None and _heading_key(title) == wanted_slug
+            ):
+                start_idx = idx
+                start_level = level
+        elif level <= start_level:
+            end_idx = idx
+            break
+
+    if start_idx is None:
+        return None
+    return "".join(lines[start_idx:end_idx])
+
+
+def _embed_notice(env: dict, warning: str, shown: str, label: str) -> str:
+    """Gömmenin yerine kısa bir not koyar ve uyarıyı ekler."""
+    env["warnings"].append(warning)
+    return f'<span class="embed-note">{shown}: {html.escape(label)}</span>'
+
+
+def _read_note(path: Path, doc: _DocState, env: dict, label: str) -> str | None:
+    """Notun metni (belge içinde önbellekli). Okuma, kalan bütçeyle sınırlıdır: büyük dosya
+    tümüyle belleğe alınmaz. Okunamaz ya da çok büyükse None (uyarı eklenir)."""
+    if path in doc.texts:
+        cached = doc.texts[path]
+        if cached is None:
+            env["warnings"].append(f"Gömülü not çok büyük, atlandı: ![[{label}]]")
+        return cached
+    limit = MAX_EMBED_CHARS - doc.embed_chars
+    try:
+        with path.open("rb") as f:
+            raw = f.read(limit + 1)
+    except OSError as exc:
+        # Cihaza giden uyarı: notun yazdığı ad ve hata nedeni; bilgisayarın yolu değil (K10).
+        env["warnings"].append(
+            f"Gömülü not okunamadı: ![[{label}]] ({exc.strerror or type(exc).__name__})")
+        return None
+    if len(raw) > limit:
+        doc.texts[path] = None
+        env["warnings"].append(f"Gömülü not çok büyük, atlandı: ![[{label}]]")
+        return None
+    text, enc_note = decode_text(raw, path.name)
+    if enc_note:
+        env["warnings"].append(enc_note)
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    doc.texts[path] = text = _strip_front_matter(text)
+    return text
+
+
 def _render_embed(target: str, alias: str | None, env: dict) -> str:
     resolver: AssetResolver = env["resolver"]
-    name = target.split("#", 1)[0]
-    ext = Path(name).suffix.lower()
+    name, has_hash, heading = target.partition("#")
+    name = name.strip()
+    ext = Path(name).suffix.lower() if name else ""
     if ext in IMAGE_EXTS:
         path = resolver.resolve(name)
         if path is None:
@@ -172,8 +417,90 @@ def _render_embed(target: str, alias: str | None, env: dict) -> str:
         src = html.escape(env["url_for"](path))
         return (f'<img src="{src}" alt="{html.escape(alt or Path(name).stem)}"'
                 f"{style_attr}>")
-    env["warnings"].append(f"Not/dosya gömme henüz desteklenmiyor: ![[{target}]]")
-    return f'<span class="embed-note">Gömülü: {html.escape(alias or target)}</span>'
+
+    label = alias or target
+    if ext and ext not in NOTE_EXTS:
+        return _embed_notice(env, f"Dosya gömme desteklenmiyor: ![[{target}]]", "Gömülü", label)
+
+    section_name = heading.strip() if has_hash else ""
+    if not name and not section_name:
+        return _embed_notice(env, f"Gömülü not bulunamadı: ![[{target}]]", "Not bulunamadı",
+                             label)
+    if env.get("heading_pass"):
+        # Başlığın düz metni çıkarılırken gömme yapılmaz (gövdede yine çizilir).
+        return f'<span class="embed-note">{html.escape(label)}</span>'
+
+    doc: _DocState = env["doc"]
+    # Her deneme sayılır: bulunamayan not da dosya sistemine dokunur.
+    if doc.embeds >= MAX_EMBEDS:
+        return _embed_notice(
+            env, f"Bir belgede en çok {MAX_EMBEDS} not gömülebilir; fazlası atlandı.",
+            "Gömme sınırı aşıldı", label)
+    doc.embeds += 1
+
+    seen: frozenset = env.get("embed_seen", frozenset())
+    depth: int = env.get("embed_depth", 0)
+    if name:
+        note_path = resolver.resolve_note(name)
+        if note_path is None:
+            return _embed_notice(env, f"Gömülü not bulunamadı: ![[{target}]]",
+                                 "Not bulunamadı", label)
+        resolved = note_path.resolve()
+        key: object = resolved
+        sub_resolver = resolver.for_dir(resolved.parent)
+    else:
+        # `![[#Başlık]]`: aynı notun bölümü. Döngü anahtarı (not, başlık).
+        resolved = env.get("note_path")
+        key = (resolved, _heading_key(heading_tail(section_name)))
+        sub_resolver = resolver
+
+    if key in seen:
+        return _embed_notice(env, f"Döngüsel not gömme atlandı: ![[{target}]]",
+                             "Döngüsel not gömme", label)
+    if depth >= MAX_EMBED_DEPTH:
+        return _embed_notice(
+            env, f"Not gömme derinlik sınırı ({MAX_EMBED_DEPTH}) aşıldı: ![[{target}]]",
+            "Gömme derinlik sınırı aşıldı", label)
+
+    if name:
+        full_text = _read_note(resolved, doc, env, target)
+        if full_text is None:
+            return f'<span class="embed-note">Not okunamadı: {html.escape(label)}</span>'
+    else:
+        full_text = env.get("source_text") or ""
+
+    sub_text = full_text
+    if section_name:
+        section = _extract_heading_section(full_text, heading)
+        if section is None:
+            return _embed_notice(env, f"Gömülü başlık bulunamadı: ![[{target}]]",
+                                 "Başlık bulunamadı", label)
+        sub_text = section
+
+    if doc.embed_chars + len(sub_text) > MAX_EMBED_CHARS:
+        return _embed_notice(env, f"Gömülü not çok büyük, atlandı: ![[{target}]]",
+                             "Not çok büyük", label)
+    doc.embed_chars += len(sub_text)
+
+    sub_parsed = _parse_markdown_internal(
+        sub_text,
+        resolver=sub_resolver,
+        breaks=env.get("breaks", True),
+        url_for=env["url_for"],
+        embed_depth=depth + 1,
+        embed_seen=seen | {key},
+        doc=doc,
+        note_path=resolved,
+        source_text=full_text,
+    )
+    env["warnings"].extend(sub_parsed.warnings)
+    title_html = (
+        f'<div class="embedded-note-title">{html.escape(alias)}</div>' if alias else ""
+    )
+    return (
+        f'<section class="embedded-note" data-source="{html.escape(target)}">'
+        f"{title_html}{sub_parsed.body_html}</section>"
+    )
 
 
 def _render_image(self, tokens, idx, options, env) -> str:
@@ -191,6 +518,8 @@ def _render_image(self, tokens, idx, options, env) -> str:
 
 def _highlight(code: str, lang: str, _attrs) -> str:
     lang = (lang or "").strip().lower()
+    if lang == "mermaid":
+        return f'<div class="mermaid" data-line="">{html.escape(code)}</div>\n'
     try:
         lexer = get_lexer_by_name(lang) if lang else None
     except ClassNotFound:
@@ -199,6 +528,16 @@ def _highlight(code: str, lang: str, _attrs) -> str:
             else html.escape(code))
     cls = f' class="language-{html.escape(lang)}"' if lang else ""
     return f'<pre class="code highlight"><code{cls}>{body}</code></pre>\n'
+
+
+def _render_fence(self, tokens, idx, options, env) -> str:
+    tok = tokens[idx]
+    info = tok.info.strip() if tok.info else ""
+    lang = info.split(None, 1)[0].lower() if info else ""
+    if lang == "mermaid":
+        line = tok.map[0] + 1 if tok.map else ""
+        return f'<div class="mermaid" data-line="{line}">{html.escape(tok.content)}</div>\n'
+    return self.fence(tokens, idx, options, env)
 
 
 def _math_line_rule(state: StateCore) -> None:
@@ -254,7 +593,18 @@ def build_markdown(breaks: bool = True) -> MarkdownIt:
     md.add_render_rule("math_block_label", _wrap_labeled)
     md.add_render_rule("amsmath", _math_block)
     md.add_render_rule("image", _render_image)
+    md.add_render_rule("fence", _render_fence)
+    md.add_render_rule("heading_open", _render_heading_open)
     return md
+
+
+def _render_heading_open(self, tokens, idx, options, env) -> str:
+    """Başlıkları çizildikleri (belge) sırasıyla toplar; gömülü notlarınkiler araya girer."""
+    heading = tokens[idx].meta.get("toolia_heading")
+    doc = env.get("doc") if isinstance(env, dict) else None
+    if heading is not None and doc is not None:
+        doc.outline.append(heading)
+    return self.renderToken(tokens, idx, options, env)
 
 
 def _plain_text(children) -> str:
@@ -269,28 +619,35 @@ def _plain_text(children) -> str:
     return "".join(out).strip()
 
 
-def parse_markdown(
+def _parse_markdown_internal(
     text: str,
     *,
-    base_dir: Path,
-    vault: Path | None = None,
+    resolver: AssetResolver,
     breaks: bool = True,
     url_for: Callable[[Path], str] | None = None,
-    attachments: dict[str, Path] | None = None,
-    confine: bool = False,
+    embed_depth: int = 0,
+    embed_seen: frozenset = frozenset(),
+    doc: _DocState | None = None,
+    note_path: Path | None = None,
+    source_text: str | None = None,
 ) -> ParsedMarkdown:
-    """`breaks=True` Obsidian varsayılanıdır: tek satır sonu da satır kırar.
-
-    `url_for` yerel resim yolunu HTML'de kullanılacak adrese çevirir. Baskıda file:// adresi,
-    tarayıcı önizlemesinde sunucunun verdiği geçici adres kullanılır. `confine` için bkz.
-    `AssetResolver`.
-    """
+    """`doc` bütün gömülü ayrıştırmalarda ortaktır (bütçe, önbellek, başlık kimlikleri).
+    `source_text`: `![[#Başlık]]` için bu notun tam metni (gömülen bölüm değil)."""
     md = build_markdown(breaks)
-    env: dict = {"warnings": [],
-                 "resolver": AssetResolver(base_dir, vault, attachments, confine=confine),
-                 "url_for": url_for or (lambda p: p.as_uri())}
+    doc = doc if doc is not None else _DocState()
     # Windows (CRLF) ve eski Mac (CR) satır sonları: satır sonu düzenli ifadeleri \n bekler.
-    text = text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    env: dict = {
+        "warnings": [],
+        "resolver": resolver,
+        "url_for": url_for or (lambda p: p.as_uri()),
+        "breaks": breaks,
+        "embed_depth": embed_depth,
+        "embed_seen": embed_seen,
+        "doc": doc,
+        "note_path": note_path,
+        "source_text": source_text if source_text is not None else _strip_front_matter(text),
+    }
     tokens = md.parse(preprocess(text), env)
 
     front: dict = {}
@@ -302,16 +659,21 @@ def parse_markdown(
             env["warnings"].append(f"Ön bilgi (YAML) okunamadı: {e}")
 
     headings: list[Heading] = []
+    env["heading_pass"] = True
     for i, tok in enumerate(tokens):
         if tok.type == "heading_open":
             inline = tokens[i + 1]
-            headings.append(Heading(
+            heading = Heading(
                 level=int(tok.tag[1]),
                 id=tok.attrGet("id") or "",
                 html=md.renderer.renderInline(inline.children or [], md.options, env),
                 text=_plain_text(inline.children),
                 line=(tok.map[0] + 1) if tok.map else 0,
-            ))
+                embedded=embed_depth > 0,
+            )
+            tok.meta["toolia_heading"] = heading
+            headings.append(heading)
+    env["heading_pass"] = False
 
     body = md.renderer.render(tokens, md.options, env)
     title = front.get("title") or front.get("baslik") or front.get("başlık")
@@ -319,7 +681,39 @@ def parse_markdown(
         title = headings[0].text
     # Aynı uyarı birden çok kez çıkmasın, sıra korunsun.
     warnings = list(dict.fromkeys(env["warnings"]))
-    return ParsedMarkdown(body, front, headings, warnings, str(title) if title else None)
+    return ParsedMarkdown(body, front, headings, warnings, str(title) if title else None,
+                          outline=doc.outline)
+
+
+def parse_markdown(
+    text: str,
+    *,
+    base_dir: Path,
+    vault: Path | None = None,
+    breaks: bool = True,
+    url_for: Callable[[Path], str] | None = None,
+    attachments: dict[str, Path] | None = None,
+    confine: bool = False,
+    source_path: Path | None = None,
+) -> ParsedMarkdown:
+    """`breaks=True` Obsidian varsayılanıdır: tek satır sonu da satır kırar.
+
+    `url_for` yerel resim yolunu HTML'de kullanılacak adrese çevirir. Baskıda file:// adresi,
+    tarayıcı önizlemesinde sunucunun verdiği geçici adres kullanılır. `confine` için bkz.
+    `AssetResolver`.
+    """
+    note_path = source_path.resolve() if source_path is not None else None
+    seen = frozenset([note_path]) if note_path is not None else frozenset()
+    resolver = AssetResolver(base_dir, vault, attachments, confine=confine)
+    return _parse_markdown_internal(
+        text,
+        resolver=resolver,
+        breaks=breaks,
+        url_for=url_for,
+        embed_depth=0,
+        embed_seen=seen,
+        note_path=note_path,
+    )
 
 
 def pygments_css() -> str:

@@ -560,6 +560,33 @@ button.action {
   font-size: 12.5px;
 }
 
+/* Gerçek küçük resim rozeti (.ftype ile aynı 36x42 ölçü, kıvrık köşe yok). */
+.ftype.ftype-thumb {
+  align-items: center;
+  padding: 0;
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+
+.ftype.ftype-thumb::after {
+  display: none;
+}
+
+.ftype.ftype-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ftype.ftype-thumb.ft-pdf {
+  background: var(--paper);
+}
+
+.ftype.ftype-thumb.ft-pdf img {
+  object-position: top center;
+}
+
 /* Sayfa / resim küçük resmi (düzenleyici, editör, resim listesi). Flex: resmin yüzde boyları
  * kutunun en-boy oranından gelen yüksekliğe göre çözülsün, 90° döndürülen sayfa da kutuya sığsın. */
 .thumb-box {
@@ -628,13 +655,29 @@ button.action {
   justify-self: stretch;
 }
 
-.convert-targets.seg-track {
+.convert-targets.seg-track,
+.resize-presets.seg-track {
   flex-wrap: wrap;
 }
 
-.convert-targets.seg-track button {
+.convert-targets.seg-track button,
+.resize-presets.seg-track button {
   flex: 1 1 auto;
   min-width: 72px;
+}
+
+.resize-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.resize-custom .input {
+  width: 132px;
+}
+
+.field > .resize-error {
+  color: var(--bad);
 }
 
 .color-control {
@@ -654,6 +697,120 @@ button.action {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-text);
+}
+
+/* Canlı kalite ve yaklaşık boyut önizlemesi (Biçim Dönüştür). */
+.quality-preview {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.quality-preview-note {
+  margin: 0;
+}
+
+.qp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.qp-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+
+.qp-title {
+  font-weight: 700;
+}
+
+.qp-sizes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qp-arrow {
+  color: var(--muted);
+}
+
+.qp-modes.seg-track {
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.qp-modes.seg-track button {
+  flex: none;
+  min-height: 30px;
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+
+.qp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.qp-grid.side {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.qp-pane {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  transition: opacity 0.15s;
+}
+
+.qp-pane.pending .qp-frame img {
+  opacity: 0.6;
+}
+
+.qp-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 170px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background:
+    repeating-conic-gradient(color-mix(in srgb, var(--text) 6%, transparent) 0 25%, transparent 0 50%)
+    50% / 14px 14px,
+    var(--surface);
+  overflow: hidden;
+}
+
+.qp-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.qp-pane figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.qp-disclaimer {
+  margin: 0;
 }
 
 .thumb-box.loading {
@@ -701,5 +858,9 @@ button.action {
   .tool-main > .card,
   .options {
     padding: 18px 16px;
+  }
+
+  .qp-grid.side {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

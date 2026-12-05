@@ -10,7 +10,11 @@
 export function shellKey(html: string): string {
   const head = html.split(/<body[\s>]/i)[0] ?? "";
   const bodyTag = /<body([^>]*)>/i.exec(html)?.[1] ?? "";
-  return (head + "|" + bodyTag).replace(/ nonce="[^"]*"/g, "").replace(/'nonce-[^']*'/g, "");
+  // CSP öznitelikte kaçışlı gelir (`&#x27;nonce-…&#x27;`); ikisi de silinir.
+  return (head + "|" + bodyTag)
+    .replace(/ nonce="[^"]*"/g, "")
+    .replace(/'nonce-[^']*'/g, "")
+    .replace(/&#x27;nonce-[^&]*&#x27;/g, "");
 }
 
 /** Gövdenin içeriği (son KaTeX başlatıcısı hariç: yerinde güncellemede çerçeve zaten çizer). */

@@ -58,7 +58,7 @@ describe("biçim dönüştürme hedefleri", () => {
     expect(ACCEPT.convert.split(",")).not.toContain(".txt");
   });
 
-  it("evrensel hedefler: resim ve Office için PDF dahil, tek PDF için resim/Word/Excel", () => {
+  it("evrensel hedefler: resim ve Office için PDF dahil, tek PDF için resim/Word/Excel/Markdown", () => {
     expect(universalTargets([{ name: "foto.png", kind: "image" }])).toEqual([".jpg", ".webp", ".tiff", ".pdf"]);
     expect(universalTargets([{ name: "a.png", kind: "image" }, { name: "b.jpg", kind: "image" }])).toEqual([
       ".jpg",
@@ -70,7 +70,7 @@ describe("biçim dönüştürme hedefleri", () => {
     expect(universalTargets([{ name: "rapor.docx", kind: "office" }])).toEqual([".odt", ".rtf", ".txt", ".pdf"]);
     expect(universalTargets([{ name: "a.docx", kind: "office" }, { name: "b.xlsx", kind: "office" }])).toEqual([".pdf"]);
     expect(universalTargets([{ name: "sayfa.html", kind: "html" }])).toEqual([".pdf"]);
-    expect(universalTargets([{ name: "belge.pdf", kind: "pdf" }])).toEqual([".png", ".jpg", ".docx", ".xlsx"]);
+    expect(universalTargets([{ name: "belge.pdf", kind: "pdf" }])).toEqual([".png", ".jpg", ".docx", ".xlsx", ".md"]);
     expect(universalTargets([{ name: "a.pdf", kind: "pdf" }, { name: "b.pdf", kind: "pdf" }])).toEqual([]);
     expect(universalTargets([{ name: "a.png", kind: "image" }, { name: "t.csv", kind: "office" }])).toEqual([]);
   });

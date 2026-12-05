@@ -62,6 +62,9 @@ describe("Markdown önizlemesi", () => {
 
   it("yalnızca nonce'u farklı belgelerin kabuğu aynı", () => {
     expect(shellKey(doc("a1", "<p>x</p>"))).toBe(shellKey(doc("b2", "<p>y</p>")));
+    // Sunucu CSP'yi öznitelikte kaçışlar (`'` → `&#x27;`).
+    const escaped = (nonce: string) => doc(nonce, "x").replace(`'nonce-${nonce}'`, `&#x27;nonce-${nonce}&#x27;`);
+    expect(shellKey(escaped("a1"))).toBe(shellKey(escaped("b2")));
     expect(shellKey(doc("a1", "x"))).not.toBe(shellKey(doc("a1", "x", "yatay")));
     expect(shellKey(doc("a1", "x"))).not.toBe(shellKey(doc("a1", "x").replace("x{}", "y{}")));
   });
@@ -92,7 +95,9 @@ describe("iş adları ve dosya adları", () => {
     expect(jobLabel("office_to_pdf")).toBe("Office → PDF");
     expect(jobLabel("install_engine", { engine: "libreoffice" })).toBe("LibreOffice kurulumu");
     expect(jobLabel("gelecekte_eklenen")).toBe("gelecekte_eklenen");
-    expect(Object.keys(JOB_TYPE_LABEL)).toHaveLength(20);
+    expect(Object.keys(JOB_TYPE_LABEL)).toHaveLength(22);
+    expect(jobLabel("pdf_to_md")).toBe("PDF → Markdown");
+    expect(jobLabel("pipeline")).toBe("İş akışı reçetesi");
     expect(jobLabel("install_engine", { engine: "miktex" })).toBe("MiKTeX kurulumu");
     expect(jobLabel("tex_to_pdf")).toBe("LaTeX → PDF");
     expect(jobLabel("layout")).toBe("Sayfa düzeni ve yazdırma");

@@ -43,5 +43,9 @@
   "Onarılacak formül yok: notta \\( … \\) ya da \\[ … \\] biçiminde yazılmış formül bulunamadı. $ … $ ve $$ … $$ ile yazılmış formüller zaten doğru.": "No formulas to fix: the note has no formulas written as \\( … \\) or \\[ … \\]. Formulas written with $ … $ and $$ … $$ are already correct.",
   "Formüller onarıldı: {n} formül $ … $ / $$ … $$ biçimine çevrildi. Geri almak için Ctrl+Z.": "Formulas fixed: {n} formula converted to $ … $ / $$ … $$ form. Press Ctrl+Z to undo.|Formulas fixed: {n} formulas converted to $ … $ / $$ … $$ form. Press Ctrl+Z to undo.",
   "Blok formüllerin ($$ … $$) çevresindeki boş satırlar düzeltildi. Geri almak için Ctrl+Z.": "Blank lines around block formulas ($$ … $$) were fixed. Press Ctrl+Z to undo.",
-  "{n} uyarı": "{n} warning|{n} warnings"
+  "{n} uyarı": "{n} warning|{n} warnings",
+  "belge": "document",
+  "\"{ad}\" eklendi.": "Added \"{ad}\".",
+  "{n} resim eklendi.": "Added {n} image.|Added {n} images.",
+  "Resim yüklendi ama bu arada başka bir not açıldığı için nota eklenmedi.": "The image was uploaded but not added, because another note was opened in the meantime."
 }

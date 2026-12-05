@@ -3,7 +3,7 @@
 /* Sekmeler seçim kartı görünümünde; 02'deki genel `.tabs` kuralını bu ekranda ezer. */
 .layout-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin: 0;
 }
@@ -71,7 +71,71 @@
   margin: 0;
 }
 
-@media (max-width: 760px) {
+.layout-booklet-tip {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+/* LaTeX hata satırı kaynak bağlamı (monospace blok) */
+.latex-context-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.latex-context-panel h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.latex-context-item {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.latex-context-head {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.latex-context-code {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+.latex-context-line {
+  display: block;
+  white-space: pre;
+}
+
+.latex-context-line.is-error {
+  margin: 0 -12px;
+  padding: 0 12px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-weight: 650;
+}
+
+@media (max-width: 900px) {
+  .layout-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
   .layout-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

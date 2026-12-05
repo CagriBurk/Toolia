@@ -8,13 +8,12 @@ veri gönderemez.
 from __future__ import annotations
 
 import html as html_lib
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
 
-from toolia import proc
+from toolia import proc, tempdirs
 from toolia.convert.browser import (
     VIRTUAL_ORIGIN,
     OfflineBrowser,
@@ -126,8 +125,7 @@ def print_text(source: Path, output: Path, *, browser_path: str | None,
     text = read_text(Path(source), warnings, name).replace("\r\n", "\n")
     from toolia import engines
 
-    with tempfile.TemporaryDirectory(prefix="pa-txt-",
-                                     dir=engines.snap_temp_base(browser_path)) as tmp:
+    with tempdirs.temp_dir(prefix="pa-txt-", dir=engines.snap_temp_base(browser_path)) as tmp:
         page = Path(tmp) / "metin.html"
         page.write_text(TEXT_TEMPLATE.format(title=html_lib.escape(Path(name).stem),
                                              body=html_lib.escape(text)), encoding="utf-8")

@@ -207,6 +207,7 @@ ROUTES = {
     "GET /api/jobs/{job_id}/events": "lan",
     "POST /api/md/preview": "lan",
     "GET /api/md/asset/{token}": "lan",
+    "GET /api/md/mermaid/mermaid-offline.js": "lan",  # sabit, yerleşik betik; yol girdisi yok
     "GET /api/settings": "lan",  # cihaza yol yok (M-03)
     "PUT /api/settings": "yerel",
     "POST /api/restart": "yerel",
@@ -218,6 +219,10 @@ ROUTES = {
     "POST /api/md/snippets": "lan",
     "PUT /api/md/snippets/{name}": "lan",
     "DELETE /api/md/snippets/{name}": "lan",
+    # Reçeteler: cihaz yalnız yerleşikleri görür (yol yok); özel reçete yazma/silme yerel.
+    "GET /api/recipes": "lan",
+    "POST /api/recipes": "yerel",
+    "DELETE /api/recipes/{recipe_id}": "yerel",
 }
 _METHODS = {"get", "post", "put", "delete", "patch"}
 

@@ -517,3 +517,39 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     (`kurulum._SHELL_LINK_TYPE`, betik sabit, değerler ortamdan); test `.lnk`'yi dosya
     biçiminden okuyor (WScript.Shell okurken de çeviriyor). Ders: yerel takım yeşil diye CI'a
     bakmadan birleştirme yapılmaz.
+  - **Antigravity dalgalarının denetimi (2026-12-04/05, `dalga-entegrasyon`):** Dalga 1–3
+    (PDF → MD, reçeteler, Obsidian/Mermaid, yeniden boyutlandırma, kitapçık, LaTeX UX, ön yüz)
+    K1–K12'den önce yazılmıştı. Beş inceleme ajanının bulguları kapatıldı; her biri için eski
+    kodda kırmızı test var (`test_guvenlik_pdf_md.py`, `test_guvenlik_md_embed.py`,
+    `test_latex_guvenlik.py`, `test_gecici_klasor.py`, `test_thumb_badge.py` ve ilgili
+    takımlar).
+    - PDF → MD (K5): `Page.get_image_info(xrefs=True)` ve `get_image_rects` xref eşlemek için
+      her görseli `Pixmap` ile açıyor (bomba); yerleşim artık içerik süzgecinden kaynak adıyla
+      (`JM_image_reporter`, `get_image_bbox`'ın yolu) alınıyor, boyut sözlükten (JPX'te ham
+      akıştan) çözmeden denetleniyor, SMask dahil. `get_text("dict")` öntanımlı
+      `TEXT_PRESERVE_IMAGES` ile her görseli çözüyordu; bayrak kaldırıldı. Görsel adedi/baytı
+      sınırlı ve zip'e akıyor; sayfa ve toplam metin sınırı; toplam süre sınırı. `find_tables`
+      tek çağrıda dakikalarca sürüp kesilemiyor: çizgi ızgarası tahmini sınırı aşan sayfada
+      çağrılmıyor. PDF metni Markdown/HTML/Obsidian sözdizimine kaçışlanıyor (`[` → `&#91;`:
+      ön işleme `\[ … \]`'yi formüle çeviriyor). Not: MuPDF JPX'i sayfa yorumlanırken açıyor
+      (metin çıkarma dahil); bu motorun içinde, Toolia'nın bütün PDF araçlarında ortak.
+    - Obsidian/Mermaid: gömme yelpazesine belge bütçesi (N³ ayrıştırma; telefondan kilit),
+      `_ATX_HEADING` ve başlık anahtarında doğrusal tarama, `resolve_note`'ta karışık eğik
+      çizgi/kodlanmış UNC (K1; `no_network_fs` casusu), ADS/aygıt adı/`~` reddi, komut
+      satırında not klasörü/kasa hapsi, uyarıda host yolu yok (K10), DOM clobbering için
+      `hasOwnProperty` (K10), sabitlenmemiş `mermaid.min.js` yok sayılıyor. Mermaid önizlemede
+      hiç çalışmıyordu (srcdoc çerçevesi uygulamanın CSP'sini devralıyor): betik sabit
+      `/api/md/mermaid/mermaid-offline.js` ucundan (K7 `lan`, yol girdisi yok), yalnız diyagram
+      varken CSP'ye giriyor. `mermaid-offline.js`'te kenar ve not ifadeleri kübik geri
+      izliyordu (8000 boşluk 72 sn); elle doğrusal tarama, kaynak/satır/düğüm/kenar sınırı.
+    - Dalga 2 arka uç: LaTeX günlüğündeki yol gösterimi `resolve()` ile UNC açıyordu (K1);
+      çevrimdışı MiKTeX araçlarına `--miktex-disable-installer` (K6/K9); hata bağlamı
+      `safe_relative` + bileşen bileşen bağ reddi; geçici klasörler `tempdirs` ile (silinemeyen
+      günlüğe yazılır, açılışta ve temizlik turunda bir günden eskiler süpürülür, bağ izlenmez);
+      `JobManager._persist` yazma kilidi; `FileStore._move_in` bağ/çoklu sabit bağ reddi (K4);
+      reçetenin OCR adımı OCR havuzunu paylaşıyor; pipeline hatası ara dosyanın adını
+      (`step_01.pdf`) değil kullanıcının dosyasını anıyor.
+    - Ön yüz: resim rozeti sunucunun küçük resmini kullanıyor (`thumb` resimde de; piksel
+      sınırı çözmeden önce), rozetler `peek=1` ile dosyaya dokunmuyor, reçete sayfası sunucu
+      yanıtına kadar telefon modu varsayıyor (K4). `mdpreview.shellKey` CSP'deki kaçışlı
+      (`&#x27;`) nonce'u silmiyordu: önizleme her tuşta baştan yükleniyordu.

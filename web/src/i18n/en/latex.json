@@ -23,5 +23,7 @@
   "Hata olsa da PDF üretilebiliyorsa üretilir ve hatalar uyarı olarak gösterilir. İlk derlemede eksik paketler indirileceği için biraz uzun sürebilir.": "If a PDF can be produced despite errors, it is, and the errors are shown as warnings. The first compile can take a while because missing packages are downloaded.",
   "Derleniyor…": "Compiling…",
   "PDF'e derle": "Compile to PDF",
+  "Çevrimdışı derle (eksik paket indirme)": "Compile offline (do not download missing packages)",
+  "Hata satırı bağlamı": "Error line context",
   "LaTeX derlemesi yalnızca bu bilgisayardan yapılabilir; telefon modunda kapalı.": "LaTeX compiling is only available on the computer itself; it is turned off in phone mode."
 }

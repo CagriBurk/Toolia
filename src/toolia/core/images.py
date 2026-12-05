@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,15 +80,26 @@ def _frames(path: Path) -> Iterator[_Frame]:
                 continue
 
             frame = ImageOps.exif_transpose(img)
-            has_alpha = frame.mode in ("RGBA", "LA", "PA") or (
-                frame.mode == "P" and "transparency" in frame.info
-            )
-            buf = io.BytesIO()
-            if has_alpha or fmt in ("PNG", "GIF", "BMP", "TIFF"):
-                frame.convert("RGBA" if has_alpha else "RGB").save(buf, "PNG", optimize=True)
-            else:
-                frame.convert("RGB").save(buf, "JPEG", quality=92, subsampling=0)
-            yield _Frame(buf.getvalue(), frame.width, frame.height, dpi)
+            converted: Image.Image | None = None
+            try:
+                width, height = frame.width, frame.height
+                has_alpha = frame.mode in ("RGBA", "LA", "PA") or (
+                    frame.mode == "P" and "transparency" in frame.info
+                )
+                buf = io.BytesIO()
+                if has_alpha or fmt in ("PNG", "GIF", "BMP", "TIFF"):
+                    converted = frame.convert("RGBA" if has_alpha else "RGB")
+                    converted.save(buf, "PNG", optimize=True)
+                else:
+                    converted = frame.convert("RGB")
+                    converted.save(buf, "JPEG", quality=92, subsampling=0)
+                data = buf.getvalue()
+            finally:
+                if converted is not None and converted is not frame and converted is not img:
+                    converted.close()
+                if frame is not img:
+                    frame.close()
+            yield _Frame(data, width, height, dpi)
 
 
 def _page_size(frame: _Frame, page_size: str, orientation: str) -> tuple[float, float]:
@@ -112,6 +123,7 @@ def images_to_pdf(
     page_size: str = "A4",
     orientation: str = "otomatik",
     margin_mm: float = 0,
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> Path:
     """Resimleri sırayla PDF sayfası yapar.
 
@@ -123,10 +135,15 @@ def images_to_pdf(
         raise ValueError("En az bir resim gerekli.")
     if orientation not in ("otomatik", "dikey", "yatay"):
         raise ValueError(f"Bilinmeyen yön: {orientation}")
+    report = on_progress or (lambda _f, _m: None)
+    total = len(images)
     doc = pymupdf.open()
     try:
-        for path in images:
+        for index, path in enumerate(images):
+            proc.raise_if_cancelled()
+            report(index / total * 0.95, f"Resim ekleniyor: {index + 1}/{total}")
             for frame in _frames(Path(path)):
+                proc.raise_if_cancelled()
                 width, height = _page_size(frame, page_size, orientation)
                 page = doc.new_page(width=width, height=height)
                 margin = 0 if page_size == "resim" else margin_mm * PT_PER_MM
@@ -134,6 +151,8 @@ def images_to_pdf(
                 if box.is_empty:
                     raise ValueError("Kenar boşluğu sayfadan büyük.")
                 page.insert_image(box, stream=frame.data, keep_proportion=True)
+        proc.raise_if_cancelled()
+        report(0.95, "Kaydediliyor")
         return save_pdf(doc, Path(output))
     finally:
         doc.close()
@@ -185,6 +204,25 @@ def pdf_to_images(
     return outputs
 
 
+def xref_image_size(doc: pymupdf.Document, xref: int) -> tuple[int, int] | None:
+    """Görüntü nesnesinin (genişlik, yükseklik) pikseli, resmi çözmeden; okunamazsa None.
+
+    Sözlükteki /Width ve /Height, MuPDF'in resmi açarken ayırdığı boyuttur. JPX'te (JPEG 2000)
+    boyut akışın içindedir ve sözlüktekinden büyük olabilir; `extract_image` JPX'i çözmeden ham
+    akış olarak döndürür, boyut oradan okunur. Diğer biçimlerde `extract_image` çağrılmaz: Flate
+    gibi akışları PNG'ye çevirmek için resmin tamamını belleğe açar (sıkıştırma bombası, M-02).
+    """
+    try:
+        w = int(doc.xref_get_key(xref, "Width")[1])
+        h = int(doc.xref_get_key(xref, "Height")[1])
+        if "JPXDecode" in doc.xref_get_key(xref, "Filter")[1]:
+            data = doc.extract_image(xref)
+            w, h = int(data["width"]), int(data["height"])
+    except (RuntimeError, ValueError, TypeError, KeyError, pymupdf.mupdf.FzErrorBase):
+        return None
+    return (w, h) if w > 0 and h > 0 else None
+
+
 def extract_images(
     input: Path, output_dir: Path, *, min_size: int = 16, password: str | None = None
 ) -> list[Path]:
@@ -203,16 +241,30 @@ def extract_images(
                 if xref in seen:
                     continue
                 seen.add(xref)
+                # Boyut, resim açılmadan denetlenir: `extract_image` Flate akışını PNG'ye çevirmek
+                # için belleğe açar. JPEG ve JPX tek süzgeçliyse ham akış olarak, çözülmeden
+                # döner; dev olsa da yazılabilir. Boyutu okunamayan ya da sınırı aşan diğer resim
+                # atlanır (M-02).
+                size = xref_image_size(doc, xref)
+                raw = doc.xref_get_key(xref, "Filter")[1] in ("/DCTDecode", "/JPXDecode")
+                if size is None or (size[0] * size[1] > MAX_RENDER_PIXELS and not raw):
+                    continue
                 data = doc.extract_image(xref)
                 if not data or min(data["width"], data["height"]) < min_size:
                     continue
-                # Saydamlık maskesi ayrı saklanır; birleştirip PNG yap. Birleştirme resmi
-                # belleğe açar: dev resimde (piksel sınırı) özgün akış yazılır (M-02).
-                if smask and data["width"] * data["height"] <= MAX_RENDER_PIXELS:
+                # Saydamlık maskesi ayrı saklanır; birleştirip PNG yap. Birleştirme maskeyi de
+                # belleğe açar: maskenin kendi boyutu da sınır içinde ve resimle aynı olmalı;
+                # değilse özgün akış yazılır (M-02).
+                mask_size = xref_image_size(doc, smask) if smask else None
+                if (
+                    mask_size is not None
+                    and mask_size == (data["width"], data["height"])
+                    and data["width"] * data["height"] <= MAX_RENDER_PIXELS
+                ):
                     try:
                         pix = pymupdf.Pixmap(pymupdf.Pixmap(doc, xref), pymupdf.Pixmap(doc, smask))
                         image_bytes, ext = pix.tobytes("png"), "png"
-                    except (RuntimeError, ValueError):
+                    except (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase):
                         image_bytes, ext = data["image"], data["ext"]
                 else:
                     image_bytes, ext = data["image"], data["ext"]

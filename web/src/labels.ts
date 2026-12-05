@@ -10,6 +10,7 @@ export const JOB_TYPE_LABEL: Record<string, string> = {
   pdf_to_images: "PDF → Resim",
   pdf_to_word: "PDF → Word",
   pdf_to_excel: "PDF → Excel",
+  pdf_to_md: "PDF → Markdown",
   md_to_pdf: "Markdown → PDF",
   office_to_pdf: "Office → PDF",
   apply: "İçerik ekleme",
@@ -23,6 +24,7 @@ export const JOB_TYPE_LABEL: Record<string, string> = {
   convert: "Biçim dönüştürme",
   install_engine: "Motor kurulumu",
   tex_to_pdf: "LaTeX → PDF",
+  pipeline: "İş akışı reçetesi",
 };
 
 const ENGINE_NAME: Record<string, string> = { libreoffice: "LibreOffice", miktex: "MiKTeX" };

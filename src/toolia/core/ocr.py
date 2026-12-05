@@ -15,7 +15,6 @@ import queue
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections import deque
@@ -24,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from toolia import proc
+from toolia import proc, tempdirs
 from toolia.core._ocr_run import PREFIX
 from toolia.core.pdfio import atomic_output, opened
 from toolia.errors import BrokenPdfError, EncryptedPdfError, TooliaError
@@ -166,7 +165,7 @@ def ocr(src: Path, output: Path, *, mode: Mode = "skip", langs: Sequence[str] = 
         page_count = doc.page_count
         encrypted = doc.is_encrypted or bool(password)
 
-    with tempfile.TemporaryDirectory(prefix="pa-ocr-") as tmp:
+    with tempdirs.temp_dir(prefix="pa-ocr-") as tmp:
         work = src
         if encrypted:  # OCRmyPDF şifreli dosyayı açmaz: önce şifresiz kopya
             import pikepdf
