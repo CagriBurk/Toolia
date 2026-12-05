@@ -1,0 +1,36 @@
+# Bağımlılık güncellemeleri (K11): haftalık, gruplanmış pull request'ler. Güvenlik
+# güncellemeleri gruplanmaz, ayrı ve hemen açılır. Her PR CI'dan (pip-audit, npm audit, testler)
+# geçmeden birleştirilmez; GitHub eylemleri commit SHA'sıyla güncellenir (etiket yorumda kalır).
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      arayuz:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      eylemler:
+        applies-to: version-updates
+        patterns: ["*"]
