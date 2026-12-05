@@ -17,8 +17,11 @@ from pydantic import BaseModel, Field
 from toolia import access
 from toolia.api.security import SANDBOX_CSP
 from toolia.convert.markdown.document import (
+    MERMAID_SCRIPT_NAME,
     MdOptions,
     build_html,
+    has_mermaid,
+    mermaid_script_path,
     preview_csp,
     resolve_options,
 )
@@ -92,12 +95,30 @@ def preview(request: Request, body: PreviewBody) -> dict:
                            defaults)
     origin = str(request.base_url).rstrip("/")
     nonce = secrets.token_urlsafe(16)
+    # Mermaid çizicisi satır içi verilemez: srcdoc çerçevesi uygulamanın CSP'sini de devralır,
+    # o yalnız KaTeX başlatıcısının özetine izin verir. Sabit uçtan yüklenir; diyagram yoksa
+    # CSP'ye de girmez (diyagram eklenince kabuk değişir, çerçeve baştan yüklenir).
+    mermaid_dir = f"{origin}/api/md/mermaid"
+    mermaid_url = (f"{mermaid_dir}/{MERMAID_SCRIPT_NAME}"
+                   if has_mermaid(parsed.body_html) and mermaid_script_path() else "")
+    csp = preview_csp(nonce, f"{origin}/api/md/katex/", f"{origin}/api/md/asset/", mermaid_url)
     html = build_html(parsed, opts, katex_dir=f"{origin}/api/md/katex", preview=True,
-                      csp=preview_csp(nonce, f"{origin}/api/md/katex/", f"{origin}/api/md/asset/"),
-                      nonce=nonce)
+                      csp=csp, nonce=nonce, mermaid_dir=mermaid_dir)
     return {"html": html, "warnings": warnings, "title": parsed.title,
             "options": {"theme": opts.theme, "paper": opts.paper, "toc": opts.toc,
                         "cover": opts.cover, "landscape": opts.landscape}}
+
+
+@router.get("/mermaid/mermaid-offline.js")  # = MERMAID_SCRIPT_NAME (K7 denetimi sabit yol okur)
+def mermaid_script() -> FileResponse:
+    """Önizleme çerçevesinin Mermaid çizicisi. Tek, sabit dosya: istekteki hiçbir değer dosya
+    yoluna dönüşmez (K1). Gizli bir şey içermez; yine de oturumlu (telefon da kullanır)."""
+    path = mermaid_script_path()
+    if path is None:
+        raise HTTPException(404, "Mermaid çizicisi bulunamadı.")
+    return FileResponse(path, media_type="text/javascript; charset=utf-8",
+                        headers={"Cache-Control": "no-cache",
+                                 "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/asset/{token}")

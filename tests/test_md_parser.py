@@ -64,7 +64,7 @@ def test_math_line_numbers():
 )
 def test_callouts(src, cls, title):
     html = body(src)
-    assert f'class="callout {cls}"' in html
+    assert f'class="callout {cls} callout-short"' in html  # kısa kutu baskıda bölünmez
     assert f'<div class="callout-title">{title}</div>' in html
     assert "<p>içerik</p>" in html
 

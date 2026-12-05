@@ -257,14 +257,16 @@ def test_build_html_loads_mermaid_script_only_when_needed():
     assert f'<script nonce="{nonce}" src="mermaid/mermaid-offline.js"></script>' in html_linked
 
 
-def test_mermaid_prefers_full_mermaid_min_js_when_present(tmp_path, monkeypatch):
+def test_mermaid_uses_only_bundled_offline_script(tmp_path, monkeypatch):
+    """Sabitlenmemiş bir `mermaid.min.js` klasöre konsa da kullanılmaz (innerHTML ile SVG)."""
     _write(tmp_path / "mermaid-offline.js", "/* offline */")
     monkeypatch.setattr(md_doc, "MERMAID_ASSETS", tmp_path)
     assert mermaid_script_path() == tmp_path / "mermaid-offline.js"
 
-    full = _write(tmp_path / "mermaid.min.js", "/* full mermaid */")
-    assert mermaid_script_path() == full
-    assert "securityLevel: 'strict'" in KATEX_SCRIPT
+    _write(tmp_path / "mermaid.min.js", "/* full mermaid */")
+    assert mermaid_script_path() == tmp_path / "mermaid-offline.js"
+    assert "window.mermaid" not in KATEX_SCRIPT
+    assert "innerHTML" not in KATEX_SCRIPT
 
 
 def test_mermaid_offline_asset_exists_and_has_no_external_urls():
@@ -391,7 +393,8 @@ def test_print_css_rules_in_base_css():
     assert "break-inside: auto;" in css
     assert "break-after: avoid;" in css
     assert "@media print" in css
-    assert "width: 100%;" in css
+    assert "max-width: 100%;" in css
+    assert "width: auto;" in css  # küçük tablo sayfa genişliğine yayılmaz
     assert "overflow-wrap: break-word;" in css
     assert ".embedded-note" in css
     assert ".mermaid-diagram" in css

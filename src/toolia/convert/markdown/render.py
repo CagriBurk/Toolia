@@ -103,6 +103,20 @@ def match_heading_pages(headings: list[Heading], outline: list[list]) -> list[in
     return pages
 
 
+def main_heading_pages(headings: list[Heading], outline: list[Heading],
+                       pdf_outline: list[list]) -> list[int | None]:
+    """Ana notun başlıklarının sayfaları. Tarayıcı gömülü notların başlıklarını da yer imi
+    yapar: `outline` (belge sırasındaki bütün başlıklar) yer imleriyle sayıca tutuyorsa gömülü
+    olmayanlar sırayla alınır. Tutmuyorsa metin eşleştirmesine düşülür (aynı adlı gömülü başlık
+    ana başlığın sayfasını alabilir)."""
+    if outline and len(pdf_outline) == len(outline):
+        pages = [entry[2] for h, entry in zip(outline, pdf_outline, strict=True)
+                 if not h.embedded]
+        if len(pages) == len(headings):
+            return pages
+    return match_heading_pages(headings, pdf_outline)
+
+
 class MarkdownPrinter:
     """Bir tarayıcıyı açık tutar; çok dosyayı art arda hızlıca basmak için yeniden kullanılır.
 
@@ -240,7 +254,7 @@ class MarkdownPrinter:
             )
             pdf_bytes = page.pdf(**pdf_kwargs)
             headings = parsed.headings
-            heading_pages = self._heading_pages(pdf_bytes, headings, warnings)
+            heading_pages = self._heading_pages(pdf_bytes, headings, parsed.outline, warnings)
 
             if opts.toc and heading_pages is not None:
                 shown = toc_headings(headings, opts.toc_depth)
@@ -266,13 +280,13 @@ class MarkdownPrinter:
         )
 
     @staticmethod
-    def _heading_pages(pdf_bytes: bytes, headings: list[Heading], warnings: list[str]
-                       ) -> list[int | None] | None:
+    def _heading_pages(pdf_bytes: bytes, headings: list[Heading], outline: list[Heading],
+                       warnings: list[str]) -> list[int | None] | None:
         if not headings:
             return []
         with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            outline = doc.get_toc(simple=True)
-        pages = match_heading_pages(headings, outline)
+            pdf_outline = doc.get_toc(simple=True)
+        pages = main_heading_pages(headings, outline, pdf_outline)
         if all(p is None for p in pages):
             warnings.append("Başlıkların sayfaları bulunamadı; içindekiler numarasız kaldı.")
             return None

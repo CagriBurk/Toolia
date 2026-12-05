@@ -12,6 +12,16 @@
     '#7c3aed', '#0284c7', '#16a34a', '#db2777',
   ];
   let seqId = 0;
+  // Not güvenilmez (paylaşılan not, telefon): her diyagram sınırlıdır (K5). Satır sınırı,
+  // aşağıdaki düzenli ifadelerin en kötü (karesel) maliyetini de küçük tutar.
+  const MAX_SOURCE_CHARS = 20000;
+  const MAX_LINE_CHARS = 2000;
+  const MAX_NODES = 500;
+  const MAX_EDGES = 2000;
+
+  function checkCount(count, limit, what) {
+    if (count > limit) throw new Error(`Diyagramda en çok ${limit} ${what} olabilir`);
+  }
 
   function el(tag, attrs, text) {
     const node = document.createElementNS(SVG_NS, tag);
@@ -105,12 +115,22 @@
   }
 
   function cleanLines(src) {
-    return String(src || '')
+    const text = String(src || '');
+    if (text.length > MAX_SOURCE_CHARS) {
+      throw new Error(`Diyagram çok uzun (en çok ${MAX_SOURCE_CHARS} karakter)`);
+    }
+    const lines = text
       .replace(/\r\n/g, '\n')
       .replace(/\r/g, '\n')
       .split('\n')
       .map((l) => l.replace(/%%.*$/, '').trim())
       .filter((l) => l.length > 0);
+    for (const l of lines) {
+      if (l.length > MAX_LINE_CHARS) {
+        throw new Error(`Diyagram satırı çok uzun (en çok ${MAX_LINE_CHARS} karakter)`);
+      }
+    }
+    return lines;
   }
 
   function unquote(s) {
@@ -487,6 +507,7 @@
   function upsertFlowNode(nodesMap, tok) {
     const existing = nodesMap.get(tok.id);
     if (!existing) {
+      checkCount(nodesMap.size + 1, MAX_NODES, 'düğüm');
       nodesMap.set(tok.id, makeNodeSpec(tok.id, tok.label ?? tok.id, tok.shape || 'rect'));
     } else if (tok.label !== null || tok.shape !== null) {
       nodesMap.set(
@@ -496,16 +517,61 @@
     }
   }
 
-  const EDGE_OP_RE =
-    /(-\.->\|([^|]*)\||-\.\s+([^.\n]+?)\s+\.->|-\.->|==>\|([^|]*)\||==\s+([^=\n]+?)\s+==>|==>|-->\|([^|]*)\||--\s+([^-\n]+?)\s+-->|-->|---\|([^|]*)\||---)/;
+  // Kenar işleçleri, Mermaid'in sırasıyla: `-.->|e|`, `-. e .->`, `-.->`, `==>|e|`, `== e ==>`,
+  // `==>`, `-->|e|`, `-- e -->`, `-->`, `---|e|`, `---`. Düzenli ifade yerine elle taranır:
+  // eski ifadenin iç içe boşluk niceleyicileri kübik geri izliyordu (8000 boşlukta 72 sn).
+  // Etiketli biçimde etiket açılışın yasak karakterini içermez, bu yüzden kapanış o karakterin
+  // ilk görüldüğü yerdedir: her açılıştan en çok bir sonraki açılışa kadar bakılır (doğrusal).
+  const EDGE_KINDS = [
+    { open: '-.', arrowOp: '-.->', close: '.->', stop: '.', style: 'dashed', arrow: true },
+    { open: '==', arrowOp: '==>', close: '==>', stop: '=', style: 'thick', arrow: true },
+    { open: '--', arrowOp: '-->', close: '-->', stop: '-', style: 'solid', arrow: true },
+  ];
+  const isSpace = (c) => c !== undefined && /\s/.test(c);
 
-  function parseEdgeOp(match) {
-    const full = match[0];
-    const label = unquote(match[2] || match[3] || match[4] || match[5] || match[6] || match[7] || match[8] || '');
-    if (full.startsWith('-.')) return { style: 'dashed', arrow: true, label };
-    if (full.startsWith('==')) return { style: 'thick', arrow: true, label };
-    if (full.startsWith('---')) return { style: 'solid', arrow: false, label };
-    return { style: 'solid', arrow: true, label };
+  function pipeLabel(s, at) {
+    // `|etiket|` işlecin hemen ardındaysa [etiket, bitiş] döner.
+    if (s[at] !== '|') return null;
+    const end = s.indexOf('|', at + 1);
+    return end === -1 ? null : [s.slice(at + 1, end), end + 1];
+  }
+
+  function edgeAt(s, i) {
+    for (const k of EDGE_KINDS) {
+      if (!s.startsWith(k.open, i)) continue;
+      if (s.startsWith(k.arrowOp, i)) {
+        const piped = pipeLabel(s, i + k.arrowOp.length);
+        if (piped) return { length: piped[1] - i, label: piped[0], style: k.style, arrow: k.arrow };
+      }
+      const from = i + k.open.length;
+      if (isSpace(s[from])) {
+        const stop = s.indexOf(k.stop, from);
+        if (stop !== -1 && s.startsWith(k.close, stop) && isSpace(s[stop - 1])) {
+          const label = s.slice(from, stop).trim();
+          if (label) {
+            return { length: stop + k.close.length - i, label, style: k.style, arrow: k.arrow };
+          }
+        }
+      }
+      if (s.startsWith(k.arrowOp, i)) {
+        return { length: k.arrowOp.length, label: '', style: k.style, arrow: k.arrow };
+      }
+    }
+    if (s.startsWith('---', i)) {
+      const piped = pipeLabel(s, i + 3);
+      if (piped) return { length: piped[1] - i, label: piped[0], style: 'solid', arrow: false };
+      return { length: 3, label: '', style: 'solid', arrow: false };
+    }
+    return null;
+  }
+
+  function findEdgeOp(s) {
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== '-' && s[i] !== '=') continue;
+      const op = edgeAt(s, i);
+      if (op) return { index: i, ...op };
+    }
+    return null;
   }
 
   function renderFlowchart(lines, headerMatch, uid) {
@@ -526,7 +592,7 @@
         let hadEdge = false;
 
         while (rest.length > 0) {
-          const m = EDGE_OP_RE.exec(rest);
+          const m = findEdgeOp(rest);
           if (!m) {
             const lastTok = parseNodeToken(rest);
             if (!lastTok) {
@@ -535,6 +601,7 @@
             upsertFlowNode(nodesMap, lastTok);
             if (prevNode) {
               edges.push({ from: prevNode.id, to: lastTok.id, ...prevNode.edge });
+              checkCount(edges.length, MAX_EDGES, 'bağlantı');
             }
             break;
           }
@@ -546,10 +613,12 @@
           upsertFlowNode(nodesMap, leftTok);
           if (prevNode) {
             edges.push({ from: prevNode.id, to: leftTok.id, ...prevNode.edge });
+            checkCount(edges.length, MAX_EDGES, 'bağlantı');
           }
-          prevNode = { id: leftTok.id, edge: parseEdgeOp(m) };
+          const label = unquote(m.label);
+          prevNode = { id: leftTok.id, edge: { style: m.style, arrow: m.arrow, label } };
           hadEdge = true;
-          rest = rest.slice(m.index + m[0].length).trim();
+          rest = rest.slice(m.index + m.length).trim();
         }
         if (hadEdge && prevNode && rest.length === 0) {
           throw new Error(`Eksik hedef düğüm: ${stmt}`);
@@ -574,6 +643,7 @@
 
     const ensureParticipant = (id, label) => {
       if (!byId.has(id)) {
+        checkCount(participants.length + 1, MAX_NODES, 'katılımcı');
         const p = { id, label: label || id };
         byId.set(id, p);
         participants.push(p);
@@ -584,10 +654,13 @@
 
     const msgRe = /^([\p{L}\p{N}_.-]+)\s*(-->>|->>|-->|->)\s*[+-]?\s*([\p{L}\p{N}_.-]+)\s*:\s*(.*)$/u;
     const partRe = /^(?:participant|actor)\s+([\p{L}\p{N}_.-]+)(?:\s+as\s+(.+))?$/iu;
-    const noteRe = /^Note\s+(left of|right of|over)\s+([^:]+)\s*:\s*(.*)$/i;
+    // Yalnız başı düzenli ifadeyle; hedef ve metin ilk `:`'dan bölünür. Eski
+    // `\s+([^:]+)\s*:` iç içe boşluk niceleyicisiyle kübik geri izliyordu.
+    const noteHeadRe = /^Note\s+(left of|right of|over)\s/i;
 
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i];
+      checkCount(messages.length, MAX_EDGES, 'mesaj');
       if (/^(?:title|autonumber|activate|deactivate|loop|alt|else|opt|end|par|and|rect)\b/i.test(line)) {
         continue;
       }
@@ -609,11 +682,14 @@
         });
         continue;
       }
-      const nm = line.match(noteRe);
-      if (nm) {
-        const targets = nm[2].split(',').map((s) => s.trim()).filter(Boolean);
+      const nm = line.match(noteHeadRe);
+      const colon = nm ? line.indexOf(':', nm[0].length) : -1;
+      const targets = colon === -1 ? [] : line.slice(nm[0].length, colon).split(',')
+        .map((s) => s.trim()).filter(Boolean);
+      if (targets.length) {
         targets.forEach((t) => ensureParticipant(t));
-        messages.push({ kind: 'note', pos: nm[1].toLowerCase(), targets, text: nm[3].trim() });
+        messages.push({ kind: 'note', pos: nm[1].toLowerCase(), targets,
+          text: line.slice(colon + 1).trim() });
         continue;
       }
       throw new Error(`Geçersiz sequenceDiagram satırı: ${line}`);
@@ -746,6 +822,7 @@
         if (!Number.isFinite(val) || val < 0) {
           throw new Error(`Geçersiz pasta dilimi değeri: ${line}`);
         }
+        checkCount(slices.length + 1, MAX_NODES, 'dilim');
         slices.push({ label: sm[1], value: val });
         continue;
       }
@@ -829,6 +906,7 @@
 
     const ensureState = (id, label, shape) => {
       if (!nodesMap.has(id)) {
+        checkCount(nodesMap.size + 1, MAX_NODES, 'durum');
         nodesMap.set(id, makeNodeSpec(id, label || id, shape || 'rounded'));
       } else if (label) {
         const cur = nodesMap.get(id);
@@ -863,6 +941,7 @@
         else ensureState(fromId, null, 'rounded');
         if (toId === '__end__') ensureState('__end__', '', 'end');
         else ensureState(toId, null, 'rounded');
+        checkCount(edges.length + 1, MAX_EDGES, 'geçiş');
         edges.push({
           from: fromId,
           to: toId,

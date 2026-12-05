@@ -178,6 +178,7 @@ CALLOUT_GROUPS = {
     "example": "purple", "proof": "purple",
     "quote": "gray", "cite": "gray",
 }
+SHORT_CALLOUT_LINES = 12
 _CALLOUT_HEAD = re.compile(r"^\[!([A-Za-z][\w-]*)\]([+-]?)[ \t]*(.*)$")
 
 
@@ -199,7 +200,11 @@ def _callout_rule(state: StateCore) -> None:
             if m:
                 kind = m.group(1).lower()
                 title = m.group(3).strip() or CALLOUT_TITLES.get(kind, kind.capitalize())
-                tok.attrSet("class", f"callout callout-{CALLOUT_GROUPS.get(kind, 'blue')}")
+                cls = f"callout callout-{CALLOUT_GROUPS.get(kind, 'blue')}"
+                # Kısa kutu baskıda sayfalar arasında bölünmez; uzunu bölünebilir.
+                if tok.map and tok.map[1] - tok.map[0] <= SHORT_CALLOUT_LINES:
+                    cls += " callout-short"
+                tok.attrSet("class", cls)
                 tok.attrSet("data-callout", kind)
                 if m.group(2):
                     tok.attrSet("data-fold", m.group(2))
@@ -229,6 +234,8 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"}
 NOTE_EXTS = {".md", ".markdown"}
 _TR_ASCII = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛ", "cgiosuCGIOSUaiuAIU")
 _WIKI = re.compile(r"(!?)\[\[([^\[\]\n|]+?)(?:\|([^\[\]\n]*))?\]\]")
+# Satır içi formül (`$x$`): `$` dizisinin yalnız başından denenir, geri dönmez (doğrusal).
+_INLINE_MATH = re.compile(r"(?<!\$)\$++[^$]++\$+")
 
 
 def _wikilink_rule(state: StateInline, silent: bool) -> bool:
@@ -295,6 +302,13 @@ def _default_slugify(text: str) -> str:
     return text or "baslik"
 
 
+def heading_tail(subpath: str) -> str:
+    """`Üst#Alt` alt yolunun son başlığı. Sondaki `#`'ler adın parçasıdır (`C#`, `Diller#C#`)."""
+    name = subpath.strip()
+    body = name.rstrip("#")
+    return body.rsplit("#", 1)[-1].strip() + name[len(body):]
+
+
 def _render_link(tokens, idx, slug_func: Callable[[str], str] | None = None) -> str:
     meta = tokens[idx].meta
     target: str = meta["target"]
@@ -306,10 +320,10 @@ def _render_link(tokens, idx, slug_func: Callable[[str], str] | None = None) -> 
     else:
         text = note or heading
     if sep and not note:
-        heading_name = heading.rsplit("#", 1)[-1].strip()
-        if heading_name and not heading_name.startswith("^"):
+        heading_name = heading_tail(heading)
+        if heading_name.rstrip("#") and not heading_name.startswith("^"):
             fn = slug_func or _default_slugify
-            slug = fn(re.sub(r"\$+[^$]+\$+", "", heading_name))
+            slug = fn(_INLINE_MATH.sub("", heading_name))
             return f'<a class="internal-link" href="#{html.escape(slug)}">{html.escape(text)}</a>'
     return f'<span class="wikilink">{html.escape(text)}</span>'
 

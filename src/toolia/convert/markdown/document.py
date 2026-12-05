@@ -220,48 +220,22 @@ KATEX_SCRIPT = r"""
     }
     return errors;
   };
-  window.__paRenderMermaid = async (root) => {
+  // Yalnız kendi özellik: nottaki `<a id="__tooliaMermaid">` aynı adla görünür (DOM
+  // clobbering); onu çizici sanıp hata atarsak `__sonuc` hiç yazılmaz, baskı zaman aşımına düşer.
+  const own = (k) => Object.prototype.hasOwnProperty.call(window, k);
+  window.__paRenderMermaid = (root) => {
     window.__mermaidErrors = [];
-    const nodes = [...root.querySelectorAll('.mermaid')];
-    if (!nodes.length) return [];
-    if (typeof window.mermaid !== 'undefined' && typeof window.mermaid.initialize === 'function') {
-      window.mermaid.initialize({startOnLoad: false, securityLevel: 'strict', theme: 'neutral'});
-      for (let i = 0; i < nodes.length; i++) {
-        const el = nodes[i];
-        if (el.dataset.mermaidRendered === '1') continue;
-        const src = el.textContent || '';
-        const line = el.dataset.line || '';
-        try {
-          const out = await window.mermaid.render('toolia-m-' + i, src);
-          el.classList.add('mermaid-diagram');
-          el.dataset.mermaidRendered = '1';
-          el.innerHTML = out.svg;
-        } catch (e) {
-          const msg = String(e && e.message || e);
-          window.__mermaidErrors.push({line, message: msg});
-          el.className = 'mermaid-error';
-          el.dataset.mermaidRendered = '1';
-          el.textContent = '';
-          const head = document.createElement('div');
-          head.className = 'mermaid-error-msg';
-          head.textContent = 'Mermaid diyagram hatası: ' + msg;
-          const pre = document.createElement('pre');
-          const code = document.createElement('code');
-          code.textContent = src;
-          pre.appendChild(code);
-          el.appendChild(head);
-          el.appendChild(pre);
-        }
-      }
-      return window.__mermaidErrors;
+    if (!root.querySelector('.mermaid')) return [];
+    if (!own('__tooliaMermaid')) return [{line: '', message: 'Mermaid çizicisi yüklenemedi'}];
+    try {
+      const out = window.__tooliaMermaid.renderAll(root);
+      return Array.isArray(out) ? out : [];
+    } catch (e) {
+      return [{line: '', message: String(e && e.message || e)}];
     }
-    if (typeof window.__tooliaMermaid !== 'undefined') {
-      return window.__tooliaMermaid.renderAll(root);
-    }
-    return window.__mermaidErrors;
   };
   const errors = window.__paRender(document);
-  const mermaidErrors = await window.__paRenderMermaid(document);
+  const mermaidErrors = window.__paRenderMermaid(document);
   await Promise.all([...document.images].map(img => img.complete ? null :
     new Promise(r => { img.onload = img.onerror = r; })));
   await document.fonts.ready;
@@ -287,13 +261,15 @@ body.yatay { max-width: 297mm; }
 """
 
 
-def preview_csp(nonce: str, katex_url: str, asset_url: str) -> str:
-    """Önizleme için içerik güvenlik politikası: yalnızca bizim betiklerimiz (nonce) ve KaTeX
-    dosyaları çalışır. Notun içindeki <script>, onclick=... gibi şeyler çalışmaz, ağa çıkılmaz.
+def preview_csp(nonce: str, katex_url: str, asset_url: str, mermaid_url: str = "") -> str:
+    """Önizleme için içerik güvenlik politikası: yalnızca bizim betiklerimiz (nonce), KaTeX
+    dosyaları ve Mermaid çizicisi (`mermaid_url`, tek dosya) çalışır. Notun içindeki <script>,
+    onclick=... gibi şeyler çalışmaz, ağa çıkılmaz.
     Resimler yalnız not resimlerinin sunulduğu yoldan (`asset_url`): `'self'` iken notun
     `<img src="/api/update">`'i oturumlu istek atıyordu (GUVENLIK_DENETIM_RAPORU.md, G-06)."""
+    scripts = f"'nonce-{nonce}' {katex_url}" + (f" {mermaid_url}" if mermaid_url else "")
     return (
-        f"default-src 'none'; script-src 'nonce-{nonce}' {katex_url}; "
+        f"default-src 'none'; script-src {scripts}; "
         f"style-src 'unsafe-inline' {katex_url}; font-src {katex_url}; "
         f"img-src {asset_url} data:; "
         "base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
@@ -336,18 +312,19 @@ def has_mermaid(body_html: str) -> bool:
     return '<div class="mermaid"' in body_html or '<div class="mermaid ' in body_html
 
 
+MERMAID_SCRIPT_NAME = "mermaid-offline.js"
+
+
 def mermaid_script_path() -> Path | None:
-    """Tam `mermaid.min.js` varsa onu, yoksa yerleşik `mermaid-offline.js`'yi döndürür."""
-    full = MERMAID_ASSETS / "mermaid.min.js"
-    if full.is_file():
-        return full
-    offline = MERMAID_ASSETS / "mermaid-offline.js"
-    if offline.is_file():
-        return offline
-    return None
+    """Yerleşik, depodaki `mermaid-offline.js` (DOM ile SVG üretir, innerHTML yok). Klasöre
+    sonradan konmuş başka bir dosya (`mermaid.min.js` gibi) kullanılmaz."""
+    offline = MERMAID_ASSETS / MERMAID_SCRIPT_NAME
+    return offline if offline.is_file() else None
 
 
 def _mermaid_script_tag(nonce_attr: str, mermaid_dir: str | None) -> str:
+    """`mermaid_dir` verilirse betik oradan yüklenir (önizleme: sunucunun sabit ucu; baskı:
+    geçici klasör). Yoksa satır içi (tek dosyalık HTML çıktısı)."""
     path = mermaid_script_path()
     if path is None:
         return ""
@@ -365,7 +342,8 @@ def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex"
     """Tek dosyalık HTML. KaTeX dosyaları `katex_dir` göreli yolundan yüklenir.
 
     `csp` ve `nonce` verilirse sayfaya içerik güvenlik politikası eklenir (tarayıcı önizlemesi).
-    Belgede `<div class="mermaid"` yoksa Mermaid betiği eklenmez.
+    Belgede `<div class="mermaid"` yoksa Mermaid betiği eklenmez. Betik `<head>`'dedir: canlı
+    önizleme kabuğu (head) değişince çerçeveyi yeniden yükler, gövdeyi yerinde günceller.
     """
     css = _css(opts.theme or DEFAULTS.theme or "ders")
     if opts.font_size_pt:
@@ -389,7 +367,7 @@ def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex"
 <style>{css}</style>
 <script{n} src="{katex_dir}/katex.min.js"></script>
 <script{n} src="{katex_dir}/contrib/mhchem.min.js"></script>
-<script type="application/json" id="katex-macros">{macros}</script>
+{mermaid_tag}<script type="application/json" id="katex-macros">{macros}</script>
 </head>
 <body class="{'yatay' if opts.landscape else ''}">
 {_title_block(parsed, opts)}
@@ -397,7 +375,7 @@ def build_html(parsed: ParsedMarkdown, opts: MdOptions, katex_dir: str = "katex"
 <main class="content">
 {parsed.body_html}
 </main>
-{mermaid_tag}<script{n}>{KATEX_SCRIPT}</script>
+<script{n}>{KATEX_SCRIPT}</script>
 </body>
 </html>
 """

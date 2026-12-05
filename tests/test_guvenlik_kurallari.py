@@ -207,6 +207,7 @@ ROUTES = {
     "GET /api/jobs/{job_id}/events": "lan",
     "POST /api/md/preview": "lan",
     "GET /api/md/asset/{token}": "lan",
+    "GET /api/md/mermaid/mermaid-offline.js": "lan",  # sabit, yerleşik betik; yol girdisi yok
     "GET /api/settings": "lan",  # cihaza yol yok (M-03)
     "PUT /api/settings": "yerel",
     "POST /api/restart": "yerel",
