@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -290,6 +291,71 @@ def _fake_package(root: Path) -> Path:
     return pkg
 
 
+def _old_install(target: Path) -> Path:
+    """Önceki bir Toolia kurulumu: işaret dosyası ve eski bir dosya."""
+    target.mkdir(parents=True)
+    (target / kurulum.MARKER).write_text('{"version": "0.8.0"}', encoding="utf-8")
+    old = target / "eski.txt"
+    old.write_text("önceki sürüm", encoding="utf-8")
+    return old
+
+
+def test_install_refuses_folder_that_is_not_a_toolia_install(tmp_path, monkeypatch):
+    """`kur <hedef>` işaret dosyasına bakmadan hedefi siliyordu: yanlış klasör (Belgeler)
+    verilirse içindekiler giderdi (K4)."""
+    monkeypatch.setattr(kurulum, "_running_app", lambda t: False)
+    pkg = _fake_package(tmp_path)
+    target = tmp_path / "Belgelerim"
+    target.mkdir()
+    (target / "tez.docx").write_bytes(b"emek")
+    assert kurulum.install(pkg, target, launch=False, shortcuts=False) == 1
+    assert (target / "tez.docx").read_bytes() == b"emek"
+    assert not (target / kurulum.MARKER).exists()
+    # Boş klasöre kurulur.
+    empty = tmp_path / "bos"
+    empty.mkdir()
+    assert kurulum.install(pkg, empty, launch=False, shortcuts=False) == 0
+
+
+def test_update_keeps_old_install_when_copy_fails(tmp_path, monkeypatch):
+    """Güncelleme atomik: kopyalama yarıda kalırsa önceki kurulum yerinde ve çalışır durur."""
+    monkeypatch.setattr(kurulum, "_running_app", lambda t: False)
+    pkg = _fake_package(tmp_path)
+    target = tmp_path / "Programs" / "Toolia"
+    old = _old_install(target)
+    real_copytree = shutil.copytree
+
+    def half_copy(src, dst, **kw):
+        real_copytree(src / "python", Path(dst) / "python", **kw)
+        raise OSError(28, "Diskte yer kalmadı")
+
+    monkeypatch.setattr(kurulum.shutil, "copytree", half_copy)
+    with pytest.raises(OSError):
+        kurulum.install(pkg, target, launch=False, shortcuts=False)
+    assert old.read_text(encoding="utf-8") == "önceki sürüm"
+    assert json.loads((target / kurulum.MARKER).read_text(encoding="utf-8"))["version"] == "0.8.0"
+    assert sorted(p.name for p in target.parent.iterdir()) == ["Toolia"]  # yarım kopya kalmadı
+
+
+def test_uninstall_never_deletes_a_custom_data_dir(tmp_path, monkeypatch):
+    """Veri klasörü ayar dosyasında başka bir yere (ör. Belgeler) çevrilmiş olabilir: kaldırma
+    yalnız varsayılan Toolia veri klasörünü siler (K4)."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    monkeypatch.delenv("TOOLIA_CONFIG", raising=False)
+    monkeypatch.setattr(kurulum, "_running_app", lambda t: False)
+    monkeypatch.setattr(kurulum, "remove_shortcuts", lambda: None)
+    monkeypatch.setattr(kurulum, "unregister_uninstall", lambda: None)
+    monkeypatch.setattr(kurulum, "remove_linux_shortcuts", lambda: None)
+    monkeypatch.setattr(kurulum, "spawn_detached", lambda *a, **k: None)
+    custom = tmp_path / "Belgelerim"
+    custom.mkdir()
+    (custom / "tez.docx").write_bytes(b"emek")
+    target = tmp_path / "Programs" / "Toolia"
+    target.mkdir(parents=True)
+    assert kurulum.uninstall(target, assume_yes=True, remove_data=True, data_dir=custom) == 0
+    assert (custom / "tez.docx").read_bytes() == b"emek"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="NTFS akışı")
 def test_install_copies_without_mark_of_the_web(tmp_path):
     pkg = _fake_package(tmp_path)
@@ -298,9 +364,7 @@ def test_install_copies_without_mark_of_the_web(tmp_path):
         f.write("[ZoneTransfer]\nZoneId=3\n")
     assert Path(f"{exe}:Zone.Identifier").exists()
     target = tmp_path / "Programs" / "Toolia"
-    old = target / "eski.txt"
-    old.parent.mkdir(parents=True)
-    old.write_text("önceki sürüm", encoding="utf-8")
+    old = _old_install(target)
     assert kurulum.install(pkg, target, launch=False, shortcuts=False) == 0
     copied = target / "python" / "pythonw.exe"
     assert copied.read_bytes() == b"MZ"
@@ -314,8 +378,8 @@ def test_install_copies_without_mark_of_the_web(tmp_path):
 def test_uninstall_keeps_or_removes_data(tmp_path, monkeypatch):
     target = tmp_path / "Programs" / "Toolia"
     target.mkdir(parents=True)
-    data = tmp_path / "veri"
-    data.mkdir()
+    data = tmp_path / "localappdata" / "Toolia"  # varsayılan veri klasörü (yalnız o silinir)
+    data.mkdir(parents=True)
     (data / "imza.png").write_bytes(b"x")
     calls = []
     monkeypatch.setattr(kurulum, "remove_shortcuts", lambda: calls.append("kisayol"))
@@ -436,8 +500,7 @@ def test_update_install_recreates_shortcuts(tmp_path, monkeypatch):
     """Eski sürümün üzerine kurulum da kısayolları baştan yazar (yeni "JPG'ye çevir" gelir)."""
     pkg = _fake_package(tmp_path)
     target = tmp_path / "Programs" / "Toolia"
-    target.mkdir(parents=True)
-    (target / "eski.txt").write_text("önceki sürüm", encoding="utf-8")
+    _old_install(target)
     calls = []
     monkeypatch.setattr(kurulum, "_running_app", lambda t: False)
     monkeypatch.setattr(kurulum, "create_shortcuts", lambda t: calls.append(("kisayol", t)))
