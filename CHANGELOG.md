@@ -1,6 +1,6 @@
 # Değişiklikler
 
-## Yayımlanmamış
+## 0.16.0 — 2026-12-05
 
 ### Yeni
 - **PDF → Markdown:** PDF'i başlıkları, listeleri, tabloları ve kod bloklarıyla Markdown'a
@@ -22,6 +22,11 @@
   önizleme, Ctrl+V ile dosya ya da resim yapıştırma ve iş panelinde "Devam et" menüsü.
 
 ### Düzeltmeler
+- Kurulum güvenliği: `kur` komutuna Toolia kurulumu olmayan, dolu bir klasör verilirse artık
+  içindekiler silinmiyor, kurulum reddediliyor. Güncelleme sırasında kopyalama yarıda kalırsa
+  (ör. disk doldu) önceki sürüm bozulmadan yerinde kalıyor. Kaldırırken "verileri de sil"
+  seçilirse yalnız Toolia'nın kendi veri klasörü siliniyor; ayar dosyasında başka bir yere
+  çevrilmiş veri klasörüne dokunulmuyor.
 - Markdown önizlemesi yazarken her değişiklikte baştan yükleniyordu; artık yerinde güncellenip
   kaydırma konumunu koruyor.
 - Linux'ta LuaLaTeX ile derleme ve nomencl sözlüğü yeniden çalışıyor (güvenlik sertleştirmesi

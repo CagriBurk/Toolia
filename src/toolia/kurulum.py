@@ -523,6 +523,45 @@ def _running_app(target: Path) -> bool:
 
 # --- kur / kaldır -----------------------------------------------------------------------------
 
+def _sibling(target: Path, tag: str) -> Path:
+    """`target`'ın yanında var olmayan bir ad (`.Toolia-yeni-3`)."""
+    for i in range(1, 1000):
+        candidate = target.with_name(f".{target.name}-{tag}-{i}")
+        if not candidate.exists():
+            return candidate
+    raise FileExistsError(f"'{target.parent}' içinde geçici bir ad bulunamadı.")
+
+
+def _replace_install(source: Path, target: Path) -> None:
+    """Yeni sürümü önce yan klasöre kopyalar, sonra yer değiştirir: kopyalama yarıda kalırsa
+    (disk doldu, kopyalanamayan dosya) önceki kurulum yerinde ve çalışır kalır."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = _sibling(target, "yeni")
+    try:
+        if os.name == "nt":
+            # Zone.Identifier (MOTW) akışı kopyaya taşınmasın.
+            shutil.copytree(source, staging, copy_function=shutil.copyfile)
+        else:
+            # Linux'ta yürütme izinleri (+x) ve Python iç sembolik bağları korunmalı.
+            shutil.copytree(source, staging, symlinks=True)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    if not target.exists():
+        os.replace(staging, target)
+        return
+    _say("Önceki sürüm kaldırılıyor (belgelerin ve ayarların korunur)...")
+    old = _sibling(target, "eski")
+    os.replace(target, old)
+    try:
+        os.replace(staging, target)
+    except BaseException:
+        os.replace(old, target)
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def install(source: Path, target: Path, *, launch: bool = True, shortcuts: bool = True,
             check_engines: bool = True) -> int:
     info = json.loads((source / MARKER).read_text(encoding="utf-8"))
@@ -539,16 +578,14 @@ def install(source: Path, target: Path, *, launch: bool = True, shortcuts: bool 
             if _running_app(target):
                 _say("Uygulama açık. Pencereyi kapatıp kurulumu yeniden çalıştır.")
                 return 1
-            _say("Önceki sürüm kaldırılıyor (belgelerin ve ayarların korunur)...")
-            shutil.rmtree(target)
+            # Yalnız önceki bir Toolia kurulumu ya da boş klasör değiştirilir: yanlış hedef
+            # (`kur C:\Users\...\Belgeler`) içindekileri silmesin (K4).
+            if not (target / MARKER).is_file() and any(target.iterdir()):
+                _say(f"'{target}' boş değil ve bir {APP_NAME} kurulumu değil; içindekiler "
+                     "silinmesin diye kurulum yapılmadı. Boş ya da yeni bir klasör seç.")
+                return 1
         _say("Dosyalar kopyalanıyor (bir iki dakika sürebilir)...")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if os.name == "nt":
-            # Zone.Identifier (MOTW) akışı kopyaya taşınmasın.
-            shutil.copytree(source, target, copy_function=shutil.copyfile)
-        else:
-            # Linux'ta yürütme izinleri (+x) ve Python iç sembolik bağları korunmalı.
-            shutil.copytree(source, target, symlinks=True)
+        _replace_install(source, target)
     marker = info | {"installed": time.time(), "source": str(source)}
     (target / MARKER).write_text(json.dumps(marker, ensure_ascii=False, indent=1),
                                  encoding="utf-8")
@@ -583,6 +620,24 @@ REMOVE_LATER_SCRIPT = ("Start-Sleep -Seconds 2; Remove-Item -LiteralPath $env:TO
                        "-Recurse -Force -ErrorAction SilentlyContinue")
 
 
+def _is_default_data_dir(data_dir: Path) -> bool:
+    """Toolia'nın kendi veri klasörü mü (`%LOCALAPPDATA%\\Toolia` ya da eski `PdfAtolye`)? Bağ
+    ya da bağlantı noktasıysa hayır: silme hedefin içine yürürdü."""
+    from toolia.settings import DATA_DIR_NAME, LEGACY_DATA_DIR_NAME, _data_base
+
+    data_dir = Path(data_dir)
+    try:
+        st = os.lstat(data_dir)
+    except OSError:
+        return False
+    if data_dir.is_symlink() or getattr(st, "st_file_attributes", 0) & 0x400:  # reparse noktası
+        return False
+    base = os.path.normcase(os.path.abspath(_data_base()))
+    return (os.path.normcase(os.path.abspath(data_dir.parent)) == base
+            and data_dir.name.casefold() in (DATA_DIR_NAME.casefold(),
+                                             LEGACY_DATA_DIR_NAME.casefold()))
+
+
 def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | None = None,
               data_dir: Path | None = None) -> int:
     """`data_dir` verilmezse ayarlardaki veri klasörü (kullanıcıya sorulur)."""
@@ -603,7 +658,12 @@ def uninstall(target: Path, *, assume_yes: bool = False, remove_data: bool | Non
         unregister_uninstall()
     else:
         remove_linux_shortcuts()
-    if remove_data:
+    if remove_data and not _is_default_data_dir(data_dir):
+        # Ayar dosyasında başka bir yere (ör. Belgeler) çevrilmiş veri klasörünün içinde
+        # kullanıcının başka dosyaları olabilir: kaldırma onu silmez (K4).
+        _say(f"Veri klasörü varsayılan yerde değil, güvenlik için silinmedi: {data_dir}\n"
+             "İçindekileri istersen elle silebilirsin.")
+    elif remove_data:
         shutil.rmtree(data_dir, ignore_errors=True)
         _say("Veriler silindi.")
     else:
