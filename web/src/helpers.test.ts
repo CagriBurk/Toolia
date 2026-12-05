@@ -62,6 +62,9 @@ describe("Markdown önizlemesi", () => {
 
   it("yalnızca nonce'u farklı belgelerin kabuğu aynı", () => {
     expect(shellKey(doc("a1", "<p>x</p>"))).toBe(shellKey(doc("b2", "<p>y</p>")));
+    // Sunucu CSP'yi öznitelikte kaçışlar (`'` → `&#x27;`).
+    const escaped = (nonce: string) => doc(nonce, "x").replace(`'nonce-${nonce}'`, `&#x27;nonce-${nonce}&#x27;`);
+    expect(shellKey(escaped("a1"))).toBe(shellKey(escaped("b2")));
     expect(shellKey(doc("a1", "x"))).not.toBe(shellKey(doc("a1", "x", "yatay")));
     expect(shellKey(doc("a1", "x"))).not.toBe(shellKey(doc("a1", "x").replace("x{}", "y{}")));
   });

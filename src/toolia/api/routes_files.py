@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 import zipfile
@@ -10,11 +11,13 @@ from pathlib import Path
 import pymupdf
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from toolia.api.limits import space_problem
 from toolia.api.security import SANDBOX_CSP
+from toolia.core.images import MAX_RENDER_PIXELS
 from toolia.core.info import inspect_pdf
 from toolia.core.pdfio import base_name, open_pdf, safe_filename, strip_ext
 from toolia.core.textio import decode_text
@@ -164,20 +167,68 @@ def delete(request: Request, file_id: str) -> dict:
     return {"ok": True}
 
 
+def _image_thumb(path: Path, name: str, w: int) -> Response:
+    """Resim dosyasının küçültülmüş kopyası (JPEG). Tarayıcı aslını çözmez: küçük bir PNG
+    20.000 × 20.000 piksele açılıp sekmeyi kilitleyebiliyordu. Piksel sınırı resim araçlarıyla
+    aynı (`MAX_RENDER_PIXELS`); Pillow'un sıkıştırma bombası koruması da reddeder (K5)."""
+    too_large = HTTPException(400, f"'{name}' küçük resim için çok büyük.")
+    try:
+        img = Image.open(path)
+    except Image.DecompressionBombError as e:
+        raise too_large from e
+    except (UnidentifiedImageError, OSError) as e:
+        raise HTTPException(400, f"'{name}' için küçük resim üretilemedi.") from e
+    try:
+        with img:
+            if img.width * img.height > MAX_RENDER_PIXELS:
+                raise too_large
+            img.draft("RGB", (w, THUMB_MAX_HEIGHT))  # JPEG: küçültülerek çözülür
+            img.thumbnail((w, THUMB_MAX_HEIGHT), Image.Resampling.LANCZOS)
+            frame = ImageOps.exif_transpose(img)
+            if frame.mode in ("RGBA", "LA", "PA") or (
+                frame.mode == "P" and "transparency" in frame.info
+            ):
+                rgba = frame.convert("RGBA")
+                out = Image.new("RGB", rgba.size, (255, 255, 255))
+                out.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                out = frame.convert("RGB")
+            buf = io.BytesIO()
+            out.save(buf, "JPEG", quality=80)
+    except Image.DecompressionBombError as e:
+        raise too_large from e
+    except (OSError, ValueError, SyntaxError) as e:  # bozuk ya da yarım resim verisi
+        raise HTTPException(400, f"'{name}' için küçük resim üretilemedi.") from e
+    return Response(content=buf.getvalue(), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.get("/files/{file_id}/thumb/{page_num}")
 def thumb(request: Request, file_id: str, page_num: int,
           w: int = Query(default=240), v: int | None = None,
+          peek: bool = Query(default=False),
           x_pdf_password: str | None = Header(default=None, alias="x-pdf-password")):
-    """Sayfa önizlemesi (küçük resim): hedef genişliğe göre orantılı JPEG üretir."""
+    """Sayfa önizlemesi (küçük resim): hedef genişliğe göre orantılı JPEG üretir. PDF'te
+    istenen sayfa, resimde (yalnız sayfa 0) küçültülmüş kopya.
+
+    `peek=1`: dosya listesindeki rozetler içindir; dosya kullanımda sayılmaz (`touch` yok),
+    yoksa yalnız listelemek dosyaları otomatik temizlikten sonsuza dek korurdu."""
     s = store(request)
-    meta = s.get(file_id)  # dosya yoksa FileNotInStoreError (404)
-    if meta.kind != "pdf":
-        raise HTTPException(400, f"'{meta.name}' bir PDF dosyası değil.")
-    s.touch(file_id)
+    meta = s.get(file_id)  # dosya yoksa ya da başkasınınsa FileNotInStoreError (404)
+    if meta.kind not in ("pdf", "image"):
+        raise HTTPException(400, f"'{meta.name}' bir PDF ya da resim dosyası değil.")
+    if not peek:
+        s.touch(file_id)
     path = s.path(file_id, v)
+    w = max(100, min(w, 600))
+
+    if meta.kind == "image":
+        if page_num != 0:
+            raise HTTPException(
+                404, f"Geçersiz sayfa numarası: {page_num} (resmin tek sayfası var).")
+        return _image_thumb(path, meta.name, w)
 
     password = x_pdf_password or request.headers.get("x-pdf-password")
-    w = max(100, min(w, 600))
 
     doc = None
     try:

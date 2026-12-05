@@ -33,7 +33,7 @@ vi.mock("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url", () => ({
   default: "/worker.mjs",
 }));
 
-const { forgetPdf, MAX_DOCS, openPdf, thumbnail, type: _unused } = await import("./pdf").then((m) => ({
+const { forgetPdf, holdThumb, MAX_DOCS, MAX_THUMBS, openPdf, thumbnail, type: _unused } = await import("./pdf").then((m) => ({
   ...m,
   type: undefined,
 }));
@@ -105,6 +105,45 @@ describe("pdf önbelleği ve küçük resimler", () => {
     expect(revokeSpy).toHaveBeenCalledWith("blob:thumb-1");
 
     vi.unstubAllGlobals();
+  });
+
+  it("ekranda tutulan küçük resim önbellekten düşünce son bırakana kadar serbest bırakılmaz", async () => {
+    let seq = 0;
+    const revokeSpy = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => `blob:held-${++seq}`), revokeObjectURL: revokeSpy });
+    const origCreate = document.createElement.bind(document);
+    const createEl = vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      const el = origCreate(tag);
+      if (tag === "canvas") {
+        (el as HTMLCanvasElement).toBlob = ((cb: BlobCallback) => {
+          cb(new Blob(["jpeg"], { type: "image/jpeg" }));
+        }) as HTMLCanvasElement["toBlob"];
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    // Önbellek sınırını aşan sayfa sayısı: ilk sayfanın adresi LRU'dan düşer.
+    const r = ref("held-pdf");
+    const first = await thumbnail(r, 0, 150);
+    const releaseA = holdThumb(first);
+    const releaseB = holdThumb(first);
+    for (let i = 1; i <= MAX_THUMBS; i++) await thumbnail(r, i, 150);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(revokeSpy).not.toHaveBeenCalledWith(first);
+
+    releaseA();
+    releaseA(); // ikinci çağrı sayılmaz
+    expect(revokeSpy).not.toHaveBeenCalledWith(first);
+    releaseB();
+    expect(revokeSpy).toHaveBeenCalledWith(first);
+
+    // Düşen sayfa yeniden istenince yeni adres üretilir (kırık adres verilmez).
+    const again = await thumbnail(r, 0, 150);
+    expect(again).not.toBe(first);
+
+    vi.unstubAllGlobals();
+    createEl.mockRestore();
   });
 
   it("toBlob null döndürdüğünde jsdom için toDataURL yedeğine düşer", async () => {

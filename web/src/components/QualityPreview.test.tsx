@@ -1,8 +1,11 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatSize } from "../api";
 import QualityPreview, {
   computePreviewDimensions,
+  ENCODE_MAX_PIXELS,
+  encodeDimensions,
   PREVIEW_DEBOUNCE_MS,
   sizeDelta,
   targetMime,
@@ -205,6 +208,74 @@ describe("QualityPreview bileşeni", () => {
     expect(drawImage).toHaveBeenCalledWith(createdImages[0], 0, 0, 1200, 800);
     expect(host.querySelector(".qp-dims")).toBeNull();
     expect(host.textContent).toContain("1200×800");
+  });
+
+  it("SVG kaynakta resmi yüklemez, desteklenmiyor notu gösterir", () => {
+    act(() =>
+      root.render(
+        <QualityPreview file={{ id: "s1", name: "cizim.svg", kind: "image", size: 500 }} target=".jpg" quality={80} />,
+      ),
+    );
+    expect(createdImages).toHaveLength(0);
+    expect(host.textContent).toContain("canlı önizlenemez");
+  });
+
+  it("çok büyük (> 40 MP) kaynakta tuval kurmaz, bilgi notu gösterir", () => {
+    const file = { id: "big", name: "dev.png", kind: "image" as const, size: 9000 };
+    act(() => root.render(<QualityPreview file={file} target=".jpg" quality={80} />));
+    createdImages[0].naturalWidth = 20_000;
+    createdImages[0].naturalHeight = 20_000;
+    act(() => createdImages[0].onload?.());
+    act(() => vi.advanceTimersByTime(PREVIEW_DEBOUNCE_MS));
+
+    expect(drawImage).not.toHaveBeenCalled();
+    expect(toBlobMock).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("canlı önizleme için çok büyük");
+    expect(host.querySelector("img")).toBeNull();
+  });
+
+  it("büyük çıktıyı küçültülmüş örnekle kodlar, boyutu piksel oranıyla tahmin eder", () => {
+    const file = { id: "mid", name: "buyuk.png", kind: "image" as const, size: 1_000_000 };
+    act(() => root.render(<QualityPreview file={file} target=".jpg" quality={50} />));
+    createdImages[0].naturalWidth = 6000;
+    createdImages[0].naturalHeight = 4000; // 24 MP > ENCODE_MAX_PIXELS
+    act(() => createdImages[0].onload?.());
+    act(() => vi.advanceTimersByTime(PREVIEW_DEBOUNCE_MS));
+
+    const sample = encodeDimensions(6000, 4000);
+    expect(sample.width * sample.height).toBeLessThanOrEqual(ENCODE_MAX_PIXELS);
+    expect(drawImage).toHaveBeenCalledWith(createdImages[0], 0, 0, sample.width, sample.height);
+    // Örnek 5000 B → 24 MP'ye oranla.
+    const expected = Math.round((5000 * 6000 * 4000) / (sample.width * sample.height));
+    expect(expected).toBeGreaterThan(5000);
+    expect(host.textContent).toContain(`6000×4000 · ~${formatSize(expected)}`);
+    expect(host.textContent).toContain("küçültülmüş bir örnekten tahmin edildi");
+  });
+
+  it("canlı bölge yalnız boyut ve yüzde metnindedir, bütün bileşende değil", () => {
+    const file = { id: "a11y", name: "foto.png", kind: "image" as const, size: 20000 };
+    act(() => root.render(<QualityPreview file={file} target=".jpg" quality={50} />));
+    act(() => createdImages[0].onload?.());
+    act(() => vi.advanceTimersByTime(PREVIEW_DEBOUNCE_MS));
+
+    expect(host.querySelector(".quality-preview")?.hasAttribute("aria-live")).toBe(false);
+    expect(host.querySelector(".qp-sizes")?.getAttribute("aria-live")).toBe("polite");
+    expect(host.querySelector(".qp-stats .chip")?.getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("dosya değişince eski tahmin (serbest bırakılmış adres) bir daha gösterilmez", () => {
+    const a = { id: "fa", name: "a.png", kind: "image" as const, size: 20000 };
+    const b = { id: "fb", name: "b.png", kind: "image" as const, size: 20000 };
+    act(() => root.render(<QualityPreview file={a} target=".jpg" quality={50} />));
+    act(() => createdImages[0].onload?.());
+    act(() => vi.advanceTimersByTime(PREVIEW_DEBOUNCE_MS));
+    expect(host.querySelector('img[src="blob:preview-1"]')).not.toBeNull();
+
+    // A → B (B henüz yüklenmedi) → A: A'nın adresi serbest bırakıldı, yeniden kodlanana kadar gösterilmez.
+    act(() => root.render(<QualityPreview file={b} target=".jpg" quality={50} />));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview-1");
+    act(() => root.render(<QualityPreview file={a} target=".jpg" quality={50} />));
+    expect(host.querySelector('img[src="blob:preview-1"]')).toBeNull();
   });
 
   it("resim yükleme veya toBlob hatasında sessizce bilgi notuna düşer", () => {

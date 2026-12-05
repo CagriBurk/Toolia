@@ -5,6 +5,13 @@ import type { FileMeta, Recipe } from "../api";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// jsdom'da <dialog> yöntemleri eksik olabilir.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+}
+
 const jobStartMock = vi.fn();
 const jobResetMock = vi.fn();
 const recipesMock = vi.fn();
@@ -118,7 +125,7 @@ describe("Recipes sayfası", () => {
     deleteRecipeMock.mockReset();
   });
 
-  async function mount(local = true) {
+  async function mount(local: boolean | null = true) {
     container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -127,7 +134,7 @@ describe("Recipes sayfası", () => {
         <Recipes
           route={{ path: ["receteler"], query: new URLSearchParams() }}
           engines={null}
-          local={local}
+          local={local ?? undefined}
         />,
       );
       await Promise.resolve();
@@ -185,10 +192,22 @@ describe("Recipes sayfası", () => {
     const titles = Array.from(el.querySelectorAll(".recipe-step-title")).map((s) => s.textContent);
     expect(titles[0]).toBe("Sıkıştır");
 
-    // Özel reçeteyi sil.
+    // Özel reçeteyi sil: önce onay sorulur; Vazgeç silmez.
     const delBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Benim reçetem reçetesini sil"]')!;
+    act(() => delBtn.click());
+    expect(deleteRecipeMock).not.toHaveBeenCalled();
+    const dialog = el.querySelector("dialog.modal")!;
+    expect(dialog.textContent).toContain("Reçete silinsin mi?");
+    expect(dialog.textContent).toContain("Benim reçetem");
+    const cancel = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Vazgeç")!;
+    act(() => cancel.click());
+    expect(el.querySelector("dialog.modal")).toBeNull();
+    expect(deleteRecipeMock).not.toHaveBeenCalled();
+
+    act(() => delBtn.click());
+    const confirm = el.querySelector<HTMLButtonElement>("dialog.modal button.danger")!;
     await act(async () => {
-      delBtn.click();
+      confirm.click();
       await Promise.resolve();
     });
     expect(deleteRecipeMock).toHaveBeenCalledWith("ozel-abc123");
@@ -210,6 +229,80 @@ describe("Recipes sayfası", () => {
     });
     expect(saveRecipeMock).toHaveBeenCalledTimes(1);
     expect(el.textContent).toContain("Yeni reçete");
+  });
+
+  it("local verilmezse sunucu yanıtı gelene kadar (ve hata olursa) kaydet/sil gizlidir", async () => {
+    recipesMock.mockRejectedValue(new Error("ağ yok"));
+    const el = await mount(null); // App ayarları henüz gelmedi
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(el.querySelector(".recipe-save-box")).toBeNull();
+    expect(el.querySelector(".recipe-delete")).toBeNull();
+    expect(el.textContent).toContain("Telefon modunda reçete kaydetme ve silme kapalıdır");
+  });
+
+  it("geç gelen reçete listesi kullanıcının değiştirdiği adımları ezmez", async () => {
+    let resolveRecipes!: (v: { recipes: Recipe[]; local: boolean }) => void;
+    recipesMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRecipes = resolve;
+        }),
+    );
+    const el = await mount(true);
+    expect(el.querySelectorAll(".recipe-step").length).toBe(2);
+    const addBtn = Array.from(el.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Adım ekle"),
+    )!;
+    act(() => addBtn.click());
+    expect(el.querySelectorAll(".recipe-step").length).toBe(3);
+
+    await act(async () => {
+      resolveRecipes({ recipes: BUILTIN_RECIPES, local: true });
+      await Promise.resolve();
+    });
+    expect(el.textContent).toContain("Arşiv belgesi");
+    expect(el.querySelectorAll(".recipe-step").length).toBe(3);
+  });
+
+  it("sayı alanı yazarken ham metni korur, odaktan çıkınca sınıra çeker", async () => {
+    const el = await mount(true);
+    const watermarkSelect = Array.from(el.querySelectorAll<HTMLSelectElement>("select")).find((s) =>
+      Array.from(s.options).some((o) => o.value === "watermark"),
+    )!;
+    const selSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+    act(() => {
+      selSetter.call(watermarkSelect, "watermark");
+      watermarkSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const addBtn = Array.from(el.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Adım ekle"),
+    )!;
+    act(() => addBtn.click());
+
+    const opacity = Array.from(el.querySelectorAll<HTMLLabelElement>("label.field"))
+      .find((l) => l.textContent?.includes("Opaklık"))!
+      .querySelector<HTMLInputElement>("input")!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const type = (v: string) =>
+      act(() => {
+        setter.call(opacity, v);
+        opacity.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+    // "0" aralık dışı (en az 0,05) ama yazarken 0,05'e atlamaz.
+    type("0");
+    expect(opacity.value).toBe("0");
+    type("0.5");
+    expect(opacity.value).toBe("0.5");
+    type("7");
+    expect(opacity.value).toBe("7");
+    act(() => {
+      opacity.focus();
+      opacity.blur();
+    });
+    expect(opacity.value).toBe("1");
   });
 
   it("telefon modunda (local=false) kaydetme ve silme denetimlerini gizler", async () => {

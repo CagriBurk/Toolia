@@ -251,6 +251,7 @@ export default function LayoutTool({ route }: { route: Route }) {
                     <button
                       type="button"
                       className={binding === "sol" ? "on" : undefined}
+                      aria-pressed={binding === "sol"}
                       onClick={() => setBinding("sol")}
                     >
                       {t("Sol")}
@@ -258,6 +259,7 @@ export default function LayoutTool({ route }: { route: Route }) {
                     <button
                       type="button"
                       className={binding === "sag" ? "on" : undefined}
+                      aria-pressed={binding === "sag"}
                       onClick={() => setBinding("sag")}
                     >
                       {t("Sağ")}

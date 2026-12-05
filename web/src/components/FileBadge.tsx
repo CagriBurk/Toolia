@@ -29,13 +29,17 @@ export function fileTypeTone(name: string, kind: FileMeta["kind"]): string {
   return "ft-other";
 }
 
-/** Dosya için gerçek küçük resim URL'si; desteklenmiyorsa veya PDF şifreliyse null. */
+/** Dosya için gerçek küçük resim URL'si; desteklenmiyorsa veya PDF şifreliyse null.
+ * Resimde de aslı (`/raw`) değil sunucunun küçülttüğü kopya istenir: küçük bir PNG 20.000 ×
+ * 20.000 piksele açılıp sekmeyi kilitleyebilir; sunucu piksel sınırını uygular. `peek`: rozet
+ * dosyayı kullanımda saymaz (yoksa yalnız listelemek otomatik temizliği durdururdu). SVG'yi
+ * sunucu çözmez, rozeti gösterilir. */
 export function badgeThumbUrl(file: Pick<FileMeta, "id" | "name" | "kind" | "encrypted">): string | null {
-  if (file.kind === "image" && isBrowserImage(file.name)) {
-    return api.rawUrl(file.id);
+  if (file.kind === "image" && isBrowserImage(file.name) && lowerExt(file.name) !== ".svg") {
+    return api.thumbUrl(file.id, 0, 120, true);
   }
   if (file.kind === "pdf" && !file.encrypted) {
-    return api.thumbUrl(file.id, 0, 120);
+    return api.thumbUrl(file.id, 0, 120, true);
   }
   return null;
 }

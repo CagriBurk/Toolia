@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FileMeta } from "../api";
 import { passwords } from "../passwords";
-import { openPdf, thumbnail } from "../pdf";
+import { holdThumb, openPdf, thumbnail } from "../pdf";
 
 interface Props {
   file: FileMeta;
@@ -54,11 +54,17 @@ export default function PagePreview({ file, page = 0, width = 320, children }: P
         }
       })
       .catch(() => undefined);
+    let release: (() => void) | null = null;
     thumbnail(file, page, width, pw)
-      .then((u) => alive && setSrc(u))
+      .then((u) => {
+        if (!alive) return;
+        release = holdThumb(u); // önbellekten düşse de gösterilirken serbest bırakılmaz
+        setSrc(u);
+      })
       .catch(() => undefined);
     return () => {
       alive = false;
+      release?.();
       try {
         pageObj?.cleanup?.();
       } catch {

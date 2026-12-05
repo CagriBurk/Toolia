@@ -46,5 +46,6 @@
   "{n} uyarı": "{n} warning|{n} warnings",
   "belge": "document",
   "\"{ad}\" eklendi.": "Added \"{ad}\".",
-  "{n} resim eklendi.": "Added {n} image.|Added {n} images."
+  "{n} resim eklendi.": "Added {n} image.|Added {n} images.",
+  "Resim yüklendi ama bu arada başka bir not açıldığı için nota eklenmedi.": "The image was uploaded but not added, because another note was opened in the meantime."
 }

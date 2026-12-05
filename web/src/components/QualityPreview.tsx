@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { api, formatSize, type FileMeta } from "../api";
 import { t } from "../i18n";
+import { lowerExt } from "../tools";
 import { fileType, isBrowserImage } from "./FileBadge";
 
 export type LossyTarget = ".jpg" | ".webp";
 type ViewMode = "side" | "orig" | "out";
 
 export const PREVIEW_DEBOUNCE_MS = 250;
+/** Bundan büyük kaynak tarayıcıda canlı önizlenmez (tam boy tuval sekmeyi kilitler). */
+export const PREVIEW_MAX_PIXELS = 40_000_000;
+/** Kodlanan önizleme en çok bu kadar piksel; büyük çıktıda boyut küçültülmüş örnekten tahmin edilir. */
+export const ENCODE_MAX_PIXELS = 8_000_000;
 
 export interface QualityPreviewProps {
   file: Pick<FileMeta, "id" | "name" | "kind" | "size">;
@@ -47,6 +52,20 @@ export function computePreviewDimensions(
   };
 }
 
+/** Kodlanacak örneğin boyutu: çıktı `maxPixels`'ten büyükse orantılı küçültülür. */
+export function encodeDimensions(
+  width: number,
+  height: number,
+  maxPixels = ENCODE_MAX_PIXELS,
+): { width: number; height: number } {
+  if (width * height <= maxPixels) return { width, height };
+  const ratio = Math.sqrt(maxPixels / (width * height));
+  return {
+    width: Math.max(1, Math.floor(width * ratio)),
+    height: Math.max(1, Math.floor(height * ratio)),
+  };
+}
+
 /** Orijinal ve yaklaşık çıktı boyutu arasındaki yüzde farkını döndürür. */
 export function sizeDelta(originalBytes: number, estimatedBytes: number): SizeDelta {
   if (originalBytes <= 0) return { percent: 0, direction: "same" };
@@ -73,6 +92,8 @@ interface Estimate {
   size: number;
   width: number;
   height: number;
+  /** Boyut, küçültülmüş bir örneğin kodlanmasından tahmin edildi. */
+  sampled: boolean;
 }
 
 /**
@@ -80,9 +101,11 @@ interface Estimate {
  * Tarayıcı `<canvas>` kodlayıcısıyla 250 ms debounce sonrası önizleme ve boyut farkı üretir.
  */
 export default function QualityPreview({ file, target, quality, background, maxSide }: QualityPreviewProps) {
-  const supported = isBrowserImage(file.name);
+  // SVG: doğal boyutu belirsiz/sınırsız, tuvalde tarayıcıya göre farklı çizilir; önizlenmez.
+  const supported = isBrowserImage(file.name) && lowerExt(file.name) !== ".svg";
   const [loaded, setLoaded] = useState<LoadedImage | null>(null);
   const [loadErrorId, setLoadErrorId] = useState<string | null>(null);
+  const [tooLargeId, setTooLargeId] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [encodeErrorKey, setEncodeErrorKey] = useState<string | null>(null);
   const [view, setView] = useState<ViewMode>("side");
@@ -99,12 +122,13 @@ export default function QualityPreview({ file, target, quality, background, maxS
     const img = new Image();
     img.onload = () => {
       if (cancelled) return;
-      setLoaded({
-        fileId: file.id,
-        img,
-        width: img.naturalWidth || img.width || 1,
-        height: img.naturalHeight || img.height || 1,
-      });
+      const width = img.naturalWidth || img.width || 1;
+      const height = img.naturalHeight || img.height || 1;
+      if (width * height > PREVIEW_MAX_PIXELS) {
+        setTooLargeId(file.id);
+        return;
+      }
+      setLoaded({ fileId: file.id, img, width, height });
     };
     img.onerror = () => {
       if (cancelled) return;
@@ -119,6 +143,8 @@ export default function QualityPreview({ file, target, quality, background, maxS
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
       }
+      // Serbest bırakılan adresi taşıyan tahmin kalmasın (A → B → A geçişinde kırık resim).
+      setEstimate(null);
     };
   }, [file.id, rawUrl, supported]);
 
@@ -131,9 +157,12 @@ export default function QualityPreview({ file, target, quality, background, maxS
     const timer = window.setTimeout(() => {
       if (cancelled) return;
       const { width, height } = computePreviewDimensions(currentLoaded.width, currentLoaded.height, maxSide);
+      // Büyük çıktı tam boy kodlanmaz: küçük bir örnek kodlanır, boyut piksel oranıyla tahmin edilir.
+      const sample = encodeDimensions(width, height);
+      const sampled = sample.width !== width || sample.height !== height;
       const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = sample.width;
+      canvas.height = sample.height;
       const ctx = canvas.getContext("2d");
       if (!ctx || typeof canvas.toBlob !== "function") {
         canvas.width = 0;
@@ -143,9 +172,9 @@ export default function QualityPreview({ file, target, quality, background, maxS
       }
       if (fillBg) {
         ctx.fillStyle = fillBg;
-        ctx.fillRect(0, 0, width, height);
+        ctx.fillRect(0, 0, sample.width, sample.height);
       }
-      ctx.drawImage(currentLoaded.img, 0, 0, width, height);
+      ctx.drawImage(currentLoaded.img, 0, 0, sample.width, sample.height);
       canvas.toBlob(
         (blob) => {
           canvas.width = 0;
@@ -167,9 +196,12 @@ export default function QualityPreview({ file, target, quality, background, maxS
             background: fillBg,
             maxSide,
             url,
-            size: blob.size,
+            size: sampled
+              ? Math.round((blob.size * width * height) / (sample.width * sample.height))
+              : blob.size,
             width,
             height,
+            sampled,
           });
         },
         targetMime(target),
@@ -189,6 +221,14 @@ export default function QualityPreview({ file, target, quality, background, maxS
         {t("Bu dosya biçimi ({ext}) tarayıcıda canlı önizlenemez; dönüştürme sunucuda yapılır.", {
           ext: fileType(file.name, file.kind),
         })}
+      </p>
+    );
+  }
+
+  if (tooLargeId === file.id) {
+    return (
+      <p className="quality-preview-note muted small">
+        {t("Resim canlı önizleme için çok büyük; dönüştürme sunucuda normal çalışır.")}
       </p>
     );
   }
@@ -216,11 +256,11 @@ export default function QualityPreview({ file, target, quality, background, maxS
     (activeEstimate.width !== currentLoaded.width || activeEstimate.height !== currentLoaded.height);
 
   return (
-    <div className="quality-preview" aria-live="polite">
+    <div className="quality-preview">
       <div className="qp-head">
         <div className="qp-stats">
           <span className="qp-title">{t("Canlı önizleme")}</span>
-          <span className="qp-sizes">
+          <span className="qp-sizes" aria-live="polite" aria-atomic="true">
             <span className="muted">{formatSize(file.size)}</span>
             <span className="qp-arrow" aria-hidden="true">→</span>
             <strong>{activeEstimate ? `~${formatSize(activeEstimate.size)}` : t("Hesaplanıyor…")}</strong>
@@ -232,6 +272,7 @@ export default function QualityPreview({ file, target, quality, background, maxS
           )}
           {delta && (
             <span
+              aria-live="polite"
               className={`chip small${
                 delta.direction === "smaller" ? " ok" : delta.direction === "larger" ? " warn" : ""
               }`}
@@ -301,6 +342,7 @@ export default function QualityPreview({ file, target, quality, background, maxS
 
       <p className="qp-disclaimer muted small">
         {t("Yaklaşık boyut: tarayıcı kodlayıcısı ile sunucu arasında küçük fark olabilir.")}
+        {activeEstimate?.sampled && ` ${t("Büyük resim: boyut, küçültülmüş bir örnekten tahmin edildi.")}`}
       </p>
     </div>
   );

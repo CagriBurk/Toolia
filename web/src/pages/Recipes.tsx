@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, BookmarkPlus, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
   errorMessage,
@@ -10,6 +10,7 @@ import {
 } from "../api";
 import FilePicker, { FileRow, FilesCard, fileSummary } from "../components/FilePicker";
 import Icon from "../components/Icon";
+import Modal from "../components/Modal";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
@@ -99,7 +100,8 @@ export default function Recipes({
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [apiLocal, setApiLocal] = useState<boolean>(local ?? true);
+  // Sunucu yanıtı gelene kadar telefon modu varsayılır: kaydet/sil denetimleri gizli (K4).
+  const [apiLocal, setApiLocal] = useState<boolean>(local ?? false);
   const [loadingRecipes, setLoadingRecipes] = useState(true);
   const [recipeError, setRecipeError] = useState<string | null>(null);
 
@@ -115,6 +117,9 @@ export default function Recipes({
   const [saveName, setSaveName] = useState("");
   const [saveDesc, setSaveDesc] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<Recipe | null>(null);
+  // Kullanıcı adımlara dokundu (ya da reçete seçti): geç gelen reçete listesi onları ezmez.
+  const touched = useRef(false);
   const job = useJob();
 
   const isLocal = local ?? apiLocal;
@@ -144,7 +149,7 @@ export default function Recipes({
         setApiLocal(res.local);
         setRecipeError(null);
         const first = res.recipes.find((r) => r.id === "paylasima-hazirla") ?? res.recipes[0];
-        if (first) {
+        if (first && !touched.current) {
           setSelectedId(first.id);
           setActiveName(first.name);
           setEntries(toEntries(first.steps));
@@ -169,6 +174,7 @@ export default function Recipes({
   const invalidWatermark = steps.some((s) => s.type === "watermark" && !s.text.trim());
 
   const loadRecipe = (recipe: Recipe) => {
+    touched.current = true;
     setSelectedId(recipe.id);
     setActiveName(recipe.name);
     setEntries(toEntries(recipe.steps));
@@ -176,6 +182,7 @@ export default function Recipes({
   };
 
   const markCustom = () => {
+    touched.current = true;
     setSelectedId(null);
     setActiveName(null);
   };
@@ -330,7 +337,7 @@ export default function Recipes({
                           type="button"
                           className="icon-button recipe-delete"
                           aria-label={t("{name} reçetesini sil", { name: r.name })}
-                          onClick={() => void handleDelete(r)}
+                          onClick={() => setDeleting(r)}
                         >
                           <Icon icon={Trash2} size={15} />
                         </button>
@@ -483,7 +490,77 @@ export default function Recipes({
         </aside>
       </div>
       {unlock.locked && <PasswordDialog file={unlock.locked} onDone={unlock.onDone} />}
+      {deleting && (
+        <Modal title={t("Reçete silinsin mi?")} onClose={() => setDeleting(null)}>
+          <p>
+            <strong className="break">{deleting.name}</strong> {t("kalıcı olarak silinecek; geri alınamaz.")}
+          </p>
+          <div className="modal-actions">
+            <button type="button" data-autofocus onClick={() => setDeleting(null)}>
+              {t("Vazgeç")}
+            </button>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                const target = deleting;
+                setDeleting(null);
+                void handleDelete(target);
+              }}
+            >
+              <Icon icon={Trash2} size={17} />
+              {t("Sil")}
+            </button>
+          </div>
+        </Modal>
+      )}
     </>
+  );
+}
+
+/** Sayı alanı: yazarken ham metin korunur (ör. "0," ya da boş), aralık dışı değer odaktan çıkınca
+ * sınıra çekilir. Her tuşta sınırlamak "0.5" yazmayı ("0" → 0,05) imkânsız kılıyordu. */
+function NumberInput({
+  value,
+  min,
+  max,
+  step,
+  integer = false,
+  onCommit,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  integer?: boolean;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const parse = (raw: string) => {
+    const v = integer ? Number.parseInt(raw, 10) : Number(raw.replace(",", "."));
+    return raw.trim() === "" || Number.isNaN(v) ? null : v;
+  };
+  return (
+    <input
+      className="input"
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const v = parse(raw);
+        if (v !== null && v >= min && v <= max) onCommit(v);
+      }}
+      onBlur={() => {
+        if (draft === null) return;
+        const v = parse(draft);
+        if (v !== null) onCommit(Math.min(max, Math.max(min, v)));
+        setDraft(null);
+      }}
+    />
   );
 }
 
@@ -558,32 +635,22 @@ function StepParams({
           </label>
           <label className="field">
             <span>{t("Opaklık")}</span>
-            <input
-              className="input"
-              type="number"
+            <NumberInput
               min={0.05}
               max={1}
               step={0.05}
               value={step.opacity}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) onChange({ ...step, opacity: Math.min(1, Math.max(0.05, v)) });
-              }}
+              onCommit={(v) => onChange({ ...step, opacity: v })}
             />
           </label>
           <label className="field">
             <span>{t("Açı (°)")}</span>
-            <input
-              className="input"
-              type="number"
+            <NumberInput
               min={-180}
               max={180}
               step={5}
               value={step.angle}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) onChange({ ...step, angle: Math.min(180, Math.max(-180, v)) });
-              }}
+              onCommit={(v) => onChange({ ...step, angle: v })}
             />
           </label>
         </div>
@@ -607,16 +674,12 @@ function StepParams({
           </label>
           <label className="field">
             <span>{t("Başlangıç")}</span>
-            <input
-              className="input"
-              type="number"
+            <NumberInput
+              integer
               min={0}
               max={1000000}
               value={step.start}
-              onChange={(e) => {
-                const v = Number.parseInt(e.target.value, 10);
-                if (!Number.isNaN(v)) onChange({ ...step, start: Math.max(0, v) });
-              }}
+              onCommit={(v) => onChange({ ...step, start: v })}
             />
           </label>
           <label className="check recipe-step-check">

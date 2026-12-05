@@ -90,7 +90,14 @@ describe("LayoutTool Kitapçık sekmesi", () => {
       (b) => b.textContent?.trim() === "Sağ",
     );
     expect(sagBtn).toBeTruthy();
+    expect(sagBtn!.getAttribute("aria-pressed")).toBe("false");
     act(() => sagBtn!.click());
+    // Seçili yön ekran okuyucuya da bildirilir.
+    expect(sagBtn!.getAttribute("aria-pressed")).toBe("true");
+    const solBtn = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="group"] button')).find(
+      (b) => b.textContent?.trim() === "Sol",
+    );
+    expect(solBtn!.getAttribute("aria-pressed")).toBe("false");
 
     const borderCheckbox = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(borderCheckbox.checked).toBe(false);

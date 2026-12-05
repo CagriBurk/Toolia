@@ -1,5 +1,6 @@
 import { useCallback, useRef } from "react";
 import { useUpload } from "./hooks";
+import { t } from "./i18n";
 import { homeRoute } from "./pages/Home";
 import { navigate } from "./router";
 import { toast } from "./toast";
@@ -33,13 +34,34 @@ export function isImageFile(file: File): boolean {
   return file.type.startsWith("image/") || IMAGE_EXT_RE.test(file.name);
 }
 
-/** Yerel tarih-saati `YYYYMMDD-HHMMSS` biçimine çevirir. */
+/** Yerel tarih-saati `YYYYMMDD-HHMMSS-mmm` biçimine çevirir. Milisaniye de var: aynı saniyede
+ * yapıştırılan iki ekran görüntüsü aynı adı alıp birbirinin yerine geçiyordu. */
 export function formatPasteStamp(date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const pad = (n: number, width = 2) => String(n).padStart(width, "0");
   return (
     `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
-    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}` +
+    `-${pad(date.getMilliseconds(), 3)}`
   );
+}
+
+/** `![[ad]]` gömmesinde sözdizimini bozan karakterler (Obsidian bağlantısı): `[` `]` `|` `#` `^`,
+ * satır sonu ve denetim karakterleri `-` olur. Boş kalırsa `resim`. */
+export function wikiSafeName(name: string): string {
+  // eslint-disable-next-line no-control-regex
+  const cleaned = name.replace(/[[\]|#^\u0000-\u001f\u007f]+/g, "-").trim();
+  return cleaned && !/^[-.]+$/.test(cleaned) ? cleaned : "resim";
+}
+
+/** Panoda metin de var mı? Excel / OneNote metnin yanına bir PNG de koyar; o zaman yapıştırma
+ * metindir, resim yüklemesi değil. */
+export function clipboardHasText(data: DataTransfer | null | undefined): boolean {
+  if (!data || typeof data.getData !== "function") return false;
+  try {
+    return data.getData("text/plain").trim() !== "";
+  } catch {
+    return false;
+  }
 }
 
 /** Panodan gelen isimsiz ekran görüntüsünü (`image.png` / boş ad) zaman damgalı adla yeniden adlandırır. */
@@ -57,9 +79,10 @@ export function normalizePastedFile(file: File, now = new Date(), index = 0): Fi
   return new File([file], nextName, { type: file.type, lastModified: file.lastModified });
 }
 
-/** `ClipboardEvent.clipboardData` içindeki dosyaları çıkarır ve adsız ekran görüntülerini adlandırır. */
+/** `ClipboardEvent.clipboardData` içindeki dosyaları çıkarır ve adsız ekran görüntülerini adlandırır.
+ * Panoda metin de varsa boş döner: yapıştırma metin olarak işlenir. */
 export function filesFromClipboard(data: DataTransfer | null | undefined, now = new Date()): File[] {
-  if (!data) return [];
+  if (!data || clipboardHasText(data)) return [];
   const raw: File[] = [];
   if (data.items && data.items.length > 0) {
     for (const item of Array.from(data.items)) {
@@ -82,7 +105,11 @@ export function useIncomingFiles() {
 
   const receive = useCallback(
     async (files: File[]): Promise<boolean> => {
-      if (!files.length || busyRef.current) return false;
+      if (!files.length) return false;
+      if (busyRef.current) {
+        toast.info(t("Önceki dosyalar hâlâ yükleniyor; bitince yeniden dene."));
+        return false;
+      }
       busyRef.current = true;
       try {
         const metas = await upload(files);

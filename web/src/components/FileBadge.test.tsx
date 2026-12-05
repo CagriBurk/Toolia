@@ -63,11 +63,17 @@ describe("FileBadge yardımcıları ve api.thumbUrl", () => {
     expect(api.thumbUrl("f1")).toBe("/api/files/f1/thumb/0?w=120");
     expect(api.thumbUrl("f1", 2, 240)).toBe("/api/files/f1/thumb/2?w=240");
 
-    expect(badgeThumbUrl(makeFile({ id: "i1", name: "foto.jpg", kind: "image" }))).toBe("/api/files/i1/raw");
+    expect(api.thumbUrl("f1", 0, 120, true)).toBe("/api/files/f1/thumb/0?w=120&peek=1");
+
+    // Resimde de aslı değil sunucunun küçülttüğü kopya; rozet dosyayı kullanımda saymaz (peek).
+    expect(badgeThumbUrl(makeFile({ id: "i1", name: "foto.jpg", kind: "image" }))).toBe(
+      "/api/files/i1/thumb/0?w=120&peek=1",
+    );
+    expect(badgeThumbUrl(makeFile({ id: "s1", name: "cizim.svg", kind: "image" }))).toBeNull();
     expect(badgeThumbUrl(makeFile({ id: "i2", name: "telefon.heic", kind: "image" }))).toBeNull();
     expect(badgeThumbUrl(makeFile({ id: "i3", name: "tarama.tiff", kind: "image" }))).toBeNull();
     expect(badgeThumbUrl(makeFile({ id: "p1", name: "rapor.pdf", kind: "pdf", encrypted: false }))).toBe(
-      "/api/files/p1/thumb/0?w=120",
+      "/api/files/p1/thumb/0?w=120&peek=1",
     );
     expect(badgeThumbUrl(makeFile({ id: "p2", name: "gizli.pdf", kind: "pdf", encrypted: true }))).toBeNull();
     expect(badgeThumbUrl(makeFile({ id: "d1", name: "not.docx", kind: "office" }))).toBeNull();
@@ -91,7 +97,7 @@ describe("FileBadge bileşeni", () => {
 
     const img = host.querySelector("img");
     expect(img).not.toBeNull();
-    expect(img!.getAttribute("src")).toBe("/api/files/img1/raw");
+    expect(img!.getAttribute("src")).toBe("/api/files/img1/thumb/0?w=120&peek=1");
     expect(img!.getAttribute("loading")).toBe("lazy");
     expect(img!.getAttribute("alt")).toBe("");
 
@@ -111,7 +117,7 @@ describe("FileBadge bileşeni", () => {
     act(() => root.render(<FileBadge file={file} />));
 
     const img = host.querySelector("img");
-    expect(img?.getAttribute("src")).toBe("/api/files/pdf1/thumb/0?w=120");
+    expect(img?.getAttribute("src")).toBe("/api/files/pdf1/thumb/0?w=120&peek=1");
     expect(img?.getAttribute("loading")).toBe("lazy");
 
     act(() => {

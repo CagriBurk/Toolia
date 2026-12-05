@@ -111,6 +111,11 @@ export function openPdf(ref: PdfRef, password?: string): Promise<PDFDocumentProx
 }
 
 const thumbs = new Map<string, Promise<string>>();
+// Ekranda bir <img>'in kullandığı küçük resim adresleri (adres → kullanan sayısı). Önbellekten
+// düşen adres kullanılıyorsa hemen değil, son kullanan bırakınca serbest bırakılır: 300+ sayfalık
+// PDF'te önbellek (MAX_THUMBS) dolup taşınca görünen küçük resimler kırılıyordu.
+const holds = new Map<string, number>();
+const orphaned = new Set<string>();
 
 function revokeUrl(url: string): void {
   if (url.startsWith("blob:") && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
@@ -118,8 +123,31 @@ function revokeUrl(url: string): void {
   }
 }
 
+/** Önbellekten düşen küçük resim: kullanan yoksa hemen, varsa son `release`'te serbest bırakılır. */
 function revokeThumb(p: Promise<string>): void {
-  void p.then(revokeUrl).catch(() => undefined);
+  void p
+    .then((url) => {
+      if (holds.has(url)) orphaned.add(url);
+      else revokeUrl(url);
+    })
+    .catch(() => undefined);
+}
+
+/** Küçük resim adresini ekranda kullanmaya başla; dönen fonksiyon bırakır (bir kez çalışır). */
+export function holdThumb(url: string): () => void {
+  holds.set(url, (holds.get(url) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (holds.get(url) ?? 1) - 1;
+    if (left > 0) {
+      holds.set(url, left);
+      return;
+    }
+    holds.delete(url);
+    if (orphaned.delete(url)) revokeUrl(url);
+  };
 }
 
 function canvasToUrl(canvas: HTMLCanvasElement): Promise<string> {
@@ -185,7 +213,8 @@ function slot<T>(fn: () => Promise<T>): Promise<T> {
   });
 }
 
-/** Sayfanın küçük resmi (object URL; jsdom/desteksiz ortamda data URL). Kaynaktaki döndürme pdf.js tarafından uygulanır. */
+/** Sayfanın küçük resmi (object URL; jsdom/desteksiz ortamda data URL). Kaynaktaki döndürme pdf.js tarafından uygulanır.
+ * Adresi bir <img>'de gösteren bileşen `holdThumb` ile tutar ve kaldırılınca bırakır. */
 export function thumbnail(ref: PdfRef, pageIndex: number, width: number, password?: string): Promise<string> {
   const key = `${refKey(ref)}#${pageIndex}w${width}`;
   const existing = thumbs.get(key);

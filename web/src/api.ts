@@ -256,7 +256,10 @@ export const api = {
     request<{ ok: boolean; page_count: number }>(`/api/files/${id}/password`, json({ password })),
 
   rawUrl: (id: string, version?: number) => `/api/files/${id}/raw${version ? `?v=${version}` : ""}`,
-  thumbUrl: (id: string, page = 0, w = 120) => `/api/files/${id}/thumb/${page}?w=${w}`,
+  /** Küçük resim (PDF sayfası ya da küçültülmüş resim). `peek`: dosya listesi rozetleri içindir,
+   * sunucu dosyayı kullanımda saymaz (otomatik temizlik yalnız listelendi diye ertelenmesin). */
+  thumbUrl: (id: string, page = 0, w = 120, peek = false) =>
+    `/api/files/${id}/thumb/${page}?w=${w}${peek ? "&peek=1" : ""}`,
   downloadUrl: (id: string, version?: number) => `/api/files/${id}/download${version ? `?v=${version}` : ""}`,
   zipUrl: (ids: string[], name = "dosyalar") =>
     `/api/zip?ids=${ids.join(",")}&name=${encodeURIComponent(name)}`,

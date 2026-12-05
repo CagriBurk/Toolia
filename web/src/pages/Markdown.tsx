@@ -26,7 +26,7 @@ import PageHeader from "../components/PageHeader";
 import PreviewFrame from "../components/PreviewFrame";
 import SnippetMenu, { type InsertableSnippet, type SnippetSource } from "../components/SnippetMenu";
 import { useJob, useKeepAlive, useUpload } from "../hooks";
-import { filesFromClipboard, isImageFile } from "../incoming";
+import { filesFromClipboard, isImageFile, wikiSafeName } from "../incoming";
 import { drafts, draftKey, formatDraftTime, type Draft } from "../drafts";
 import { createSequencer } from "../mdpreview";
 import { idsFrom, LEAVE_MESSAGE, useLeaveGuard, type Route } from "../router";
@@ -97,6 +97,8 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
   const previewSeq = useRef(createSequencer());
   const builtText = useRef<string | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  // Her not açılışında artar: yükleme sürerken başka not açıldıysa bağlantı oraya eklenmez.
+  const noteSession = useRef(0);
   const browserMissing = engines?.engines.find((e) => e.key === "browser")?.ok === false;
   const dirty = text !== null && saved !== null && text !== saved;
   const key = draftKey(mdFile?.id);
@@ -107,6 +109,7 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
 
   /** Not açıldı: metin ve (varsa) bu not için kalmış taslak. */
   const opened = (meta: FileMeta | null, body: string, note: string | null) => {
+    noteSession.current++;
     setMdFile(meta);
     setText(body);
     setSaved(body);
@@ -245,22 +248,35 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
     setText(fullNext);
   };
 
-  /** Metin alanına panodan resim yapıştırıldığında ek olarak yükler ve imlece `![[<ad>]]` ekler. */
+  /** Metin alanına panodan resim yapıştırıldığında ek olarak yükler ve imlece `![[<ad>]]` ekler.
+   * Panoda metin de varsa (Excel, OneNote) karışmaz: `filesFromClipboard` boş döner. */
   const onEditorPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const images = filesFromClipboard(e.clipboardData).filter(isImageFile);
+    const images = filesFromClipboard(e.clipboardData)
+      .filter(isImageFile)
+      // `![[ad]]` sözdizimini bozan karakterler (`]]`, `|`, `#`, `^`, satır sonu) addan atılır.
+      .map((f) => {
+        const safe = wikiSafeName(f.name);
+        return safe === f.name ? f : new File([f], safe, { type: f.type, lastModified: f.lastModified });
+      });
     if (!images.length || text === null) return;
     e.preventDefault();
+    const session = noteSession.current;
     const el = editorRef.current;
     const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? text.length;
     const metas = await upload(images);
     const uploadedImages = metas.filter((m) => m.kind === "image");
     if (!uploadedImages.length) return;
+    if (session !== noteSession.current) {
+      // Yükleme sürerken başka bir not açıldı: bağlantı o nota eklenmez.
+      toast.info(t("Resim yüklendi ama bu arada başka bir not açıldığı için nota eklenmedi."));
+      return;
+    }
     setAttachments((prev) => {
       const names = new Set(uploadedImages.map((u) => u.name));
       return [...prev.filter((x) => !names.has(x.name)), ...uploadedImages];
     });
-    const snippet = uploadedImages.map((m) => `![[${m.name}]]`).join("\n");
+    const snippet = uploadedImages.map((m) => `![[${wikiSafeName(m.name)}]]`).join("\n");
     const curEl = editorRef.current;
     const current = curEl?.value ?? text;
     const safeStart = curEl ? curEl.selectionStart : Math.min(start, current.length);

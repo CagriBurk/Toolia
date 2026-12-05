@@ -86,5 +86,6 @@
   "{tool} sık kullanılanlara ekle": "Add {tool} to favorites",
   "Sık kullanılanlardan çıkar": "Remove from favorites",
   "Sık kullanılanlara ekle": "Add to favorites",
-  "Dosyaların bu bilgisayarda kalır · kayıt yok, reklam yok": "Your files stay on this computer · no sign-up, no ads"
+  "Dosyaların bu bilgisayarda kalır · kayıt yok, reklam yok": "Your files stay on this computer · no sign-up, no ads",
+  "Önceki dosyalar hâlâ yükleniyor; bitince yeniden dene.": "The previous files are still uploading; try again when they're done."
 }

@@ -86,5 +86,7 @@
   "Orijinal resim": "Original image",
   "Dönüştürülmüş önizleme": "Converted preview",
   "Yaklaşık {fmt}": "Approx. {fmt}",
-  "Yaklaşık boyut: tarayıcı kodlayıcısı ile sunucu arasında küçük fark olabilir.": "Approximate size: there may be a small difference between the browser encoder and the server."
+  "Yaklaşık boyut: tarayıcı kodlayıcısı ile sunucu arasında küçük fark olabilir.": "Approximate size: there may be a small difference between the browser encoder and the server.",
+  "Resim canlı önizleme için çok büyük; dönüştürme sunucuda normal çalışır.": "The image is too large for a live preview; conversion still runs normally on the server.",
+  "Büyük resim: boyut, küçültülmüş bir örnekten tahmin edildi.": "Large image: the size was estimated from a downscaled sample."
 }
