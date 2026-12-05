@@ -2,7 +2,28 @@
 
 ## Yayımlanmamış
 
+### Yeni
+- **PDF → Markdown:** PDF'i başlıkları, listeleri, tabloları ve kod bloklarıyla Markdown'a
+  çevirir; görseller varsa notla birlikte bir `.zip` paketine konur. İki sütunlu sayfalar
+  sütun sütun okunur, cümle içindeki "1914." gibi sayılar liste sanılmaz. Komut satırında
+  `toolia pdf-md`.
+- **İş akışı reçeteleri:** OCR, sıkıştırma, meta veri temizliği, onarım, filigran, sayfa
+  numarası, sayfa başına birden çok sayfa ve kitapçık adımlarını sırayla tek seferde uygular.
+  Hazır reçeteler var; kendi reçeteni kaydedebilirsin (telefondan yalnız hazır reçeteler).
+- **Markdown'da Obsidian notları:** başka notu ya da bir bölümünü gömme (`![[not]]`,
+  `![[not#Başlık]]`, `![[#Başlık]]`), başlık bağlantıları ve internetsiz çizilen Mermaid
+  diyagramları (akış, sıra, pasta, durum). Baskıda kısa bilgi kutuları sayfa arasında
+  bölünmez, küçük tablolar sayfaya yayılmaz.
+- **Dönüştürmede yeniden boyutlandırma:** resimlerin uzun kenarı en çok N piksele indirilir;
+  zaten küçük olan resim yeniden kodlanmaz (kalite kaybı olmaz).
+- **Kitapçık dizilimi** ve LaTeX'te çevrimdışı derleme ile hata satırının çevresinin
+  gösterilmesi.
+- Dosya listesinde PDF ve resimlerin küçük resimleri, resim kalitesini seçerken canlı
+  önizleme, Ctrl+V ile dosya ya da resim yapıştırma ve iş panelinde "Devam et" menüsü.
+
 ### Düzeltmeler
+- Markdown önizlemesi yazarken her değişiklikte baştan yükleniyordu; artık yerinde güncellenip
+  kaydırma konumunu koruyor.
 - Linux'ta LuaLaTeX ile derleme ve nomencl sözlüğü yeniden çalışıyor (güvenlik sertleştirmesi
   onları bozmuştu).
 - Kurulum klasörünün yolunda Windows'un dil ayarında olmayan harfler (ör. İngilizce Windows'ta
@@ -10,6 +31,19 @@
   oluşmuyordu.
 
 ### Güvenlik
+- Yeni özellikler güvenlik kurallarına göre gözden geçirildi. PDF → Markdown'da dev ya da
+  bomba görseller, binlerce görsel, aşırı metin ve tablo tuzağı kurulmuş sayfalar bilgisayarı
+  yormuyor; dönüşümün süre sınırı var; PDF'teki yazı nota resim etiketi, not gömme ya da formül
+  olarak geçemiyor. Markdown'da bir not, binlerce gömmeyle ya da çok uzun bir başlık veya
+  diyagram satırıyla sunucuyu kilitleyemiyor; gömme ağ yoluna dokunmuyor, not klasörü ve
+  kasanın dışına çıkmıyor.
+- LaTeX hata günlüğündeki ağ yolları artık açılmıyor (Windows parola özetini sızdırabilirdi);
+  çevrimdışı modda MiKTeX'in yardımcı araçları da paket indirmeye kalkmıyor; hata satırı
+  gösterimi proje dışındaki dosyayı okumuyor.
+- Dev bir resim dosya listesinde tarayıcıyı kilitlemiyor (küçük resmi bilgisayar üretiyor);
+  listeyi açmak dosyaları otomatik temizlikten korumuyor. Silinemeyip kalan geçici klasörler
+  (şifresi çözülmüş kopya içerebilir) bir gün sonra temizleniyor; bağ (link) olan bir çıktı
+  dosyası depoya alınmıyor.
 - Kritik: başkasından gelen bir LaTeX projesine konmuş bir program, XeLaTeX derlemesi sırasında
   çalışabiliyordu. XeLaTeX artık şekilleri yalnız Toolia'nın güncel Ghostscript'iyle çeviriyor
   ve içinde program dosyası bulunan klasör derlenmiyor.
