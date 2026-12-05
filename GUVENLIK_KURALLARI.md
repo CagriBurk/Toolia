@@ -250,8 +250,6 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
 - **L-07 (kalan):** TeX Live'da (Linux) xdvipdfmx şablonu kabuktan geçer; dosya adı tek
   tırnakla korunuyor (TeX Live'ın kendi şablonu gibi), adında `'` olan EPS'de kaçış mümkün.
   MiKTeX'in kendi `mgs.exe`'si (9.25) artık çağrılmıyor ama diskte duruyor.
-- **M-06 (kalan):** geliştirici kurulumundaki masaüstü kısayolu `%*` geçiren `baslat.bat`'ı
-  hedefliyor.
 - **D-01 (kalan):** taslakların `localStorage`'da düz metin durması (ortak tarayıcı profili;
   çözüm biçimi kullanıcı kararı). Bu bilgisayarın kendi kullanıcısına giden iletilerde yol
   kalıyor (kendi dosyası, bilerek).

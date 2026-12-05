@@ -107,6 +107,19 @@ def test_k2_no_values_built_into_shell_command_lines():
         "değişkeniyle ya da ayrı argümanla geçer (GUVENLIK_KURALLARI.md, K2).")
 
 
+def test_k2_batch_files_never_expand_arguments():
+    """cmd.exe `%*` / `%1` değerini satıra metin olarak açar: kısayola sürüklenen `a&calc.pdf`
+    komut çalıştırır (M-06). Depodaki toplu iş dosyaları argüman almaz; `%~dp0` (betiğin kendi
+    klasörü) serbesttir."""
+    bad = []
+    for path in sorted([*ROOT.glob("*.bat"), *ROOT.glob("*.cmd"), *ROOT.glob("paket/**/*.cmd"),
+                        *ROOT.glob("kurulum/**/*.bat"), *ROOT.glob("kurulum/**/*.cmd")]):
+        for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"%\*|%~?[1-9]|%~[a-z]*[1-9]", line):
+                bad.append(f"{path.relative_to(ROOT)}:{no}")
+    assert not bad, f"Toplu iş dosyası argüman genişletiyor: {bad} (K2, M-06)"
+
+
 # Elle tırnak kaçışının bilinçli istisnaları: (modül, fonksiyon) → gerekçe.
 HAND_ESCAPE_ALLOWED = {
     ("src/toolia/kurulum.py", "_desktop_exec_quote"):
