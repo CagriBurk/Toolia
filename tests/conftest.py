@@ -12,6 +12,31 @@ def pytest_configure(config) -> None:
         "markers", "gercek_soket: süreç sahibi denetimi taklit edilmez (gerçek soket açan test)")
 
 
+_REAL_LOCALAPPDATA = os.environ.get("LOCALAPPDATA")
+
+
+@pytest.fixture(scope="session")
+def _test_data_base(tmp_path_factory) -> Path:
+    return tmp_path_factory.mktemp("veri-tabani")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_data_dir(monkeypatch, _test_data_base):
+    """Testler gerçek veri klasörüne (belgeler, ayarlar, imzalar) dokunamaz: varsayılan veri
+    klasörü oturumun geçici klasörüdür. `LOCALAPPDATA` değiştirilmez (MiKTeX ve motor tespiti
+    ona bakar); yalnız Toolia'nın veri tabanı yamalanır. Test `LOCALAPPDATA`'yı kendisi başka bir
+    yere çevirirse o geçerlidir (kurulum testleri)."""
+    from toolia import settings
+
+    def data_base() -> Path:
+        current = os.environ.get("LOCALAPPDATA")
+        if current and current != _REAL_LOCALAPPDATA:
+            return Path(current)
+        return _test_data_base
+
+    monkeypatch.setattr(settings, "_data_base", data_base)
+
+
 @pytest.fixture(autouse=True)
 def _loopback_peer(request, monkeypatch):
     """TestClient gerçek soket açmaz: `client=("127.0.0.1", 5000)` bağlantı tablosunda yoktur ve

@@ -61,6 +61,8 @@ jobs:
       # Tesseract ve Ghostscript kurulu değil: onları isteyen testler atlanır.
       - name: Testler
         run: uv run python -m pytest --tb=short -rs
+        env:
+          TOOLIA_E2E_ZORUNLU: "1"  # tarayıcı/arayüz yoksa e2e atlanmaz, düşer
 
   # Bilinen açık taraması (GUVENLIK_PLANI.md, adım 6): Python bağımlılıkları (kilit dosyasından)
   # ve arayüzün pakete giren çalışma bağımlılıkları. Yeni bir açık yayımlanınca bu iş kırmızı
@@ -118,6 +120,8 @@ jobs:
 
       - name: Testler
         run: uv run python -m pytest --tb=short -rs
+        env:
+          TOOLIA_E2E_ZORUNLU: "1"  # tarayıcı/arayüz yoksa e2e atlanmaz, düşer
 
   # LaTeX → PDF: gerçek derleme testleri yalnız TeX kuruluyken koşar; öbür işlerde atlanır.
   # TeX Live dağıtımın paketlerinden (önerilen paketler olmadan: default-jre gibi ağır
