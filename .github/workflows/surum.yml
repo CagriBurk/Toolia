@@ -1,0 +1,80 @@
+name: Sürüm
+
+# `vX.Y.Z` etiketi gönderilince: Linux paketini üretir ve dener, kaynak kanıtını (build
+# provenance) imzalar, CHANGELOG bölümüyle TASLAK Release açıp Linux paketini yükler. Tam Windows
+# paketi (Tesseract + Ghostscript) yerelde `paket/derle.py` ile üretilip aynı taslağa eklenir;
+# Release sitede "Publish" ile yayımlanır. Eylemler commit SHA'sına sabit (K11).
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-paketi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write       # taslak Release ve varlık yükleme
+      id-token: write       # kaynak kanıtı imzası (Sigstore)
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Etiket sürümle tutuyor mu
+        run: |
+          VERSION="$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          test "v$VERSION" = "$GITHUB_REF_NAME" || { echo "Etiket $GITHUB_REF_NAME, pyproject $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Arayüzü derle
+        run: |
+          npm --prefix web ci --no-fund --no-audit
+          npm --prefix web run build
+
+      - name: Linux paketini üret ve dene
+        run: uv run python paket/derle.py --linux
+
+      - name: Kurulum denemesi (geçici HOME)
+        run: |
+          TMPHOME="$(mktemp -d)"; WORK="$(mktemp -d)"
+          tar -xzf "build/Toolia-$VERSION-linux-x86_64.tar.gz" -C "$WORK"
+          PKG="$(find "$WORK" -maxdepth 1 -type d -name 'Toolia-*' | head -n 1)"
+          HOME="$TMPHOME" DISPLAY="" WAYLAND_DISPLAY="" TOOLIA_KURULUM_BEKLEME=0 \
+            TOOLIA_KURULUM_MOTOR_SORMA=0 "$PKG/kur.sh"
+          HOME="$TMPHOME" "$TMPHOME/.local/bin/toolia" --help >/dev/null
+          rm -rf "$TMPHOME" "$WORK"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: build/Toolia-${{ env.VERSION }}-linux-x86_64.tar.gz
+
+      - name: Taslak Release ve Linux paketi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'EOF' > notlar.md
+          import os
+          v = os.environ["VERSION"]
+          log = open("CHANGELOG.md", encoding="utf-8").read()
+          body = log.split(f"## {v} — ", 1)[1].split("\n## ", 1)[0].split("\n", 1)[1].strip()
+          print(body + "\n\n### Kurulum\n"
+                f"- **Windows:** `Toolia-{v}.zip` dosyasını indir, ayıkla, `Kur.cmd`'ye çift tıkla.\n"
+                f"- **Linux:** `Toolia-{v}-linux-x86_64.tar.gz` dosyasını indir, ayıkla, `./kur.sh` çalıştır.\n"
+                "- Her paketin yanında SHA-256 özeti var.")
+          EOF
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --title "Toolia $VERSION" --notes-file notlar.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            "build/Toolia-$VERSION-linux-x86_64.tar.gz" \
+            "build/Toolia-$VERSION-linux-x86_64.tar.gz.sha256"
