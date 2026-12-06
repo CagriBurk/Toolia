@@ -300,7 +300,8 @@ export default function JobPanel({ job, error, zipName, summary }: Props) {
         </div>
       )}
       {job.error && <p className="error-text">{job.error}</p>}
-      {job.error?.includes("bozuk olabilir") && typeof job.request.file === "string" && (
+      {(job.error_code === "BROKEN_PDF" || job.error?.includes("bozuk olabilir")) &&
+        typeof job.request.file === "string" && (
         <button
           type="button"
           className="job-repair"

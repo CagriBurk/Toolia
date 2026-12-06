@@ -2,7 +2,7 @@
 
 > Kendi bilgisayarında çalışan, kayıt / reklam / bekleme / dosya yükleme sınırı olmayan PDF araç seti.
 > Dosyalar hiçbir zaman internete çıkmaz.
-> Tarih: 2026-11-21 · Durum: Faz 0–7 (v1), ürünleşme A–D, F, G–H ve I (biçim dönüştürme, yeni ad Toolia) tamamlandı; son sürüm 0.12.2 (§10.1); kararlar §10.2
+> Tarih: 2026-12-06 · Durum: Faz 0–7, ürünleşme A–D, F, G–H, I ve güvenlik borçları tamamlandı; sürüm **1.0.0** (§10.1); kararlar §10.2
 
 ---
 
@@ -465,7 +465,7 @@ Doğrulama (bu makinede, SAC açık): paket (257 MB zip, açık 636 MB) indirilm
 - **Dönüşüm testleri**: MD → HTML anlık görüntü (snapshot) testleri; MD → PDF'te formül hatası olmadığı; PDF'in sayfa render'ı referans görüntüyle toleranslı karşılaştırma (görsel regresyon). Office → PDF'te Türkçe metnin çıkarılabildiği. Motor yoksa test atlanır (skip), başarısız sayılmaz.
 - **API testleri**: FastAPI TestClient; güvenlik testleri (yanlış Host, belirteçsiz istek, zip slip, kök dışı yol → reddedilmeli).
 - **Arayüz**: vitest (manifest/geçmiş mantığı), Playwright E2E: yükle → sürükle sırala → kaydet → indir → sayfa sırası doğru.
-- **Komut**: `uv run pytest` tek komutla hepsi; isteğe bağlı GitHub Actions (windows-latest).
+- **Komut**: `uv run pytest` tek komutla hepsi; GitHub Actions (`windows-latest` ve `ubuntu-latest`) her gönderimde pytest, Vitest, ruff, ESLint, `pip-audit`, `npm audit`, CodeQL ve gerçek TeX derleme testlerini çalıştırır (Dependabot haftalık bağımlılık PR'ı açar).
 
 ---
 
@@ -521,7 +521,7 @@ Boyut: **K** küçük · **O** orta · **B** büyük. Her faz sonunda çalışan
 - **Faz B — Sağlamlık** ✅: uzun dosya adında uzantı kaybı; uygulama içi gezinmede kaydedilmemiş iş kaybı; geri al + kaydet sonrası eski küçük resim; bozuk `meta.json`'ın listeyi ve temizliği durdurması; iş kayıtlarındaki not metni ve kayıtların temizlenmemesi; sayfa düzenlemede başlık/yazar/etiket/gömülü dosya kaybı; CSV ve makrolu Office türleri; gerçek iptal ve kuyruk; açık dosyanın temizlikte silinmesi; Windows-1254 notlar; HTML baskısında sonsuz döngüye zaman aşımı.
 - **Faz C — Paket** ✅: hazır arayüz, kurulum programı, uygulama penceresi, gömülü Tesseract + Türkçe paket ve Noto fontları, isteğe bağlı LibreOffice, kodu proje klasörüne bağlayan yerler (`settings.PROJECT_ROOT`, `WEB_DIST`, `fonts`), imzalama, güncelleme.
 - **Faz D — Ürün deneyimi** ✅: düzenlenebilir ayarlar (masaüstünde yeniden başlatma, telefon modu), ilk kullanım akışı, hata sınırı + bildirimler, önizleme kaydırma konumu ve sırasız yanıtlar, işlerde Türkçe adlar, yeniden adlandırma, klasörde göster, klavye ve ekran okuyucu erişilebilirliği, vitest + eslint (CI), AGPL-3.0 LICENSE.
-- **Faz E — Yayın**: gizlilik metni, CHANGELOG, sürümleme (1.0.0), GitHub Releases, tanıtım sayfası. (LICENSE Faz D'de eklendi.)
+- **Faz E — Yayın**: `SECURITY.md` ve `README.md` 1.0.0 için güncellendi; `CHANGELOG`, sürümleme (1.0.0), GitHub Releases, tanıtım sayfası. (LICENSE Faz D'de eklendi.)
 - **Faz F — PDF'ten Office'e ve büyük kağıt** ✅: PDF → Word (`convert/to_word.py`, pdf2docx; sayfa sayfa ilerleme ve iptal), PDF → Excel (`convert/to_excel.py`, PyMuPDF `find_tables` + openpyxl; çizgisiz tablo, sayfalara bölünmüş tabloyu birleştirme, TR/EN sayı biçimi, "=..." hücresi yazı), kağıt boyutları tek kaynak `core/paper.py` (A0–A5, Letter, Legal; arayüz `tools.ts` PAPERS, test denetler), PDF → Resim sınırı A0 @ 300 DPI.
 
 - **Faz I — Biçim dönüştürme** ✅ (0.12.0): tek iş türü `convert`; hedef tablosu tek kaynak `formats.py` (`family_targets`, `convert_targets`, `same_format`; arayüz kopyası `tools.ts`, test denetler). Resim: `convert/image_format.py` (Pillow; EXIF yönü, saydamlık → arka plan rengi, CMYK/16 bit, çok karelide ilk kare + uyarı, ICC/DPI korunur). Office: `convert/office.py` `convert_office_format` (LibreOffice; CSV `;` + UTF-8 BOM, CSV girdisinde ayraç/kodlama sezme, parolalı belge önceden yakalanır, makro kaybı uyarısı). Karışık seçimde zaten hedef biçimdeki dosya olduğu gibi alınır. Giriş noktaları: "Biçim Dönüştür" ekranı, ana sayfada PDF/dönüştür seçimi, İşler'de "Dönüştür…", CLI `donustur`, Gönder → "JPG'ye çevir". Bilinen sınır: CSV'deki ondalık ayırıcı LibreOffice'in yerel ayarından gelir.
@@ -541,20 +541,15 @@ Bu kararlar verilene kadar yapılan, maddede yazılı; hiçbiri ücretli bir şe
    - **Karar (2026-11-07): a) imzasız devam.** Dağıtım genişlerse yeniden bakılır.
    - **.exe kurucu (2026-11-21): şimdilik yok.** İmzasız .exe SAC'ta engellenir (tuzak #52), durumu kötüleştirir. İmza alınırsa: Inno Setup + CI ~1 gün, tahmini boyut 210–240 MB; önce Azure Trusted Signing'in Türkiye'den bireysel alınabildiği doğrulanmalı.
 2. **Lisans** — **Karar (2026-11-07): AGPL-3.0.** `LICENSE` eklendi, `pyproject.toml`'da `AGPL-3.0-only`, pakette `LICENSE.txt`. ("or-later" istenirse yalnızca SPDX ifadesi değişir.)
-3. **Yayın (GitHub Releases)**: son sürüm **0.16.0** (PDF → Markdown, iş akışı reçeteleri, Obsidian not gömme ve Mermaid, kitapçık, yeniden boyutlandırma; kapsamlı güvenlik denetimi, bkz. `GUVENLIK_KURALLARI.md`). Release'e Windows zip'i, Linux tar.gz'si ve ikisinin `.sha256`'sı yüklenir. Önceki: 0.15.0 (LaTeX → PDF ve bağımsız denetimi, bkz. `LATEX_DENETIM_RAPORU.md`), 0.14.0 (İngilizce arayüz, Linux paketi), 0.13.0 (güvenlik sürümü: dokuz adımlık sertleştirme, bkz. `GUVENLIK_PLANI.md`; "Sıcak Atölye" arayüz yenilemesi), 0.12.2 (masaüstü simge önbelleği, keskin görev çubuğu simgesi, başlık çubuğu temayı izler), 0.12.1 (kelebek simgesi; tek kaynak `paket/simge.py`, küçülen paket), 0.12.0 (Faz I: biçim dönüştürme, Gönder → JPG'ye çevir, yeni ad Toolia), 0.11.0 (Faz G–H: yeni arayüz, Sayfa Düzeni ve Yazdırma, Markdown şablonları), 0.10.0 (PDF → Word / Excel, A0), 0.9.1 (arkadaş denemesi sonrası). Her sürümde etiket (`vX.Y.Z`) gönderilir, değişiklikler `CHANGELOG.md`'de; Release taslağı (başlık, açıklama, zip) REST API ile oluşturulur, sitede "Publish" ile yayımlanır (0.12.0'dan beri). Release taslak ya da ön sürüm (pre-release) olmamalı: "Güncellemeleri denetle" `releases/latest`'e sorar, o ikisini görmez. İstenirse CI'a etiketle tetiklenen bir yayın işi eklenebilir (motorsuz paket CI'da üretilebiliyor; OCR'lı tam paket için Tesseract/Ghostscript'in CI'da kurulması gerekir).
+3. **Yayın (GitHub Releases)**: son sürüm **1.0.0** (ilk kararlı tam sürüm: tüm uygulanabilir güvenlik borçlarının kapanışı — G-06, L-05, M-01/02/05, D-01 — altyapı/CodeQL/Dependabot/pyright, `SECURITY.md`). Release'e Windows zip'i, Linux tar.gz'si ve ikisinin `.sha256`'sı yüklenir. Önceki: 0.16.0 (PDF → Markdown, iş akışı reçeteleri, Obsidian not gömme ve Mermaid, kitapçık, yeniden boyutlandırma; kapsamlı güvenlik denetimi, bkz. `GUVENLIK_KURALLARI.md`), 0.15.0 (LaTeX → PDF ve bağımsız denetimi, bkz. `LATEX_DENETIM_RAPORU.md`), 0.14.0 (İngilizce arayüz, Linux paketi), 0.13.0 (güvenlik sürümü: dokuz adımlık sertleştirme, bkz. `GUVENLIK_PLANI.md`; "Sıcak Atölye" arayüz yenilemesi), 0.12.2, 0.12.1, 0.12.0, 0.11.0, 0.10.0, 0.9.1. Her sürümde etiket (`vX.Y.Z`) gönderilir, değişiklikler `CHANGELOG.md`'de; `surum.yml` Linux paketini ve kaynak kanıtını üretip taslak Release açar, tam Windows paketi yerelde `paket/derle.py` ile eklenir, sitede "Publish" ile yayımlanır.
 4. **Ghostscript'i pakette tutmak** (+~40 MB, AGPL): şu an pakette (OCR ve güçlü sıkıştırma için). Alternatif: çıkarıp OCR'ı Ghostscript'siz yapılandırmak (OCRmyPDF sürümüne bağlı, denenmedi).
-5. **1.0.0 sürüm numarası**: şimdilik 0.12.2. 1.0.0'ı arkadaş denemesi sorunsuz geçtikten sonra vermeni öneririm.
+5. **1.0.0 sürüm numarası**: **1.0.0** olarak çıktı (2026-12-06).
 6. **Paket boyutu** — **Karar (2026-11-21): yalnız budama** (`derle.PRUNE`, ~135 MB). Reddedilenler: ağır motorları (OCR ~190 MB, PDF → Word ~160 MB) isteğe bağlı indirmek (2–3 gün; "internetsiz çalışır" vaadine aykırı, yeni hata türleri) ve Playwright'ı söküp Edge'i doğrudan sürmek (90 MB; 3–4 gün, yazdırmadaki ağ yalıtımı ona dayanıyor).
 
 ### Sonraki sürüm adayları
-Form doldurma (AcroForm alanları), iki PDF'i karşılaştırma, not gömme (`![[Not]]`), Pandoc/LaTeX alternatif MD motoru, PDF/A doğrulama, İngilizce arayüz.
-Biçim dönüştürme için önerilip seçilmeyenler: dönüştürürken küçültme (uzun kenar en fazla N px), SVG → PNG (yazdırmadaki ağ yalıtımıyla), sunum → slayt resimleri. Ses/video bilinçli olarak yok.
-Güvenlikte açık kalanlar (2026-11-21 durumu): dışarıdan güvenlik testi yok; CI'da bağımlılık açığı taraması yok (`npm ci --no-audit`, pip-audit yok) ve kod tarayıcı (CodeQL) yok; telefon modu yerel ağda HTTP.
-Arayüz / UX adayları (2026-11-21 `arayuz-revizyon` sonrası, yalnızca `web/src/` ile yapılabilir):
-- **Panodan yapıştırma (`Ctrl+V`):** Ekran görüntüsü (`Win+Shift+S`) veya panodaki resmi doğrudan bırakma alanı/global yapıştırma ile yükleyip `Biçim Dönüştür` veya `Resim → PDF` akışına yönlendirmek.
-- **Gerçek küçük resim önizlemeleri (thumbnails):** `Biçim Dönüştür`, `Resim → PDF` ve `Son dosyalar` listesinde resim dosyalarında yalnız renkli uzantı rozeti yerine dosyanın gerçek minik görsel önizlemesini göstermek.
-- **Çıktıdan iş akışı zincirleme (`JobPanel`):** Tamamlanan çıktılarda mevcut *Düzenle / İçerik ekle* yanına kompakt bir *"Devam et ▾"* menüsü eklemek (PDF için *Sıkıştır, Filigran, Biçim Dönüştür, Güvenlik*; resim çıktısı için *PDF'e çevir, Başka biçime dönüştür*).
-- **Görsel dönüştürmede canlı kalite / boyut önizlemesi:** `Biçim Dönüştür`'de kalite kaydırıcısını oynatırken sonucun görsel farkını ve yaklaşık boyutunu (önce/sonra karşılaştırmalı) dönüştürmeden önce gösterebilmek.
+Form doldurma (AcroForm alanları), iki PDF'i karşılaştırma, Pandoc/LaTeX alternatif MD motoru, PDF/A doğrulama.
+Biçim dönüştürme için önerilip seçilmeyenler: SVG → PNG (yazdırmadaki ağ yalıtımıyla), sunum → slayt resimleri. Ses/video bilinçli olarak yok.
+Güvenlikte açık kalanlar: genel dışarıdan güvenlik testi (LaTeX bağımsız denetimi yapıldı, diğer alanlar için), telefon modu yerel ağda HTTP. (CodeQL, Dependabot, `pip-audit`/`npm audit` CI'da etkin; ayrıntılı bilinen borçlar `GUVENLIK_KURALLARI.md`'de.)
 
 ---
 

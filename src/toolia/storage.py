@@ -25,10 +25,20 @@ from typing import Any, BinaryIO
 
 from toolia import access
 from toolia.core.pdfio import base_name, safe_filename, safe_name_with_ext, split_ext, strip_ext
-from toolia.errors import TooliaError, disk_full_error, is_disk_full
+from toolia.errors import QuotaExceededError, TooliaError, disk_full_error, is_disk_full
 from toolia.formats import KINDS
 
-__all__ = ["KINDS", "FileMeta", "FileStore", "FileNotInStoreError", "Version", "kind_of"]
+__all__ = [
+    "DEVICE_MAX_BYTES",
+    "DEVICE_MAX_FILES",
+    "KINDS",
+    "FileMeta",
+    "FileStore",
+    "FileNotInStoreError",
+    "QuotaExceededError",
+    "Version",
+    "kind_of",
+]
 
 CHUNK = 1024 * 1024
 SCHEMA = 1  # meta.json biçim sürümü; yeni sürüm bilinmeyen alanları yok sayar
@@ -36,11 +46,16 @@ SCHEMA = 1  # meta.json biçim sürümü; yeni sürüm bilinmeyen alanları yok 
 # kimlik alır: bundan sonra cihazın dosyalarını kimse kullanamaz. Son erişimden bu kadar sonra
 # sabitlenmiş olsalar da silinirler, yoksa telefon diski kalıcı doldurabilirdi (M-01).
 DEVICE_FILE_TTL_S = 9 * 3600
+# Eşleşmiş cihaz başına oturum kotası (M-01): yerel kullanıcı (`owner is None`) sınırlanmaz.
+DEVICE_MAX_FILES = 200
+DEVICE_MAX_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 log = logging.getLogger("toolia.storage")
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)  # Windows bağı/junction
 
 
 class FileNotInStoreError(TooliaError):
+    default_code = "FILE_NOT_FOUND"
+
     def __init__(self, file_id: str) -> None:
         super().__init__(f"Dosya bulunamadı (silinmiş olabilir): {file_id}")
 
@@ -50,11 +65,15 @@ class CorruptMetaError(FileNotInStoreError):
 
 
 class FileInUseError(TooliaError):
+    default_code = "FILE_IN_USE"
+
     def __init__(self) -> None:
         super().__init__("Bu dosya şu an çalışan bir işlemde kullanılıyor.")
 
 
 class UploadTooLargeError(TooliaError):
+    default_code = "UPLOAD_TOO_LARGE"
+
     def __init__(self, limit_mb: int) -> None:
         size = f"{limit_mb / 1024:g} GB" if limit_mb >= 1024 else f"{limit_mb} MB"
         super().__init__(f"Dosya çok büyük; dosya başına üst sınır {size} (ayar dosyasında "
@@ -144,11 +163,20 @@ def file_ids_in(value) -> set[str]:
 
 
 class FileStore:
-    def __init__(self, root: Path, max_upload_mb: int = 8192) -> None:
+    def __init__(
+        self,
+        root: Path,
+        max_upload_mb: int = 8192,
+        *,
+        device_max_files: int | None = None,
+        device_max_bytes: int | None = None,
+    ) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.max_bytes = max_upload_mb * 1024 * 1024
         self.max_upload_mb = max_upload_mb
+        self._device_max_files = device_max_files
+        self._device_max_bytes = device_max_bytes
         self._lock = threading.RLock()
         # Temizlik bunlara dokunmaz: işlerin kullandığı (sırada bekleyenler dahil) dosyalar ve
         # arayüzün yakın zamanda açtığı dosyalar (açık sayfa düzenli aralıklarla "dokunur").
@@ -233,11 +261,61 @@ class FileStore:
         with contextlib.suppress(OSError):
             src.unlink(missing_ok=True)
 
+    # --- eşleşmiş cihaz kotası (M-01) ---
+
+    def _quota_limits(self) -> tuple[int, int]:
+        max_files = DEVICE_MAX_FILES if self._device_max_files is None else self._device_max_files
+        max_bytes = DEVICE_MAX_BYTES if self._device_max_bytes is None else self._device_max_bytes
+        return max_files, max_bytes
+
+    def _device_usage_locked(self, owner: str) -> tuple[int, int]:
+        """`self._lock` altında eşleşmiş cihazın dosya sayısını ve toplam baytını sayar."""
+        count = 0
+        total_bytes = 0
+        for d in self.root.iterdir():
+            if not (d / "meta.json").is_file():
+                continue
+            try:
+                meta = self.get(d.name)
+            except TooliaError:
+                continue
+            if meta.owner == owner:
+                count += 1
+                total_bytes += sum(v.size for v in meta.versions)
+        return count, total_bytes
+
+    def _check_device_quota_locked(self, *, add_files: int = 0, add_bytes: int = 0) -> int:
+        """Eşleşmiş cihazın kotasını `self._lock` altında denetler; kalan bayt hakkını döner.
+        Yerel kullanıcı (`owner is None`) sınırlanmaz."""
+        owner = access.current()
+        if owner is None:
+            return self.max_bytes
+        max_files, max_bytes = self._quota_limits()
+        count, used_bytes = self._device_usage_locked(owner)
+        if count + add_files > max_files:
+            raise QuotaExceededError(
+                f"Telefon oturumu en fazla {max_files} dosya saklayabilir. "
+                "Eski dosyalardan bazılarını silip yeniden dene."
+            )
+        if used_bytes + add_bytes > max_bytes:
+            limit_str = (f"{max_bytes / (1024 ** 3):g} GB" if max_bytes >= 1024 ** 3
+                         else f"{max_bytes / (1024 ** 2):g} MB")
+            raise QuotaExceededError(
+                f"Telefon oturumu toplam depolama kotasını aştı (en fazla {limit_str}). "
+                "Eski dosyalardan bazılarını silip yeniden dene."
+            )
+        return max_bytes - used_bytes
+
     # --- dışa açık ---
 
     def add_stream(self, stream: BinaryIO, name: str) -> FileMeta:
         """Yüklemeyi parça parça diske yazar; sınırı aşarsa ya da disk dolarsa yarım dosyayı
         siler."""
+        is_device = access.is_device()
+        remaining = self.max_bytes
+        if is_device:
+            with self._lock:
+                remaining = self._check_device_quota_locked(add_files=1, add_bytes=0)
         meta, path = self._new(name, "upload", None)
         written = 0
         try:
@@ -246,8 +324,21 @@ class FileStore:
                     written += len(chunk)
                     if written > self.max_bytes:
                         raise UploadTooLargeError(self.max_upload_mb)
+                    if is_device and written > remaining:
+                        _, max_bytes = self._quota_limits()
+                        limit_str = (f"{max_bytes / (1024 ** 3):g} GB" if max_bytes >= 1024 ** 3
+                                     else f"{max_bytes / (1024 ** 2):g} MB")
+                        raise QuotaExceededError(
+                            f"Telefon oturumu depolama kotasını aştı (en fazla {limit_str}). "
+                            "Eski dosyalardan bazılarını silip yeniden dene."
+                        )
                     out.write(chunk)
-            self._finish_version(meta, path, 1, "Yüklendi")
+            if is_device:
+                with self._lock:
+                    self._check_device_quota_locked(add_files=1, add_bytes=written)
+                    self._finish_version(meta, path, 1, "Yüklendi")
+            else:
+                self._finish_version(meta, path, 1, "Yüklendi")
         except BaseException as e:
             shutil.rmtree(self._dir(meta.id), ignore_errors=True)
             if isinstance(e, OSError) and is_disk_full(e):
@@ -258,14 +349,25 @@ class FileStore:
     def add_file(self, src: Path, name: str, *, source: str = "job", job_id: str | None = None,
                  note: str = "Oluşturuldu", pinned: bool = False,
                  tag: str | None = None, move: bool = False) -> FileMeta:
+        is_device = access.is_device()
+        src_path = Path(src)
+        if is_device:
+            src_size = src_path.stat().st_size if src_path.exists() else 0
+            with self._lock:
+                self._check_device_quota_locked(add_files=1, add_bytes=src_size)
         meta, path = self._new(name, source, job_id)
         meta.pinned, meta.tag = pinned, tag
         try:
             if move:
-                self._move_in(Path(src), path)
+                self._move_in(src_path, path)
             else:
-                self._copy_in(src, path)
-            self._finish_version(meta, path, 1, note)
+                self._copy_in(src_path, path)
+            if is_device:
+                with self._lock:
+                    self._check_device_quota_locked(add_files=1, add_bytes=path.stat().st_size)
+                    self._finish_version(meta, path, 1, note)
+            else:
+                self._finish_version(meta, path, 1, note)
         except BaseException:
             shutil.rmtree(self._dir(meta.id), ignore_errors=True)
             raise
@@ -274,6 +376,9 @@ class FileStore:
     def new_version(self, file_id: str, src: Path, note: str) -> FileMeta:
         with self._lock:
             meta = self.get(file_id)
+            if access.is_device():
+                src_size = Path(src).stat().st_size if Path(src).exists() else 0
+                self._check_device_quota_locked(add_files=0, add_bytes=src_size)
             n = meta.current.n + 1
             path = self._version_path(meta, n)
             self._copy_in(src, path)

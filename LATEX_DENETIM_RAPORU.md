@@ -1,9 +1,11 @@
 # Toolia — LaTeX → PDF Bağımsız Güvenlik ve Kod Denetim Raporu
 
-- **Tarih:** 2026-11-28
+- **Tarih:** 2026-11-28 (durum tablosu 0.15.0 / 0.16.0 kapanışlarına göre güncellendi: 2026-12-06)
 - **İncelenen değişiklik:** `git diff c734b0f..a6161a8` (commit `03706af`, birleştirme `a6161a8`, 33 dosya, `+1861/−44`)
 - **Denetim kapsamı:** Arka uç güvenliği, ZIP açma, alt süreç/argüman güvenliği, derleme döngüsü ve günlük çözümleme, eşzamanlılık/zaman aşımı, ön yüz (React/TS/i18n/a11y), CLI, CI/testler ve belgeler.
 - **Doğrulama ortamı:** Windows, MiKTeX 25.12 (`pdflatex`, `xelatex`, `lualatex`, `biber`, `bibtex`, `makeindex`, `makeglossaries-lite`), Ghostscript 10.08.0; `ruff`, `eslint`, `tsc --noEmit`, `vitest` (85/85), `web/scripts/i18n-eksik.mjs`, `pytest` (166/166) ve izole geçici klasörlerde çalıştırılan doğrulama senaryoları.
+
+> **Durum güncellemesi:** Aşağıdaki özet tablodaki bulgular **0.15.0** ve **0.16.0** sürümlerinde kapatılmış ya da kabul edilen risk / bilinen borç olarak belgelenmiştir (ayrıntılar: [CHANGELOG.md](CHANGELOG.md), [GUVENLIK_PLANI.md](GUVENLIK_PLANI.md) ve [GUVENLIK_KURALLARI.md](GUVENLIK_KURALLARI.md)).
 
 ---
 
@@ -11,29 +13,29 @@
 
 | Kimlik | Önem | Başlık | Durum |
 |---|---|---|---|
-| **K1** | Kritik | `makeglossaries-lite` üzerinden `-no-shell-escape` atlatması ve keyfi komut çalıştırma (RCE) | Doğrulandı (kaynak kod) |
-| **K2** | Kritik | `biber.conf` ile proje klasörü dışına keyfi dosya yazma | Doğrulandı (çalıştırıldı) |
-| **K3** | Kritik | `biber` uzak kaynak (remote datasource) ile diskteki dosyaların internete sızdırılması | Doğrulandı (çalıştırıldı) |
-| **Y1** | Yüksek | `toolia motorlar` isteğe bağlı (`optional`) motoru eksik sayıyor → Linux CI kırılacak | Doğrulandı (kod) |
-| **Y2** | Yüksek | ZIP açmada NTFS ADS (`:`), çoklu ZIP / oran bombası ve yakalanmayan hatalar | Doğrulandı (çalıştırıldı) |
-| **Y3** | Yüksek | Eski/hazır `main.pdf` varsa ölümcül hatada başarılı sayılıp eski PDF döndürülüyor | Doğrulandı (çalıştırıldı) |
-| **Y4** | Yüksek | Argüman enjeksiyonu: `-` ile başlayan adlar ve Ghostscript `%` biçim belirteçleri | Doğrulandı (çalıştırıldı) |
-| **O1** | Orta | Zaman aşımı bütçesi ihlali (`_convert_eps` ve `_ensure_cm_super` `deadline` yok sayıyor) | Doğrulandı (kod) |
-| **O2** | Orta | Kuyruk eşzamanlılık sınırı (`LIMITS`) yok ve `_CM_SUPER_CHECKED` yarış durumu | Doğrulandı (kod) |
-| **O3** | Orta | `engines.find_on_path` erişilemeyen PATH klasöründe `PermissionError` ile çöküyor | Doğrulandı (çalıştırıldı) |
-| **O4** | Orta | `find_main` Linux'ta `.TEX` uzantısını kaçırıyor ve aynı kök adlı alt dosyada ana dosyayı eliyor | Doğrulandı (kod + çalıştırıldı) |
-| **O5** | Orta | `Home.tsx` yönlendirmesi `.csv` / `.txt` içeren LaTeX projelerini reddediyor | Doğrulandı (kod) |
-| **O6** | Orta | `CommandPalette` LaTeX dosyalarını PDF sanıyor; `Jobs.tsx`'te `tex_to_pdf` ikonu eksik | Doğrulandı (kod) |
-| **O7** | Orta | Telefon modunda arayüz deneyimi ve `workers.install_engine` ikinci katman eksikliği | Doğrulandı (kod) |
-| **O8** | Orta | MiKTeX `--enable-installer` / `AutoInstall=1` çevrimdışı vaadiyle çelişiyor; `ag_cikisi.py` kapsamıyor | Doğrulandı (kod) |
-| **D1** | Düşük | `pick_engine` ve `_code` yorum/paket algılama eksikleri | Doğrulandı (çalıştırıldı) |
-| **D2** | Düşük | Günlük çözümleme kenar durumları (LuaLaTeX 79 karakter sarma, sınıf seçeneği `turkish`, vb.) | Doğrulandı (çalıştırıldı) |
-| **D3** | Düşük | CLI `toolia latex` girdi uzantı kontrolü ve `-o` üst klasör oluşturma eksikliği | Doğrulandı (kod) |
-| **D4** | Düşük | Özel sözlük türleri (`nomain` + `\newglossary`) çalışmıyor | Doğrulandı (kod) |
-| **D5** | Düşük | `Latex.tsx` erişilebilirlik eksikleri (`role="alert"`, `aria-describedby`) | Doğrulandı (kod) |
-| **D6** | Düşük | CI'da hiçbir gerçek TeX derleme testi çalışmıyor; eksik regresyon testleri | Doğrulandı (kod) |
-| **D7** | Düşük | Belge tutarsızlıkları (`config.example.toml`, "süre sınırı yok" ifadesi) | Doğrulandı (kod) |
-| **N1–N3** | Not | Temiz Windows winget kurulumu, XeLaTeX `xdvipdfmx` EPS, LuaLaTeX okuma yüzeyi | Şüphe / Bilgi |
+| **K1** | Kritik | `makeglossaries-lite` üzerinden `-no-shell-escape` atlatması ve keyfi komut çalıştırma (RCE) | Kapatıldı (0.15.0: `makeglossaries-lite` kaldırıldı, `.aux` sıkı denetimle okunuyor) |
+| **K2** | Kritik | `biber.conf` ile proje klasörü dışına keyfi dosya yazma | Kapatıldı (0.15.0: `--noconf` ve sabit çıktı yolu) |
+| **K3** | Kritik | `biber` uzak kaynak (remote datasource) ile diskteki dosyaların internete sızdırılması | Kapatıldı (0.15.0: `main.bcf` XML denetimi, uzak/dış kaynakta `biber` engelli) |
+| **Y1** | Yüksek | `toolia motorlar` isteğe bağlı (`optional`) motoru eksik sayıyor → Linux CI kırılacak | Kapatıldı (0.15.0) |
+| **Y2** | Yüksek | ZIP açmada NTFS ADS (`:`), çoklu ZIP / oran bombası ve yakalanmayan hatalar | Kapatıldı (0.15.0; ek aygıt adı sertleştirmesi 0.16.0) |
+| **Y3** | Yüksek | Eski/hazır `main.pdf` varsa ölümcül hatada başarılı sayılıp eski PDF döndürülüyor | Kapatıldı (0.15.0) |
+| **Y4** | Yüksek | Argüman enjeksiyonu: `-` ile başlayan adlar ve Ghostscript `%` biçim belirteçleri | Kapatıldı (0.15.0; `%` klasör yolu düzeltmesi 0.16.0) |
+| **O1** | Orta | Zaman aşımı bütçesi ihlali (`_convert_eps` ve `_ensure_cm_super` `deadline` yok sayıyor) | Kapatıldı (0.15.0) |
+| **O2** | Orta | Kuyruk eşzamanlılık sınırı (`LIMITS`) yok ve `_CM_SUPER_CHECKED` yarış durumu | Kapatıldı (0.15.0) |
+| **O3** | Orta | `engines.find_on_path` erişilemeyen PATH klasöründe `PermissionError` ile çöküyor | Kapatıldı (0.15.0) |
+| **O4** | Orta | `find_main` Linux'ta `.TEX` uzantısını kaçırıyor ve aynı kök adlı alt dosyada ana dosyayı eliyor | Kapatıldı (0.15.0) |
+| **O5** | Orta | `Home.tsx` yönlendirmesi `.csv` / `.txt` içeren LaTeX projelerini reddediyor | Kapatıldı (0.15.0) |
+| **O6** | Orta | `CommandPalette` LaTeX dosyalarını PDF sanıyor; `Jobs.tsx`'te `tex_to_pdf` ikonu eksik | Kapatıldı (0.15.0) |
+| **O7** | Orta | Telefon modunda arayüz deneyimi ve `workers.install_engine` ikinci katman eksikliği | Kapatıldı (0.15.0) |
+| **O8** | Orta | MiKTeX `--enable-installer` / `AutoInstall=1` çevrimdışı vaadiyle çelişiyor; `ag_cikisi.py` kapsamıyor | Kapatıldı / Belgelendi (0.15.0–0.16.0: `toolia latex --cevrimdisi` ve MiKTeX `--miktex-disable-installer` eklendi, istisna `SECURITY.md` ve `KULLANIM.md`'de belgelendi) |
+| **D1** | Düşük | `pick_engine` ve `_code` yorum/paket algılama eksikleri | Kapatıldı (0.15.0) |
+| **D2** | Düşük | Günlük çözümleme kenar durumları (LuaLaTeX 79 karakter sarma, sınıf seçeneği `turkish`, vb.) | Kapatıldı (0.15.0) |
+| **D3** | Düşük | CLI `toolia latex` girdi uzantı kontrolü ve `-o` üst klasör oluşturma eksikliği | Kapatıldı (0.15.0) |
+| **D4** | Düşük | Özel sözlük türleri (`nomain` + `\newglossary`) çalışmıyor | Kapatıldı (0.15.0) |
+| **D5** | Düşük | `Latex.tsx` erişilebilirlik eksikleri (`role="alert"`, `aria-describedby`) | Kapatıldı (0.15.0) |
+| **D6** | Düşük | CI'da hiçbir gerçek TeX derleme testi çalışmıyor; eksik regresyon testleri | Kapatıldı (0.15.0: CI'da TeX derleme işi ve regresyon testleri eklendi) |
+| **D7** | Düşük | Belge tutarsızlıkları (`config.example.toml`, "süre sınırı yok" ifadesi) | Kapatıldı (0.15.0) |
+| **N1–N3** | Not | Temiz Windows winget kurulumu, XeLaTeX `xdvipdfmx` EPS, LuaLaTeX okuma yüzeyi | N2 kapatıldı (0.16.0); N3 kısmen kapatıldı ve kalanı bilinen borç/kabul edilen risk (`GUVENLIK_KURALLARI.md`); N1 bilgi |
 
 ---
 

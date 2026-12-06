@@ -159,7 +159,12 @@ def test_markdown_raw_html_cannot_open_smb_connection(tmp_path):
     with _SmbWatch() as watch, MarkdownPrinter(BROWSER, confine=True) as printer:
         res = printer.convert(note, tmp_path / "not.pdf")
     assert watch.seen == set()
-    assert any("Başka bir bilgisayardaki dosya" in w for w in res.warnings), res.warnings
+    # G-06 ham HTML temizleyicisi sunucu adlı `file://` src'yi ayrıştırma aşamasında keser
+    # (baskı motoruna ulaşsa bile route bekçisi ikinci savunma olarak durdurur).
+    assert any(
+        "Başka bir bilgisayardaki dosya" in w or "Resim açılamadı" in w
+        for w in res.warnings
+    ), res.warnings
 
 
 @needs_browser

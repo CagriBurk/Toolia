@@ -196,7 +196,8 @@ def toc_headings(headings: list[Heading], depth: int) -> list[Heading]:
 # yüklenmeden, kaydırma konumu korunarak) yeni formülleri de bununla çizer.
 KATEX_SCRIPT = r"""
 (async () => {
-  const macros = JSON.parse(document.getElementById('katex-macros').textContent);
+  const macrosEl = document.getElementById('katex-macros');
+  const macros = macrosEl ? JSON.parse(macrosEl.textContent || '{}') : {};
   if (typeof katex === 'undefined') {
     window.__sonuc = {fatal: 'KaTeX yüklenemedi'};
     return;
@@ -234,6 +235,47 @@ KATEX_SCRIPT = r"""
       return [{line: '', message: String(e && e.message || e)}];
     }
   };
+  // Canlı önizleme (`sandbox="allow-scripts"`, `allow-same-origin` yok): ebeveynle
+  // yalnızca `postMessage` üzerinden konuşulur (`e.source === window.parent`).
+  const inFrame = window.parent && window.parent !== window;
+  let pendingRatio = null;
+  let ready = false;
+  const applyScrollRatio = (ratio) => {
+    const el = document.scrollingElement;
+    if (!el || !Number.isFinite(ratio) || ratio <= 0) return;
+    const max = el.scrollHeight - el.clientHeight;
+    if (max > 0) el.scrollTop = Math.min(1, Math.max(0, ratio)) * max;
+  };
+  if (inFrame) {
+    let scrollQueued = false;
+    window.addEventListener('scroll', () => {
+      if (scrollQueued) return;
+      scrollQueued = true;
+      window.requestAnimationFrame(() => {
+        scrollQueued = false;
+        const el = document.scrollingElement;
+        if (!el) return;
+        const max = el.scrollHeight - el.clientHeight;
+        const ratio = max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0;
+        window.parent.postMessage({type: 'toolia:scroll', ratio}, '*');
+      });
+    }, {passive: true});
+    window.addEventListener('message', (e) => {
+      if (e.source !== window.parent) return;
+      const msg = e.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'toolia:update' && typeof msg.html === 'string') {
+        const parsed = new DOMParser().parseFromString(msg.html, 'text/html');
+        document.body.replaceChildren(...parsed.body.childNodes);
+        window.__paRender(document.body);
+        window.__paRenderMermaid(document.body);
+      } else if (msg.type === 'toolia:restore-scroll') {
+        const ratio = Number(msg.ratio);
+        if (ready) applyScrollRatio(ratio);
+        else pendingRatio = ratio;
+      }
+    });
+  }
   const errors = window.__paRender(document);
   const mermaidErrors = window.__paRenderMermaid(document);
   await Promise.all([...document.images].map(img => img.complete ? null :
@@ -242,6 +284,14 @@ KATEX_SCRIPT = r"""
   const safeDecode = (s) => { try { return decodeURI(s); } catch { return s; } };
   const broken = [...document.images].filter(i => !i.naturalWidth)
     .map(i => safeDecode(i.getAttribute('src') || ''));
+  ready = true;
+  if (inFrame) {
+    if (pendingRatio !== null) {
+      applyScrollRatio(pendingRatio);
+      pendingRatio = null;
+    }
+    window.parent.postMessage({type: 'toolia:ready'}, '*');
+  }
   window.__sonuc = {errors, broken, mermaidErrors};
 })();
 """
@@ -270,9 +320,10 @@ def preview_csp(nonce: str, katex_url: str, asset_url: str, mermaid_url: str = "
     scripts = f"'nonce-{nonce}' {katex_url}" + (f" {mermaid_url}" if mermaid_url else "")
     return (
         f"default-src 'none'; script-src {scripts}; "
-        f"style-src 'unsafe-inline' {katex_url}; font-src {katex_url}; "
+        f"style-src 'unsafe-inline' {katex_url}; font-src {katex_url} data:; "
         f"img-src {asset_url} data:; "
-        "base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
+        "base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'; "
+        "object-src 'none'"
     )
 
 
@@ -286,11 +337,38 @@ def print_csp(nonce: str) -> str:
     )
 
 
-def katex_script_hash() -> str:
-    """Önizleme çerçevesindeki satır içi KaTeX betiğinin CSP özeti. srcdoc çerçevesi uygulamanın
-    politikasını da devralır; uygulama politikası yalnızca bu betiğe izin verir."""
-    digest = hashlib.sha256(KATEX_SCRIPT.encode("utf-8")).digest()
+@functools.cache
+def _preview_bundle_script() -> str:
+    """Önizleme srcdoc çerçevesindeki tek satır içi betik (KaTeX + mhchem + Mermaid + başlatıcı).
+
+    Çerçeve `sandbox="allow-scripts"` (opaque `null` köken) ile çalıştığından sunucuya çerezli/CORP
+    alt kaynak isteği atmaz; ebeveyn bu statik dosyaları kendi oturumuyla bir kez çekip aynı
+    sırayla birleştirir ve `app_csp` yalnızca bu birleşik betiğin özetine izin verir (G-06, K8)."""
+    parts: list[str] = []
+    for path in (
+        ASSETS / "katex" / "katex.min.js",
+        ASSETS / "katex" / "contrib" / "mhchem.min.js",
+        mermaid_script_path(),
+    ):
+        if path is not None and path.is_file():
+            parts.append(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+    parts.append(KATEX_SCRIPT.replace("\r\n", "\n"))
+    return "\n;\n".join(parts)
+
+
+def _script_sha256(text: str) -> str:
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
     return "sha256-" + base64.b64encode(digest).decode("ascii")
+
+
+def katex_script_hash() -> str:
+    """Önizleme çerçevesindeki satır içi betiğin CSP özeti. srcdoc çerçevesi uygulamanın
+    politikasını da devralır; uygulama politikası yalnızca bu sabit betiklere izin verir:
+    - birleşik sandbox önizleme betiği (`PreviewFrame.tsx`, `sandbox="allow-scripts"`),
+    - tekil `KATEX_SCRIPT` başlatıcısı (ham `/api/md/preview` HTML'i doğrudan açılırsa)."""
+    bundle = _script_sha256(_preview_bundle_script())
+    standalone = _script_sha256(KATEX_SCRIPT)
+    return f"{bundle}' '{standalone}"
 
 
 @functools.cache

@@ -1,5 +1,43 @@
 # Değişiklikler
 
+## 1.0.0 — 2026-12-06
+
+Toolia'nın ilk kararlı tam sürümü. Kalan uygulanabilir güvenlik borçları kapatıldı, altyapı ve
+test ağı tamamlandı.
+
+### Güvenlik
+- **Markdown önizlemesinde tam köken yalıtımı (G-06):** Önizleme çerçevesinden `allow-same-origin`
+  kaldırıldı (`sandbox="allow-scripts"` yalnız); canlı güncelleme ve kaydırma eşitlemesi doğrulanmış
+  `postMessage` üzerinden çalışır. Markdown içindeki ham HTML artık izin listesiyle temizlenir
+  (`<meta http-equiv="refresh">`, `<script>`, `<iframe>`, `<form>`, `on*`, `javascript:`, ağ
+  paylaşımı `file://` adresleri engellenir).
+- **Tüm dış motorlarda temiz süreç ortamı (L-05):** TeX'in yanı sıra LibreOffice, OCR/Tesseract,
+  Ghostscript ve Chromium/Edge de artık kullanıcının ortam değişkenlerini (API anahtarları, sırlar)
+  devralmadan, dar bir izin listesiyle çalışır.
+- **CSV formül enjeksiyonu koruması (M-05):** Hesap tabloları CSV'ye dönüştürülürken `=`, `+`,
+  `-`, `@` ile başlayan tehlikeli formül hücreleri etkisizleştirilir; normal negatif sayılar
+  (`-12,5`) ve UTF-8 BOM / `;` ayracı bozulmaz.
+- **Telefon modu dosya kotası (M-01):** Eşleşmiş telefon cihazları oturum başına en fazla 200
+  dosya ve 2 GB yükleyebilir; yerel kullanıcıda sınır yoktur.
+- **Taslak gizliliği (D-01):** Markdown taslakları artık ortak tarayıcı profillerinde kalıcı
+  `localStorage` yerine tarayıcı kapanınca temizlenen `sessionStorage`'da saklanır.
+- **Sınırlar ve doğrulama:** `config.toml` ayarları katı tür ve aralık denetiminden geçer; metin
+  girdileri belleğe okunmadan 20 MB ile sınırlanır; `baslat.bat` dış argüman aktarmaz (M-06).
+- **`SECURITY.md` eklendi:** Güvenlik bildirimi, tehdit modeli özeti ve şeffaf çevrimdışı
+  istisnaları (Edge, MiKTeX) belgelendi.
+
+### İyileştirmeler ve Altyapı
+- **1.000+ dosya yükleme desteği (M-02):** Arayüz çok sayıda dosyayı otomatik olarak 200'lük
+  partiler hâlinde yükleyerek birleşik ilerleme gösterir.
+- **Yapısal hata kodları (`error_code`):** Arka uç hataları ve iş kayıtları standart hata kodu
+  taşır ("Onarmayı dene" düğmesi artık Türkçe metin aramasına bağlı değil).
+- **CI, paket bütünlüğü ve tip denetimi:** Python 3.11 / Node 24 sabitlemesi, haftalık güvenlik
+  taraması, CodeQL, Dependabot (eylem ve arayüz güncellemeleri alındı), `pyright` tip denetimi
+  (40 çekirdek modül, 0 hata), `pytest-timeout`, eksik İngilizce çeviri denetimi, paket bütünlüğü
+  (`PY_SHA256`, `--require-hashes`, motor sürüm kaydı) ve etiketle tetiklenen Linux sürüm akışı.
+- **Gereksiz çalışma bağımlılıkları temizlendi:** `uvicorn[standard]` yerine yalın `uvicorn`
+  kullanılır; 5 kullanılmayan paket üretim bağımlılıklarından çıkarıldı.
+
 ## 0.16.0 — 2026-12-05
 
 ### Yeni

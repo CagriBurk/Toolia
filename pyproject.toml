@@ -1,6 +1,6 @@
 [project]
 name = "toolia"
-version = "0.16.0"
+version = "1.0.0"
 description = "Yerel, çevrimdışı PDF araç seti"
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -8,10 +8,10 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
+    "uvicorn>=0.32",
     "python-multipart>=0.0.12",
     "typer>=0.12",
-    "pymupdf>=1.25",
+    "pymupdf>=2.0,<3",
     "pikepdf>=9.4",
     "psutil>=6.1",
     "pillow>=13.0.0",
@@ -22,7 +22,7 @@ dependencies = [
     "playwright>=1.64.1",
     "pyyaml>=6.0.3",
     "fonttools>=4.55",
-    "ocrmypdf>=16",
+    "ocrmypdf>=17,<18",
     "qrcode>=8.0",
     "pdf2docx>=0.5.13,<0.6",  # convert/to_word.py iç yapısına bağlı
     "openpyxl>=3.1.5",
@@ -37,6 +37,7 @@ dev = [
     "httpx>=0.28",
     "ruff>=0.8",
     "pytest-timeout>=2.3",
+    "websockets>=14",
 ]
 
 [build-system]
@@ -60,12 +61,36 @@ timeout = 600
 # `src` şu an ~175 hata veriyor. CI: `uvx pyright@<sürüm>` (ci.yml).
 [tool.pyright]
 include = [
-    "src/toolia/settings.py",
-    "src/toolia/storage.py",
+    "src/toolia/__init__.py",
+    "src/toolia/__main__.py",
     "src/toolia/access.py",
     "src/toolia/api",
+    "src/toolia/convert/browser.py",
+    "src/toolia/convert/latex_context.py",
+    "src/toolia/convert/markdown/obsidian.py",
+    "src/toolia/core/_ocr_plugin.py",
+    "src/toolia/core/_ocr_run.py",
+    "src/toolia/core/geometry.py",
+    "src/toolia/core/paper.py",
+    "src/toolia/core/pdfio.py",
+    "src/toolia/core/ranges.py",
+    "src/toolia/core/textio.py",
+    "src/toolia/errors.py",
+    "src/toolia/formats.py",
+    "src/toolia/jobs/manager.py",
+    "src/toolia/jobs/models.py",
     "src/toolia/kurulum.py",
+    "src/toolia/lan.py",
+    "src/toolia/native.py",
+    "src/toolia/paths.py",
+    "src/toolia/proc.py",
     "src/toolia/recipes.py",
+    "src/toolia/safepath.py",
+    "src/toolia/settings.py",
+    "src/toolia/snippets.py",
+    "src/toolia/storage.py",
+    "src/toolia/tempdirs.py",
+    "src/toolia/update.py",
 ]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
