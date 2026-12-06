@@ -10,7 +10,6 @@ OCRmyPDF ayrı süreçte çalışır: iptal ve zaman aşımında süreç ağacı
 from __future__ import annotations
 
 import json
-import os
 import queue
 import shutil
 import subprocess
@@ -23,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from toolia import proc, tempdirs
+from toolia import engines, proc, tempdirs
 from toolia.core._ocr_run import PREFIX
 from toolia.core.pdfio import atomic_output, opened
 from toolia.errors import BrokenPdfError, EncryptedPdfError, TooliaError
@@ -145,13 +144,17 @@ def _follow(child: subprocess.Popen, page_count: int, report: Progress,
 
 
 def _env(tools: Sequence[str | None]) -> dict[str, str]:
-    """Tesseract ve Ghostscript'in klasörleri PATH'in başına: OCRmyPDF onları bulsun."""
-    env = dict(os.environ)
-    dirs = [str(Path(t).parent) for t in tools if t]
-    env["PATH"] = os.pathsep.join([*dirs, env.get("PATH", "")])
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONSAFEPATH"] = "1"  # OCRmyPDF'in açtığı Python alt süreçleri için de (G-07)
-    return env
+    """Tesseract ve Ghostscript'in klasörleri PATH'in başına; izin listeli ortam (K3, L-05)."""
+    dirs = [Path(t).parent for t in tools if t]
+    return engines.engine_environment(
+        include_profile=True,
+        extra_keep=("TESSDATA_PREFIX", "OMP_THREAD_LIMIT"),
+        prepend_path=dirs,
+        overrides={
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONSAFEPATH": "1",  # OCRmyPDF'in açtığı Python alt süreçleri için de (G-07)
+        },
+    )
 
 
 def ocr(src: Path, output: Path, *, mode: Mode = "skip", langs: Sequence[str] = ("tur", "eng"),

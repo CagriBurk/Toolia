@@ -211,3 +211,101 @@ def test_office_documents_do_not_reach_out(tmp_path, listener):
         office.convert_office(src, out, soffice=SOFFICE, timeout=180)
         assert MARKER not in _text(out), src.name
     assert listener.hits == []
+
+
+# --- M-05: CSV formül enjeksiyonu ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("payload", [
+    "=cmd|' /C calc'!A0",
+    "=1+1",
+    "+1+1",
+    "+cmd|' /C calc'!A0",
+    "-1+1",
+    "-@SUM(1,1)",
+    "-cmd|' /C calc'!A0",
+    "@SUM(1+1)*cmd|' /C calc'!A0",
+    "\t=1+1",
+    "\r=1+1",
+])
+def test_m05_csv_formula_payloads_are_neutralized(payload):
+    """M-05: =, +, -, @, \\t, \\r ile başlayan tehlikeli hücreler `'` önekiyle etkisizleşir."""
+    assert office._sanitize_csv_cell(payload) == "'" + payload
+
+
+@pytest.mark.parametrize("number", [
+    "-12.5",
+    "-12,5",
+    "-42",
+    "-0",
+    "-1.234,56",
+    "-1,234.56",
+    "12,5",
+    "normal metin",
+    "",
+])
+def test_m05_csv_valid_negative_numbers_and_text_stay_intact(number):
+    """M-05: geçerli negatif sayılar (-12.5, -12,5, -1.234,56) bozulmaz."""
+    assert office._sanitize_csv_cell(number) == number
+
+
+def test_m05_sanitize_csv_preserves_bom_semicolon_and_neutralizes_cells(tmp_path):
+    """M-05: `_finish_format` CSV çıktısında BOM ve ';' ayracını koruyup formülleri
+    etkisizleştirir."""
+    import csv
+    import io
+
+    src = tmp_path / "tablo.csv"
+    src.write_text("x\n", encoding="utf-8")
+    produced = tmp_path / "girdi.csv"
+    produced.write_bytes(
+        'Başlık;Değer;Not\r\n=1+1;-12,5;"Iğdır; İzmir"\r\n'
+        '+cmd|x;-12.5;\t=SUM(1)\r\n@SUM(1,2);-1+1;"\r=2+2"\r\n'.encode()
+    )
+    out = tmp_path / "cikti.csv"
+    item = office.OfficeItem(src, out, "tablo.csv")
+    office._finish_format(produced, item, ".csv")
+
+    raw = out.read_bytes()
+    assert raw.startswith(office._UTF8_BOM)
+    rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), delimiter=";"))
+    assert rows == [
+        ["Başlık", "Değer", "Not"],
+        ["'=1+1", "-12,5", "Iğdır; İzmir"],
+        ["'+cmd|x", "-12.5", "'\t=SUM(1)"],
+        ["'@SUM(1,2)", "'-1+1", "'\r=2+2"],
+    ]
+
+
+@needs_lo
+def test_m05_xlsx_to_csv_neutralizes_formulas_and_keeps_negative_numbers(tmp_path):
+    """M-05: gerçek LibreOffice .xlsx → .csv dönüşümünde formül metinleri etkisizleşir,
+    gerçek negatif sayılar bozulmaz."""
+    import csv
+    import io
+
+    import openpyxl
+
+    book = tmp_path / "formul.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Ad", "Değer", "Metin"])
+    # Metin olarak saklanan tehlikeli hücreler ve gerçek negatif sayı:
+    c1 = ws.cell(row=2, column=1, value="=cmd|' /C calc'!A0")
+    c1.data_type = "s"
+    ws.cell(row=2, column=2, value=-12.5)
+    c3 = ws.cell(row=2, column=3, value="@SUM(1,1)")
+    c3.data_type = "s"
+    wb.save(book)
+
+    out = tmp_path / "formul.csv"
+    res = office.convert_office_format([office.OfficeItem(book, out, book.name)],
+                                       soffice=SOFFICE, target=".csv")
+    assert res == [[]]
+    raw = out.read_bytes()
+    assert raw.startswith(office._UTF8_BOM)
+    rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), delimiter=";"))
+    assert rows[0] == ["Ad", "Değer", "Metin"]
+    assert rows[1][0] == "'=cmd|' /C calc'!A0"
+    assert rows[1][1] in ("-12,5", "-12.5")
+    assert rows[1][2] == "'@SUM(1,1)"

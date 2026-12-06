@@ -12,6 +12,7 @@ import glob
 import os
 import re
 import subprocess
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PureWindowsPath
@@ -72,6 +73,71 @@ def _program_files() -> list[Path]:
 
 def on_windows() -> bool:
     return os.name == "nt"
+
+
+# Belge işleyen dış motorlara (LibreOffice, OCR, Ghostscript, Chromium/Edge) geçebilecek ortam
+# değişkenlerinin izin listesi (GUVENLIK_KURALLARI.md, K3; L-05). Listede olmayan her değişken
+# (API anahtarları, bulut belirteçleri, TOOLIA_* sırları, GS_OPTIONS, PYTHONPATH vb.) elenir.
+_BASE_ENV_KEEP = frozenset({
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "OS",
+    "TEMP", "TMP", "TMPDIR",
+    "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+    "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+    "LANG", "LANGUAGE", "TZ", "SOURCE_DATE_EPOCH",
+})
+_BASE_ENV_PREFIX = ("LC_", "FONTCONFIG_")
+_PROFILE_ENV_KEEP = frozenset({
+    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USER", "LOGNAME",
+    "APPDATA", "LOCALAPPDATA",
+    "XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+})
+_DISPLAY_ENV_KEEP = frozenset({"DISPLAY", "WAYLAND_DISPLAY"})
+
+
+def engine_environment(
+    *,
+    include_profile: bool = False,
+    include_display: bool = False,
+    extra_keep: Iterable[str] = (),
+    extra_prefixes: Iterable[str] = (),
+    prepend_path: Iterable[str | Path] = (),
+    overrides: Mapping[str, str] | None = None,
+    base: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Dış motor alt süreçleri için izin listeli temiz ortam kurar (K3, L-05).
+
+    Varsayılan olarak yalnız temel işletim sistemi, geçici klasör, yerel ayar ve yazı tipi
+    değişkenlerini geçirir. Profil/ev klasörü (`include_profile`), Linux ekran değişkenleri
+    (`include_display`) ve motora özgü değişkenler (`extra_keep`) yalnız gerektiğinde açılır.
+    """
+    keep = set(_BASE_ENV_KEEP)
+    if include_profile:
+        keep.update(_PROFILE_ENV_KEEP)
+    if include_display:
+        keep.update(_DISPLAY_ENV_KEEP)
+    keep.update(k.upper() for k in extra_keep)
+    prefixes = (*_BASE_ENV_PREFIX, *(p.upper() for p in extra_prefixes))
+
+    source = os.environ if base is None else base
+    env: dict[str, str] = {}
+    for key, value in source.items():
+        upper = key.upper()
+        if upper in keep or (prefixes and upper.startswith(prefixes)):
+            env[key] = value
+
+    dirs = [str(d) for d in prepend_path if d]
+    if dirs:
+        path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
+        existing = env.get(path_key, "")
+        env[path_key] = os.pathsep.join([*dirs, existing]) if existing else os.pathsep.join(dirs)
+
+    if overrides:
+        if on_windows():
+            over_upper = {k.upper() for k in overrides}
+            env = {k: v for k, v in env.items() if k.upper() not in over_upper}
+        env.update(overrides)
+    return env
 
 
 # Windows'un kendi programları; `windows_program` ile tam yola çevrilir.
