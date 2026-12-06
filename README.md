@@ -13,7 +13,7 @@ The interface is available in Turkish and English; Türkçe açıklama aşağıd
 ## What it does
 
 - **Convert:** Markdown / Word / Excel / PowerPoint / HTML → PDF, PDF → Word / Excel / images /
-  Markdown, and format conversion for images (HEIC → JPG, PNG ↔ WEBP…, with optional resizing)
+  Markdown (`toolia pdf-md`), and format conversion for images (HEIC → JPG, PNG ↔ WEBP…, with optional resizing)
   and Office files (DOCX ↔ ODT, XLSX ↔ CSV…).
 - **LaTeX → PDF:** compile an Overleaf project (.zip) or a .tex file locally with MiKTeX or
   TeX Live, free of Overleaf's compile time limit; errors are shown with file and line.
@@ -25,7 +25,7 @@ The interface is available in Turkish and English; Türkçe açıklama aşağıd
 - **Workflow recipes:** chain several steps (OCR → compress → clean metadata…) and run them in
   one go; save your own recipes.
 - **Markdown → PDF:** live preview, LaTeX math (KaTeX), chemistry formulas, Obsidian syntax
-  (callouts, wiki links, note embeds), offline Mermaid diagrams, code highlighting, table of
+  (callouts, wiki links, `![[note]]` embeds), offline Mermaid diagrams, code highlighting, table of
   contents and themes.
 - **Phone mode:** use it from a phone on the same Wi-Fi through a one-time QR pairing.
 - **CLI:** every tool is also available from the command line.
@@ -33,8 +33,9 @@ The interface is available in Turkish and English; Türkçe açıklama aşağıd
 ## Engineering highlights
 
 - **Architecture:** Python + FastAPI backend with a job queue, React 19 + TypeScript (Vite)
-  frontend, running as a desktop window in Edge app mode. External engines: PyMuPDF,
-  LibreOffice, Tesseract, Ghostscript and headless Edge.
+  frontend, running as a desktop window in Edge (Windows) or Chrome/Chromium/Edge (Linux) app mode.
+  External engines: PyMuPDF, LibreOffice, Tesseract, Ghostscript, headless browser (Edge on Windows;
+  Chrome/Chromium/Edge on Linux) and optional MiKTeX / TeX Live.
 - **Security-hardened local server:**
   - Document rendering runs with the network fully blocked, and LibreOffice runs with macros
     disabled in a fresh profile.
@@ -42,9 +43,13 @@ The interface is available in Turkish and English; Türkçe açıklama aşağıd
     (including the port), and phone sessions use one-time QR codes, are bound to the paired network
     address and expire after 8 hours.
   - A dedicated security test suite measures network egress during every conversion.
-- **Testing and CI:** 1,300+ pytest tests (unit, security and end-to-end with the built UI),
-  160+ Vitest tests, ruff and ESLint. GitHub Actions runs everything on Windows and Ubuntu on
-  every push.
+  - **Transparent offline exceptions:** documents never leave your machine; the only known external
+    connections are Microsoft Edge's own Microsoft service traffic (verified to contain no document
+    content), MiKTeX's automatic CTAN package downloads on Windows (offline mode available) and the
+    optional user-triggered update check to GitHub Releases. See [SECURITY.md](SECURITY.md).
+- **Testing and CI:** pytest suite (unit, security and end-to-end with the built UI), Vitest
+  frontend suite, ruff, ESLint, `pip-audit`, `npm audit`, Dependabot and CodeQL. GitHub Actions runs
+  checks on Windows and Ubuntu on every push.
 - **Distribution:** ready-made packages for Windows (`.zip` + `Kur.cmd`) and Linux
   (`-linux-x86_64.tar.gz` + `./kur.sh`) with embedded Python, no admin rights needed for app
   installation, versioned releases with a [CHANGELOG](CHANGELOG.md) and a SHA-256 checksum next
@@ -69,8 +74,9 @@ LaTeX → PDF) are optional engines; the Settings page shows which ones are miss
 install them. Ready-made packages for Windows (`.zip`) and Linux
 (`-linux-x86_64.tar.gz`) are available on [Releases](https://github.com/CagriBurk/Toolia/releases).
 
-More documentation (in Turkish): [user guide](docs/KULLANIM.md),
-[security hardening plan](GUVENLIK_PLANI.md) and [changelog](CHANGELOG.md).
+More documentation: [security policy](SECURITY.md), and (in Turkish) [user guide](docs/KULLANIM.md),
+[security rules](GUVENLIK_KURALLARI.md), [security hardening plan](GUVENLIK_PLANI.md) and
+[changelog](CHANGELOG.md).
 
 License: [GNU AGPL v3](LICENSE).
 
@@ -84,8 +90,8 @@ Dosyalar internete çıkmaz; kayıt, reklam ya da dosya boyutu sınırı yoktur.
 ### Neler yapar
 
 - **Dönüştürme:** Markdown, Word, Excel, PowerPoint ve HTML → PDF; PDF → Word, Excel, resim ve
-  Markdown. Resim (HEIC → JPG, PNG ↔ WEBP; istenirse küçültülerek) ve Office biçimleri
-  (DOCX ↔ ODT, XLSX ↔ CSV) arasında dönüştürme.
+  Markdown (`toolia pdf-md`). Resim (HEIC → JPG, PNG ↔ WEBP; istenirse küçültülerek) ve Office
+  biçimleri (DOCX ↔ ODT, XLSX ↔ CSV) arasında dönüştürme.
 - **LaTeX → PDF:** Overleaf projesi (.zip) ya da .tex dosyası MiKTeX / TeX Live ile bilgisayarda,
   Overleaf'in süre sınırına takılmadan derlenir; hatalar dosya ve satır numarasıyla gösterilir.
 - **Düzenleme:** sürükle-bırak sayfa düzenleyici; yazı, resim ve imza ekleme; altındaki içeriği
@@ -94,8 +100,8 @@ Dosyalar internete çıkmaz; kayıt, reklam ya da dosya boyutu sınırı yoktur.
   kitapçık dizilimi, sıkıştırma, Türkçe + İngilizce OCR, AES-256 şifreleme.
 - **İş akışı reçeteleri:** birkaç adımı (OCR → sıkıştırma → meta veri temizliği…) tek seferde
   uygulama; kendi reçeteni kaydetme.
-- **Markdown → PDF:** canlı önizleme, LaTeX formüller, Obsidian sözdizimi ve not gömme,
-  çevrimdışı Mermaid diyagramları, içindekiler ve temalar.
+- **Markdown → PDF:** canlı önizleme, LaTeX formüller, Obsidian sözdizimi ve not gömme
+  (`![[Not]]`), çevrimdışı Mermaid diyagramları, içindekiler ve temalar.
 - **Telefon modu:** aynı Wi-Fi'deki telefondan, tek kullanımlık QR kodla eşleşerek kullanım.
 - **Komut satırı:** bütün araçlar `python -m toolia` ile de çalışır.
 
@@ -138,10 +144,23 @@ npm --prefix web run lint
 GitHub Actions her gönderimde bu denetimleri Windows ve Ubuntu'da çalıştırır
 ([ci.yml](.github/workflows/ci.yml)).
 
+### Güvenlik ve çevrimdışı istisnalar
+
+Belgeler hiçbir sunucuya yüklenmez; bilinen üç dış ağ istisnası şeffaf biçimde belgelenmiştir:
+
+- **Microsoft Edge (Windows):** HTML/Markdown baskısı ve masaüstü penceresinde kullanılan Edge kendi
+  Microsoft hizmetlerine bağlanabilir; ağ çıkışı testlerinde bu trafikte belge içeriğinin olmadığı
+  doğrulanmıştır. (Linux'ta Chrome/Chromium/Edge kullanılır.)
+- **MiKTeX (Windows, LaTeX → PDF):** eksik paketleri CTAN'dan otomatik indirebilir; belge içeriği
+  gönderilmez ve istenirse çevrimdışı mod (`--miktex-disable-installer`) seçilebilir.
+- **İsteğe bağlı güncelleme denetimi:** yalnızca kullanıcı açıkça tetiklediğinde GitHub Releases
+  sayfasına bağlanır.
+
 ### Belgeler
 
 - [Kullanım kılavuzu](docs/KULLANIM.md): ekranlar, komut satırı, telefon modu, sorun giderme,
   ayrıntılı kurulum
+- [Güvenlik politikası](SECURITY.md) ve [güvenlik kuralları](GUVENLIK_KURALLARI.md)
 - [Güvenlik sertleştirme planı](GUVENLIK_PLANI.md)
 - [Proje planı](PLAN.md) ve [değişiklik günlüğü](CHANGELOG.md)
 
