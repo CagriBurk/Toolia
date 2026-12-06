@@ -216,13 +216,21 @@ def test_markdown_unsaved_text_and_cp1254_note(server, page, tmp_path):
     page.get_by_role("link", name="İşler ve dosyalar").click()
     page.wait_for_timeout(300)
     assert asked and "#/md" in page.url
-    # Sekme kapanmış gibi: aynı tarayıcı profilinde yeni sekme taslağı önerir.
+    # Oturum deposu (sessionStorage, D-01): aynı sekmede sayfa yenilenince taslak önerilir;
+    # yeni sekme/profil kapanınca kalmaz ve localStorage'a yazılmaz.
     page.wait_for_timeout(800)  # taslak yazımı (gecikmeli)
+    assert page.evaluate(
+        "() => Object.keys(localStorage).filter(k => k.startsWith('pa-md-taslak:'))"
+    ) == []
+    page.once("dialog", lambda d: d.accept())
+    page.reload()
+    page.get_by_text("kaydedilmemiş bir taslak var").wait_for()
+    page.get_by_role("button", name="Taslağı aç").click()
+    assert "Yeni satır: çok önemli" in page.get_by_label("Markdown metni").input_value()
     other = page.context.new_page()
     other.goto(f"{base}/#/md?dosya={meta.id}")
-    other.get_by_text("kaydedilmemiş bir taslak var").wait_for()
-    other.get_by_role("button", name="Taslağı aç").click()
-    assert "Yeni satır: çok önemli" in other.get_by_label("Markdown metni").input_value()
+    other.get_by_label("Markdown metni").wait_for()
+    assert other.get_by_text("kaydedilmemiş bir taslak var").count() == 0
     other.close()
 
 
@@ -597,23 +605,58 @@ def test_new_screens_fit_the_window(server, page, tmp_path, width):
 
 
 def test_in_place_preview_update_still_blocks_note_scripts(server, page, tmp_path):
-    """Önizleme artık içeriği yerinde günceller (innerHTML): sonradan yazılan betik ve satır içi
-    olay işleyicisi de çalışmamalı (çerçevenin içerik güvenlik politikası)."""
+    """Önizleme artık içeriği yerinde günceller (`postMessage` + `sandbox="allow-scripts"`):
+    sonradan yazılan betik, satır içi olay işleyicisi ve meta refresh hem temizlenir hem
+    çerçeve `allow-same-origin` taşımaz (G-06)."""
     base, app = server
     note = tmp_path / "temiz.md"
     note.write_text("# Not\n\n$x$\n", encoding="utf-8")
     meta = app.state.store.add_file(note, "temiz.md", source="upload")
     page.goto(f"{base}/#/md?dosya={meta.id}")
+    iframe_el = page.locator("iframe[title='Önizleme']")
+    assert iframe_el.get_attribute("sandbox") == "allow-scripts"
     frame = page.frame_locator("iframe[title='Önizleme']")
     frame.locator(".katex").first.wait_for()
     editor = page.get_by_label("Markdown metni")
     editor.press("Control+End")
     editor.type('\n\n<img src="yok.png" onerror="parent.document.title=\'ELEGECIRILDI\'">\n\n'
-                "<script>parent.document.title='ELEGECIRILDI'</script>\n\nBETİK SONRASI\n")
+                "<script>parent.document.title='ELEGECIRILDI'</script>\n\n"
+                '<meta http-equiv="refresh" content="0;url=https://saldirgan.invalid">\n\n'
+                "BETİK SONRASI\n")
     frame.get_by_text("BETİK SONRASI").wait_for()
     page.wait_for_timeout(500)
     assert page.title() != "ELEGECIRILDI"
-    assert frame.locator("img[onerror]").count() == 1  # yerinde güncellendi, ama çalışmadı
+    assert frame.locator("img[onerror]").count() == 0
+    assert frame.locator("meta[http-equiv='refresh']").count() == 0
+
+
+def test_sandboxed_preview_renders_katex_mermaid_and_image_without_csp_errors(
+    server, page, tmp_path
+):
+    """`sandbox="allow-scripts"` (allow-same-origin yok) altında KaTeX, Mermaid ve yerel resim
+    birlikte sıfır CSP hatasıyla çizilir (G-06, K8)."""
+    base, app = server
+    problems: list[str] = []
+    page.on("console", lambda m: problems.append(m.text)
+            if m.type == "error" and "Content Security Policy" in m.text else None)
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    img = app.state.store.add_file(fx.transparent_png(tmp_path / "res.png"), "res.png",
+                                   source="upload")
+    note = tmp_path / "hepsi.md"
+    note.write_text(
+        "# Önizleme\n\nFormül: $E = mc^2$\n\n```mermaid\ngraph TD\n    A[Başla] --> B[Bitir]\n"
+        "```\n\n![[res.png]]\n",
+        encoding="utf-8",
+    )
+    meta = app.state.store.add_file(note, "hepsi.md", source="upload")
+    page.goto(f"{base}/#/md?dosya={meta.id}&ek={img.id}")
+    iframe_el = page.locator("iframe[title='Önizleme']")
+    assert iframe_el.get_attribute("sandbox") == "allow-scripts"
+    frame = page.frame_locator("iframe[title='Önizleme']")
+    frame.locator(".katex").first.wait_for()
+    frame.locator(".mermaid svg").first.wait_for()
+    assert frame.locator("img").first.evaluate("i => i.complete && i.naturalWidth > 0")
+    assert problems == []
 
 
 def test_restart_button_moves_window_to_new_port(browser, tmp_path, monkeypatch):
