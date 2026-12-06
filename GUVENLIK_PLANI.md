@@ -554,3 +554,35 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
       sınırı çözmeden önce), rozetler `peek=1` ile dosyaya dokunmuyor, reçete sayfası sunucu
       yanıtına kadar telefon modu varsayıyor (K4). `mdpreview.shellKey` CSP'deki kaçışlı
       (`&#x27;`) nonce'u silmiyordu: önizleme her tuşta baştan yükleniyordu.
+  - **v1.0.0 bilinen borç kapanışı (2026-12-06):** `GUVENLIK_KURALLARI.md` "Bilinen borç"
+    listesindeki uygulanabilir tüm maddeler K12 kanıt testleriyle kapatıldı:
+    - **L-05 (motor ortamı devamı, kapandı):** `engines.engine_environment` izin listesi
+      LibreOffice (`office.py`, ölü vekil korunarak), OCR (`ocr.py`, `PYTHONSAFEPATH=1`),
+      Ghostscript (`compress.py`) ve Chromium/Edge (`browser.py`) alt süreçlerine bağlandı;
+      kullanıcı sırları (`OPENAI_API_KEY`, `AWS_*`, `TOOLIA_*` vb.) artık hiçbir belge motoruna
+      geçmiyor (`tests/test_guvenlik_ortam.py`).
+    - **G-06 (kapandı):** `markdown.parser.sanitize_html` sıfır bağımlılıklı, `html.parser`
+      tabanlı izin listeli temizleyici eklendi (`<meta>`, `<base>`, `<script>`, `<iframe>`,
+      `<object>`, `<embed>`, `<form>`, `<style>`, `on*`, `javascript:`, sunucu/UNC `file://`
+      kesilir). `PreviewFrame.tsx`'ten `allow-same-origin` kaldırıldı (`sandbox="allow-scripts"`
+      yalnız); canlı gövde güncelleme (`DOMParser` + `replaceChildren`, `innerHTML` yok) ve
+      kaydırma senkronu `e.source` doğrulamalı `postMessage` ile yapılır. Ebeveyn pencere KaTeX,
+      Mermaid ve `/api/md/asset/` kaynaklarını kendi oturum çereziyle çekip gömer; `SessionGuard`
+      ve LAN cihaz yalıtımı dokunulmadan korundu (`tests/test_guvenlik_preview.py`, E2E yeşil).
+    - **M-05 CSV formül enjeksiyonu (kapandı):** `office.sanitize_csv` `.csv` çıktısındaki
+      `=`, `+`, `-`, `@`, `\t`, `\r` ile başlayan formül hücrelerini `'` önekiyle etkisizleştirir;
+      geçerli negatif sayılar (`-12.5`, `-12,5`) ve UTF-8 BOM + `;` ayracı korunur
+      (`tests/test_guvenlik_office.py`).
+    - **M-01 cihaz kotası (kapandı):** `FileStore` `self._lock` altında eşleşmiş telefon cihazı
+      oturumu başına en çok 200 dosya ve 2 GB sınırı uygular (`QuotaExceededError`, HTTP 413
+      `QUOTA_EXCEEDED`); yerel kullanıcı serbesttir (`tests/test_guvenlik_limits.py`).
+    - **M-02 parçalı yükleme + Faz 0.8 (kapandı):** arayüz `uploadFiles` 200'lük partilerle
+      sıralı yükler (`web/src/api.test.ts`); `settings.py:load_settings` katı tür/aralık
+      doğrulaması yapar (`tests/test_settings.py`); metin girdileri belleğe okunmadan 20 MB ile
+      sınırlanır; `app.py` günlük satırlarında CR/LF temizlenir (`_log_safe`).
+    - **D-01 taslaklar (kapandı):** Markdown taslakları `localStorage` yerine `sessionStorage`'da
+      tutulur (ortak tarayıcı profilinde tarayıcı kapanınca silinir; eski `localStorage` taslakları
+      taşınıp temizlenir; `web/src/drafts.test.ts`).
+    - **Altyapı ve K11:** `SECURITY.md` eklendi; Dependabot eylem (SHA-sabitli) ve arayüz
+      güncellemeleri alındı; `uvicorn[standard]` kullanılmayan 5 ekten arındırıldı; `pyright`
+      kapsamı 40 modüle çıkarıldı (0 hata).

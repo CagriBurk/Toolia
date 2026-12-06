@@ -77,8 +77,9 @@ engel).
   çağırdığı yardımcı program seçenekle tam yola bağlanır ya da devre dışı bırakılır (örnek:
   XeLaTeX `-no-pdf` + `xdvipdfmx -D <tam yol>`, `latex.ps_conversion_command`).
 - Belge işleyen motora giden ortam izin listesiyle kurulur; kullanıcının sırları ve motorun
-  davranışını değiştiren değişkenler taşınmaz. Örnek: `latex.tex_environment` (TeX, biber,
-  bibtex, makeindex, EPS için Ghostscript). Yeni motor çağrısı aynı yolu izler.
+  davranışını değiştiren değişkenler taşınmaz. Örnek: `latex.tex_environment` (TeX araçları) ve
+  `engines.engine_environment` (LibreOffice, OCR, Ghostscript, Chromium/Edge). Yeni motor çağrısı
+  aynı yolu izler.
 - **Neden:** Windows adıyla çağrılan programı önce çalışma klasöründe arar; `.bat`
   sarmalayıcısı argümanları `cmd.exe`'den geçirir; `python -m` çalışma klasöründeki modülü
   yükler; LuaLaTeX `os.getenv` ile kullanıcının sırrını PDF'e yazdı; zip'le gelen projeye
@@ -146,10 +147,11 @@ engel).
 - Belgeden üretilen HTML her zaman CSP ile (nonce) yazılır; betik izni yalnız kendi
   betiklerimizedir. Yeni bir önizleme, güvenilmeyen içeriği uygulamayla aynı kökende
   çalıştırmaz.
-- Önizlemede kaynak izinleri (CSP) dar tutulur: resim yalnız `/api/md/asset/`, betik yalnız
-  nonce'lu. Belgenin uygulamanın kökenindeki bir uca istek attırması da bir saldırıdır.
-- **Neden:** notun `<img src="/api/...">`'i oturumlu istek atıyordu; önizleme hâlâ
-  `allow-same-origin` ile çalışıyor (G-06; kalan kısmı açık borç).
+- Önizlemede kaynak izinleri (CSP) dar tutulur: ham HTML izin listesiyle temizlenir
+  (`markdown.parser.sanitize_html`), çerçeve `sandbox="allow-scripts"` ile opak kökende
+  (`allow-same-origin` olmadan) `postMessage` üzerinden çalışır, betik yalnız nonce'lu.
+- **Neden:** notun `<img src="/api/...">` veya `<meta http-equiv="refresh">` etiketi uygulamanın
+  kökenine oturumlu istek/yönlendirme yaptırabiliyordu (G-06, kapandı).
 
 ### K9. Ağa yalnız kullanıcı isteyince çıkılır
 
@@ -232,32 +234,20 @@ listesine ekleme yine gerekçeyle. Engel kırmızıya döndüğünde önce kod k
 Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrıntı ve öneri:
 `GUVENLIK_DENETIM_RAPORU.md`.
 
-- **Motor ortamı (L-05'in devamı):** TeX dışındaki motorlar (LibreOffice, OCR, Chromium) hâlâ
-  kullanıcının tüm ortamını devralıyor.
 - **Windows TeX:** MiKTeX `\input{//sunucu/...}` ile UNC açabiliyor (Toolia'nın kodunda değil,
   motorun içinde). Çözüm: yalıtılmış süreç ya da açık uyarı. Kullanıcı kararı.
 - **LuaLaTeX dosya okuması:** Linux'ta (TeX Live) LuaLaTeX ve makeindex `openin_any=r` ile
   çalışıyor (`p` ile luaotfload ve `-s nomencl.ist` mutlak yoldan okuyamayıp düşüyor); LuaLaTeX
   belgesi proje dışındaki dosyayı mutlak yoldan okuyabilir (MiKTeX'te zaten öyle). pdfLaTeX ve
   XeLaTeX `p`'de. Çözüm yalıtım katmanı.
-- **G-06 (kalan):** Markdown önizlemesi `allow-same-origin`; ham HTML temizlenmiyor
-  (`<meta http-equiv=refresh>` çerçeveyi uygulamanın bir ucuna yönlendirebilir). Çözüm `nh3`
-  ile temizlik ve `postMessage`'lı çerçeve; yeni bağımlılık ve arayüz değişikliği, karar Çağrı'da.
 - **G-13 (kalan):** gömülü Python 3.11.9 (3.11 için python.org son Windows ikilisi; güvenlik
-  desteği Ekim 2027'de biter). Yükseltme kararı Çağrı'da.
-- **M-01 (kalan):** eşleşmiş cihaz oturumu süresince sayısal bir dosya kotası yok (disk payı
-  `DISK_RESERVE_MB` korunuyor; dosyalar oturum bitince siliniyor). Kota boyutu ürün kararı.
+  desteği Ekim 2027'de biter). Tüm tekerleklerin `cp313` desteği doğrulandı; Python 3.13 geçişi
+  1.0.1 adayı.
 - **M-02 (kalan):** `pdf2docx`'te tek sayfanın içi kesilemiyor (aynı süreçte çalışıyor).
-  Arayüz 1.000'den fazla dosyayı tek istekte yüklüyor, sunucu 1.000'de kesiyor (parti hâlinde
-  yükleme kararı Çağrı'da).
-- **M-04, M-05 (kalan):** CLI'de yerinde LaTeX derlemesi (indirilenler klasörüne yazabilir),
-  CSV formül enjeksiyonu (karar Çağrı'da: hücre değişir).
+- **M-04 (kalan):** CLI'de yerinde LaTeX derlemesi (program dosyası olmayan klasörlere yazabilir).
 - **L-07 (kalan):** TeX Live'da (Linux) xdvipdfmx şablonu kabuktan geçer; dosya adı tek
   tırnakla korunuyor (TeX Live'ın kendi şablonu gibi), adında `'` olan EPS'de kaçış mümkün.
   MiKTeX'in kendi `mgs.exe`'si (9.25) artık çağrılmıyor ama diskte duruyor.
-- **D-01 (kalan):** taslakların `localStorage`'da düz metin durması (ortak tarayıcı profili;
-  çözüm biçimi kullanıcı kararı). Bu bilgisayarın kendi kullanıcısına giden iletilerde yol
-  kalıyor (kendi dosyası, bilerek).
 - **Yalıtım katmanı yok:** motorlar kullanıcı hesabının tüm yetkisiyle çalışıyor. Uzun vadeli
   hedef: ağsız ve dosya erişimi kısıtlı süreç (Windows AppContainer, Linux bubblewrap).
 

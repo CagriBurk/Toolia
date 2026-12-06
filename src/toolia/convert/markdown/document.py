@@ -265,7 +265,8 @@ KATEX_SCRIPT = r"""
       const msg = e.data;
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'toolia:update' && typeof msg.html === 'string') {
-        document.body.innerHTML = msg.html;
+        const parsed = new DOMParser().parseFromString(msg.html, 'text/html');
+        document.body.replaceChildren(...parsed.body.childNodes);
         window.__paRender(document.body);
         window.__paRenderMermaid(document.body);
       } else if (msg.type === 'toolia:restore-scroll') {
