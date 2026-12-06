@@ -23,7 +23,7 @@ from toolia.convert.browser import (
 from toolia.convert.markdown.render import BrowserNotFoundError
 from toolia.core.pdfio import atomic_output
 from toolia.core.textio import decode_text
-from toolia.errors import TooliaError
+from toolia.errors import MAX_TEXT_BYTES, TooliaError
 
 TIMEOUT_MS = 60_000
 # Bütün baskının üst süresi. Belgedeki betik `load`'dan sonra sonsuz döngüye girerse
@@ -50,7 +50,13 @@ class HtmlResult:
 
 
 def read_text(path: Path, warnings: list[str], name: str) -> str:
-    text, note = decode_text(Path(path).read_bytes(), name)
+    src = Path(path)
+    if src.stat().st_size > MAX_TEXT_BYTES:
+        raise TooliaError(
+            f"'{name}' çok büyük (en fazla {MAX_TEXT_BYTES // (1024 * 1024)} MB).",
+            code="INPUT_TOO_LARGE",
+        )
+    text, note = decode_text(src.read_bytes(), name)
     if note:
         warnings.append(note)
     return text

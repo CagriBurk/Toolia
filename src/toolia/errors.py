@@ -4,9 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+MAX_TEXT_BYTES = 20 * 1024 * 1024  # metin / Markdown dosyası için bellek üst sınırı (20 MB)
+
 
 class TooliaError(Exception):
     """Tüm beklenen hataların tabanı. `str(e)` doğrudan kullanıcıya gösterilebilir."""
+
+    default_code: str | None = None
+
+    def __init__(self, message: str = "", *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code: str | None = code if code is not None else self.default_code
 
 
 def error_id() -> str:
@@ -31,6 +39,8 @@ def is_disk_full(exc: BaseException) -> bool:
 
 
 class DiskFullError(TooliaError):
+    default_code = "DISK_FULL"
+
     def __init__(self, where: str = "") -> None:
         super().__init__("Diskte yer kalmadı" + (f" ({where})" if where else "") + ". Biraz yer "
                          "aç (İşler ve dosyalar sayfasından eski dosyaları silebilirsin) ve "
@@ -41,11 +51,19 @@ def disk_full_error(where: str = "") -> DiskFullError:
     return DiskFullError(where)
 
 
+class QuotaExceededError(TooliaError):
+    """Eşleşmiş cihazın oturum dosya sayısı ya da bayt kotası aşıldı (M-01)."""
+
+    default_code = "QUOTA_EXCEEDED"
+
+
 class PageRangeError(TooliaError, ValueError):
-    pass
+    default_code = "PAGE_RANGE"
 
 
 class EncryptedPdfError(TooliaError):
+    default_code = "ENCRYPTED_PDF"
+
     def __init__(self, path: Path, wrong_password: bool = False) -> None:
         self.path = path
         self.wrong_password = wrong_password
@@ -57,6 +75,8 @@ class EncryptedPdfError(TooliaError):
 
 
 class BrokenPdfError(TooliaError):
+    default_code = "BROKEN_PDF"
+
     def __init__(self, path: Path, detail: str = "") -> None:
         self.path = path
         msg = f"'{path.name}' açılamadı; dosya bozuk olabilir."
@@ -66,6 +86,8 @@ class BrokenPdfError(TooliaError):
 
 
 class UnsupportedFileError(TooliaError):
+    default_code = "UNSUPPORTED_FILE"
+
     def __init__(self, path: Path, expected: str) -> None:
         self.path = path
         super().__init__(f"'{path.name}' bir {expected} dosyası değil.")
@@ -73,6 +95,8 @@ class UnsupportedFileError(TooliaError):
 
 class ImageTooLargeError(TooliaError):
     """Pillow'un sıkıştırma bombası koruması (`DecompressionBombError`) ya da aşırı büyük resim."""
+
+    default_code = "IMAGE_TOO_LARGE"
 
     def __init__(self, path: Path) -> None:
         self.path = path

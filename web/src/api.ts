@@ -112,6 +112,7 @@ export interface Job {
   outputs: string[];
   warnings: string[];
   error: string | null;
+  error_code?: string | null;
   request: Record<string, unknown>;
   files: FileMeta[];
 }
@@ -191,6 +192,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code?: string,
   ) {
     super(message);
   }
@@ -204,13 +206,15 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
   });
   if (!res.ok) {
     let detail = t("Sunucu {status} döndürdü", { status: res.status });
+    let code: string | undefined;
     try {
       const body = await res.json();
       if (body?.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      if (typeof body?.error_code === "string") code = body.error_code;
     } catch {
       /* gövde JSON değil */
     }
-    throw new ApiError(detail, res.status);
+    throw new ApiError(detail, res.status, code);
   }
   return (await res.json()) as T;
 }
@@ -221,22 +225,69 @@ const json = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-/** Yükleme ilerlemesini bildirebilmek için fetch yerine XMLHttpRequest. */
-function uploadFiles(files: File[], onProgress?: (fraction: number) => void): Promise<FileMeta[]> {
+/** Starlette'in `max_files=1000` sınırına takılmamak için büyük yüklemeler partilere bölünür (M-02). */
+export const UPLOAD_BATCH_SIZE = 200;
+
+/** Tek bir yükleme partisini XHR ile gönderir. */
+function uploadBatch(files: File[], onProgress?: (fraction: number) => void): Promise<FileMeta[]> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     files.forEach((f) => form.append("files", f, f.name));
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/files");
     xhr.responseType = "json";
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) {
+        onProgress?.(Math.max(0, Math.min(1, e.loaded / e.total)));
+      }
+    };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response as FileMeta[]);
-      else reject(new ApiError(xhr.response?.detail ?? t("Yükleme başarısız ({status})", { status: xhr.status }), xhr.status));
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(xhr.response as FileMeta[]);
+      } else {
+        const code = typeof xhr.response?.error_code === "string" ? xhr.response.error_code : undefined;
+        reject(
+          new ApiError(
+            xhr.response?.detail ?? t("Yükleme başarısız ({status})", { status: xhr.status }),
+            xhr.status,
+            code,
+          ),
+        );
+      }
     };
     xhr.onerror = () => reject(new ApiError(t("Sunucuya ulaşılamadı"), 0));
     xhr.send(form);
   });
+}
+
+/** Yükleme ilerlemesini bildirebilmek için fetch yerine XMLHttpRequest; 200'den fazla dosyada
+ * Starlette sınırına çarpmamak için partiler hâlinde sırayla gönderir. */
+export async function uploadFiles(files: File[], onProgress?: (fraction: number) => void): Promise<FileMeta[]> {
+  if (files.length === 0) return [];
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  const results: FileMeta[] = [];
+  let uploadedBytes = 0;
+  let completedFiles = 0;
+
+  for (let i = 0; i < files.length; i += UPLOAD_BATCH_SIZE) {
+    const batch = files.slice(i, i + UPLOAD_BATCH_SIZE);
+    const batchBytes = batch.reduce((sum, f) => sum + f.size, 0);
+    const batchResult = await uploadBatch(batch, (batchFrac) => {
+      const frac =
+        totalBytes > 0
+          ? (uploadedBytes + batchBytes * batchFrac) / totalBytes
+          : (completedFiles + batch.length * batchFrac) / files.length;
+      onProgress?.(Math.max(0, Math.min(1, frac)));
+    });
+    results.push(...batchResult);
+    uploadedBytes += batchBytes;
+    completedFiles += batch.length;
+    if (files.length > UPLOAD_BATCH_SIZE) {
+      const doneFrac = totalBytes > 0 ? uploadedBytes / totalBytes : completedFiles / files.length;
+      onProgress?.(Math.max(0, Math.min(1, doneFrac)));
+    }
+  }
+  return results;
 }
 
 export const api = {

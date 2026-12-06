@@ -40,7 +40,7 @@ from toolia.convert.markdown.document import (
 from toolia.convert.markdown.parser import Heading, parse_markdown
 from toolia.core.pdfio import atomic_output
 from toolia.core.textio import decode_text
-from toolia.errors import TooliaError
+from toolia.errors import MAX_TEXT_BYTES, TooliaError
 
 RENDER_TIMEOUT_MS = 90_000
 # Betiğin yazdığı sonuç window'un kendi özelliğidir. Nottaki `<a id="__sonuc">` yalnız
@@ -59,6 +59,8 @@ EMPTY = "<span></span>"
 
 
 class BrowserNotFoundError(TooliaError):
+    default_code = "BROWSER_NOT_FOUND"
+
     def __init__(self) -> None:
         super().__init__("Edge veya Chrome bulunamadı; Markdown → PDF için biri gerekli. "
                          "Ayarlar sayfasındaki motor durumuna bak.")
@@ -72,7 +74,13 @@ class MdResult:
 
 
 def read_markdown(path: Path, warnings: list[str]) -> str:
-    text, note = decode_text(Path(path).read_bytes(), Path(path).name)
+    src = Path(path)
+    if src.stat().st_size > MAX_TEXT_BYTES:
+        raise TooliaError(
+            f"'{src.name}' çok büyük (en fazla {MAX_TEXT_BYTES // (1024 * 1024)} MB).",
+            code="INPUT_TOO_LARGE",
+        )
+    text, note = decode_text(src.read_bytes(), src.name)
     if note:
         warnings.append(note)
     return text

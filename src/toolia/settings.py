@@ -10,6 +10,7 @@ Arayüzden değiştirilen ayarlar (`save_settings`) okunan dosyaya, dosya yoksa 
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import tomllib
@@ -78,7 +79,7 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8790
     data_dir: Path = field(default_factory=default_data_dir)
-    retention_hours: int = 24
+    retention_hours: int | float = 24
     # Şehir planlama paftaları gibi GB'larca PDF'ler için (arkadaş denemesi: 2 GB'lık dosya 1 GB
     # sınırına takıldı). Yükleme akışla yazılır, bellek kullanmaz; disk alanı önceden denetlenir.
     max_upload_mb: int = 8192  # dosya başına
@@ -126,6 +127,58 @@ def _read_toml(path: Path) -> dict:
     return tomllib.loads(path.read_bytes().decode("utf-8-sig"))
 
 
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_positive_number(value: object) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    )
+
+
+def _validate_setting(path: Path, key: str, value: object) -> object:
+    """config.toml'dan okunan tek bir ayarın türünü ve aralığını denetler (K4)."""
+    if key == "port":
+        if not _is_int(value) or not (1 <= value <= 65535):  # type: ignore[operator]
+            raise ValueError(
+                f"{path}: 'port' 1–65535 arasında bir tam sayı olmalı (gelen: {value!r})."
+            )
+        return value
+    if key in ("max_upload_mb", "max_request_mb"):
+        if not _is_int(value) or value <= 0:  # type: ignore[operator]
+            raise ValueError(
+                f"{path}: '{key}' sıfırdan büyük bir tam sayı olmalı (gelen: {value!r})."
+            )
+        return value
+    if key == "retention_hours":
+        if not _is_positive_number(value):
+            raise ValueError(
+                f"{path}: 'retention_hours' sıfırdan büyük bir sayı olmalı (gelen: {value!r})."
+            )
+        return value
+    if key in ("lan", "welcome_done", "open_browser"):
+        if not isinstance(value, bool):
+            raise ValueError(f"{path}: '{key}' true veya false olmalı (gelen: {value!r}).")
+        return value
+    if key in ("host", "default_theme", "default_paper"):
+        if not isinstance(value, str):
+            raise ValueError(f"{path}: '{key}' bir metin olmalı (gelen: {value!r}).")
+        return value
+    if key in ("data_dir", "vault_path"):
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"{path}: '{key}' bir yol metni olmalı (gelen: {value!r}).")
+        return Path(os.path.expandvars(value)) if value else None
+    if key == "allowed_hosts":
+        if not isinstance(value, list) or not all(isinstance(h, str) for h in value):
+            raise ValueError(f"{path}: 'allowed_hosts' metin listesi olmalı (gelen: {value!r}).")
+        return value
+    raise ValueError(f"{path}: bilinmeyen ayar: {key}")
+
+
 def load_settings(config_file: Path | None = None) -> Settings:
     path = config_file
     if path is None:
@@ -145,18 +198,26 @@ def load_settings(config_file: Path | None = None) -> Settings:
     for key, value in raw.items():
         if key == "engines":
             continue
-        if key in ("data_dir", "vault_path"):
-            value = Path(os.path.expandvars(value)) if value else None
-            if key == "data_dir" and value is None:
-                continue
-        setattr(settings, key, value)
+        validated = _validate_setting(path, key, value)
+        if key == "data_dir" and validated is None:
+            continue
+        setattr(settings, key, validated)
 
     engine_raw = raw.get("engines", {})
+    if not isinstance(engine_raw, dict):
+        raise ValueError(f"{path}: [engines] bir tablo olmalı (gelen: {engine_raw!r}).")
     engine_known = {f.name for f in fields(EnginePaths)}
     if bad := set(engine_raw) - engine_known:
         names = ", ".join(sorted(bad))
         raise ValueError(f"{path}: [engines] altında bilinmeyen ayar(lar): {names}")
-    settings.engines = EnginePaths(**engine_raw)
+    engine_clean: dict[str, str] = {}
+    for key, value in engine_raw.items():
+        if value is not None and not isinstance(value, str):
+            raise ValueError(
+                f"{path}: [engines].{key} bir metin veya boş olmalı (gelen: {value!r})."
+            )
+        engine_clean[key] = value or ""
+    settings.engines = EnginePaths(**engine_clean)
     settings.config_file = path
     return settings
 
