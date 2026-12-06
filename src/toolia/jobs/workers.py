@@ -19,7 +19,7 @@ from toolia.core import compress as compresslib
 from toolia.core import content, images, pages, security
 from toolia.core import layout as layoutlib
 from toolia.core.pdfio import base_name, safe_filename, split_ext, strip_ext
-from toolia.errors import EncryptedPdfError, TooliaError, UnsupportedFileError
+from toolia.errors import MAX_TEXT_BYTES, EncryptedPdfError, TooliaError, UnsupportedFileError
 from toolia.storage import FileMeta
 
 Report = Callable[[float, str], None]
@@ -118,7 +118,7 @@ def with_display_name(e: TooliaError, store) -> TooliaError:
         return e
     if isinstance(e, EncryptedPdfError):
         return EncryptedPdfError(Path(name), e.wrong_password)
-    return TooliaError(str(e).replace(f"'{path.name}'", f"'{name}'"))
+    return TooliaError(str(e).replace(f"'{path.name}'", f"'{name}'"), code=e.code)
 
 
 def compose(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
@@ -277,10 +277,21 @@ def md_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
         if req.text is not None:
             text = req.text
         else:
-            text, note = decode_text(store.path(req.file).read_bytes(), meta.name)
+            src_path = store.path(req.file)
+            if src_path.stat().st_size > MAX_TEXT_BYTES:
+                raise TooliaError(
+                    f"'{meta.name}' çok büyük (en fazla {MAX_TEXT_BYTES // (1024 * 1024)} MB).",
+                    code="INPUT_TOO_LARGE",
+                )
+            text, note = decode_text(src_path.read_bytes(), meta.name)
             notes += [note] if note else []
     else:
         name, text = req.name, req.text or ""
+    if len(text) > MAX_TEXT_BYTES or len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+        raise TooliaError(
+            f"'{name}' çok büyük (en fazla {MAX_TEXT_BYTES // (1024 * 1024)} MB).",
+            code="INPUT_TOO_LARGE",
+        )
     md_name = safe_filename(split_ext(base_name(name))[0], fallback="belge") + ".md"
     source = work / md_name
     # newline="": Windows'ta \n → \r\n çevrilmesin; metin zaten \r\n içeriyorsa \r\r\n olur ve
@@ -754,7 +765,9 @@ def pipeline(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
         if not _STEP_FILE_RE.search(msg):
             raise
         name = store.get(req.file).name
-        raise TooliaError(f"{state['prefix']}: {_STEP_FILE_RE.sub(lambda _m: name, msg)}") from e
+        raise TooliaError(
+            f"{state['prefix']}: {_STEP_FILE_RE.sub(lambda _m: name, msg)}", code=e.code
+        ) from e
 
 
 def _pipeline(store, settings, req, report, tmp: Path, job_id, state: dict) -> WorkResult:

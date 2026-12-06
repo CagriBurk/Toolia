@@ -84,6 +84,7 @@ class Job:
     outputs: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
+    error_code: str | None = None
     rev: int = 0  # her değişiklikte artar; canlı izleme (SSE) farkı buradan anlar
     # None: bu bilgisayar; metin: eşleşmiş cihaz. İş bu kimlikle çalışır (`toolia.access`).
     owner: str | None = None
@@ -111,6 +112,7 @@ class Job:
             "outputs": outputs,
             "warnings": warnings,
             "error": self.error,
+            "error_code": self.error_code,
             "rev": self.rev,
             "owner": self.owner,
         }
@@ -418,10 +420,13 @@ class JobManager:
             # kalktıysa sonuç "iptal"dir.
             self._update(job, True, status="iptal", finished=now, message="İptal edildi")
         elif isinstance(e, (TooliaError, FileNotFoundError, ValueError)):
-            self._update(job, True, status="hata", finished=now, error=str(e), message="Hata")
+            code = e.code if isinstance(e, TooliaError) else None
+            self._update(job, True, status="hata", finished=now, error=str(e), error_code=code,
+                         message="Hata")
         elif is_disk_full(e):
             self._update(job, True, status="hata", finished=now, message="Hata",
-                         error="Diskte yer kalmadı. Biraz yer aç ve yeniden dene.")
+                         error="Diskte yer kalmadı. Biraz yer aç ve yeniden dene.",
+                         error_code="DISK_FULL")
         else:  # beklenmeyen: kullanıcıya kısa, loga ayrıntılı
             eid = error_id()
             log.error("[%s] İş %s (%s) beklenmedik hata", eid, job.id, job.type, exc_info=e)

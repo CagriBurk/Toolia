@@ -32,7 +32,13 @@ from toolia.api.limits import RequestLimits
 from toolia.api.security import COOKIE, SecurityHeaders, SessionGuard, Sessions, app_csp
 from toolia.convert.markdown.document import ASSETS as MD_ASSETS
 from toolia.convert.markdown.document import katex_script_hash
-from toolia.errors import DiskFullError, TooliaError, error_id, unexpected_message
+from toolia.errors import (
+    DiskFullError,
+    QuotaExceededError,
+    TooliaError,
+    error_id,
+    unexpected_message,
+)
 from toolia.jobs import JobManager
 from toolia.settings import Settings
 from toolia.storage import FileNotInStoreError, FileStore
@@ -127,6 +133,11 @@ def register_mime_types() -> None:
         mimetypes.add_type(mime, ext)
 
 
+def _log_safe(value: object) -> str:
+    """Günlük enjeksiyonunu önler: satır sonu karakterlerini boşlukla değiştirir."""
+    return str(value).replace("\r", " ").replace("\n", " ")
+
+
 def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
     register_mime_types()
     if not settings.lan and settings.host not in lan.LOOPBACK_HOSTS:
@@ -178,15 +189,22 @@ def create_app(settings: Settings, *, start_background: bool = True) -> FastAPI:
 
     @app.exception_handler(TooliaError)
     async def _app_error(request: Request, exc: TooliaError):
-        status = (404 if isinstance(exc, FileNotInStoreError) else
-              507 if isinstance(exc, DiskFullError) else 400)
-        return JSONResponse({"detail": access.redact(str(exc))}, status_code=status)
+        status = (
+            404 if isinstance(exc, FileNotInStoreError) else
+            413 if isinstance(exc, QuotaExceededError) else
+            507 if isinstance(exc, DiskFullError) else
+            400
+        )
+        body: dict[str, str] = {"detail": access.redact(str(exc))}
+        if exc.code:
+            body["error_code"] = exc.code
+        return JSONResponse(body, status_code=status)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
         eid = error_id()
-        log.error("[%s] %s %s beklenmedik hata", eid, request.method, request.url.path,
-                  exc_info=exc)
+        log.error("[%s] %s %s beklenmedik hata", eid, _log_safe(request.method),
+                  _log_safe(request.url.path), exc_info=exc)
         return JSONResponse({"detail": access.redact(unexpected_message(exc, eid))},
                             status_code=500)
 
@@ -382,7 +400,7 @@ def _mount_ui(app: FastAPI, dist: Path, sessions: Sessions, *, lan_mode: bool) -
             if device_token is None:
                 return HTMLResponse(LAN_LOCKED_PAGE, status_code=403)
             # Eşleşti: cihaza kendi çerezini ver, belirteci adres çubuğundan sil.
-            log.info("Telefon modu: yeni cihaz eşleşti (%s)", host)
+            log.info("Telefon modu: yeni cihaz eşleşti (%s)", _log_safe(host))
             resp = RedirectResponse("/", status_code=303)
             _set_cookie(resp, device_token)
             return resp
