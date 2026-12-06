@@ -124,7 +124,8 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Taslak: her değişiklikte (biraz bekleyerek) yerel depoya; kaydedilmiş hâle dönünce silinir.
+  // Taslak: her değişiklikte (biraz bekleyerek) oturum deposuna (sessionStorage, D-01);
+  // kaydedilmiş hâle dönünce silinir.
   useEffect(() => {
     if (text === null) return;
     if (!dirty) {

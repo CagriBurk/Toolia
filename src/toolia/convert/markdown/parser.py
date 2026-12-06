@@ -13,8 +13,9 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 
 import yaml
 from markdown_it import MarkdownIt
@@ -56,6 +57,208 @@ _ATX_HEADING = re.compile(r" {0,3}(#{1,6})(?=[ \t]|$)")
 # Satır içi formül: `$` dizisinin yalnız başından denenir, iyelikli niceleyici geri dönmez
 # (`$$$$…` satırında karesel arama olmasın).
 _INLINE_MATH = re.compile(r"(?<!\$)\$++[^$]++\$+")
+
+
+# --- Ham HTML temizleyici (K5: gerçek html.parser, izin listesi) --------------------------------
+
+_SAFE_TAGS = frozenset({
+    "a", "abbr", "address", "article", "aside", "b", "bdi", "bdo", "blockquote", "br",
+    "caption", "cite", "code", "col", "colgroup", "dd", "del", "details", "dfn", "div",
+    "dl", "dt", "em", "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
+    "header", "hr", "i", "img", "ins", "kbd", "li", "main", "mark", "nav", "ol", "p", "pre",
+    "q", "rp", "rt", "ruby", "s", "samp", "section", "small", "span", "strong", "sub",
+    "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "time", "tr", "u",
+    "ul", "var", "wbr",
+})
+_VOID_TAGS = frozenset({"br", "col", "hr", "img", "wbr"})
+# İçeriğiyle birlikte tamamen düşürülecek tehlikeli kapsayıcılar.
+_DROP_CONTENT_TAGS = frozenset({
+    "applet", "button", "embed", "form", "head", "iframe", "math", "noembed", "noframes",
+    "noscript", "object", "option", "script", "select", "style", "svg", "template",
+    "textarea", "title", "xmp",
+})
+_GLOBAL_ATTRS = frozenset({
+    "aria-hidden", "aria-label", "class", "data-callout", "data-fold", "data-line",
+    "data-source", "data-toc-index", "dir", "id", "lang", "role", "title",
+})
+_TAG_ATTRS: dict[str, frozenset[str]] = {
+    "a": frozenset({"href", "rel"}),
+    "blockquote": frozenset({"cite"}),
+    "col": frozenset({"span"}),
+    "colgroup": frozenset({"span"}),
+    "del": frozenset({"cite", "datetime"}),
+    "details": frozenset({"open"}),
+    "img": frozenset({"alt", "height", "src", "style", "width"}),
+    "ins": frozenset({"cite", "datetime"}),
+    "li": frozenset({"value"}),
+    "ol": frozenset({"reversed", "start", "type"}),
+    "q": frozenset({"cite"}),
+    "td": frozenset({"align", "colspan", "rowspan", "scope", "style"}),
+    "th": frozenset({"align", "colspan", "rowspan", "scope", "style"}),
+    "time": frozenset({"datetime"}),
+}
+_DATA_IMAGE_PREFIX = re.compile(
+    r"^data:image/(?:png|jpe?g|gif|webp|bmp|avif);base64,[A-Za-z0-9+/=\s]+$",
+    re.IGNORECASE,
+)
+_IMG_STYLE_DECL = re.compile(r"^(?:width:\d+px|height:\d+px|object-fit:contain)$", re.IGNORECASE)
+_CELL_STYLE_DECL = re.compile(r"^text-align:(?:left|right|center|justify)$", re.IGNORECASE)
+_CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _is_safe_url(
+    raw: str,
+    *,
+    allow_mailto: bool = False,
+    allow_file: bool = False,
+    allow_data_image: bool = False,
+) -> bool:
+    """Bağlantı / resim adresinin şemasını denetler (belirsizlikte reddet, K4)."""
+    cleaned = _CTRL_CHARS.sub("", raw).strip()
+    if not cleaned:
+        return False
+    if cleaned.startswith(("//", "\\\\")):
+        return False
+    try:
+        scheme = urlsplit(cleaned).scheme.lower()
+    except ValueError:
+        return False
+    if scheme == "":
+        return True
+    if scheme in ("http", "https"):
+        return True
+    if allow_mailto and scheme == "mailto":
+        return True
+    if allow_file and scheme == "file":
+        return True
+    if allow_data_image and scheme == "data":
+        return bool(_DATA_IMAGE_PREFIX.match(cleaned))
+    return False
+
+
+def _safe_style(tag: str, value: str) -> str | None:
+    """Yalnızca resim boyutu (Obsidian |300x200) ve tablo hizalaması (text-align)."""
+    if tag == "img":
+        pattern = _IMG_STYLE_DECL
+    elif tag in ("td", "th"):
+        pattern = _CELL_STYLE_DECL
+    else:
+        return None
+    kept: list[str] = []
+    for part in value.split(";"):
+        decl = re.sub(r"\s+", "", part)
+        if not decl:
+            continue
+        if pattern.match(decl):
+            kept.append(decl.lower())
+    return ";".join(kept) if kept else None
+
+
+class _HtmlSanitizer(HTMLParser):
+    """İzin listeli HTML temizleyici (K5, G-06): tehlikeli etiketleri, olay özniteliklerini
+    ve güvensiz URL şemalarını çıkarır; güvenli Markdown/Obsidian/KaTeX/Pygments/Mermaid
+    çıktısını korur."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._out: list[str] = []
+        self._skip_stack: list[str] = []
+
+    def _clean_attrs(self, tag: str, attrs: list[tuple[str, str | None]]) -> list[tuple[str, str]]:
+        allowed = _GLOBAL_ATTRS | _TAG_ATTRS.get(tag, frozenset())
+        out: list[tuple[str, str]] = []
+        for raw_name, raw_val in attrs:
+            name = (raw_name or "").lower()
+            if not name or name.startswith("on") or name not in allowed:
+                continue
+            val = "" if raw_val is None else raw_val
+            if name == "href":
+                if not _is_safe_url(val, allow_mailto=True):
+                    continue
+            elif name == "cite":
+                if not _is_safe_url(val):
+                    continue
+            elif name == "src":
+                if not _is_safe_url(val, allow_file=True, allow_data_image=True):
+                    continue
+            elif name == "style":
+                cleaned = _safe_style(tag, val)
+                if not cleaned:
+                    continue
+                val = cleaned
+            out.append((name, val))
+        return out
+
+    def _emit_open(
+        self, tag: str, attrs: list[tuple[str, str | None]], *, self_close: bool
+    ) -> None:
+        cleaned = self._clean_attrs(tag, attrs)
+        attr_str = "".join(f' {k}="{html.escape(v, quote=True)}"' for k, v in cleaned)
+        if tag == "br":
+            self._out.append(f"<br{attr_str} />")
+        elif self_close and tag in _VOID_TAGS:
+            self._out.append(f"<{tag}{attr_str} />")
+        else:
+            self._out.append(f"<{tag}{attr_str}>")
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if self._skip_stack:
+            if t in _DROP_CONTENT_TAGS:
+                self._skip_stack.append(t)
+            return
+        if t in _DROP_CONTENT_TAGS:
+            self._skip_stack.append(t)
+            return
+        if t not in _SAFE_TAGS:
+            return
+        self._emit_open(t, attrs, self_close=False)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if self._skip_stack or t in _DROP_CONTENT_TAGS or t not in _SAFE_TAGS:
+            return
+        self._emit_open(t, attrs, self_close=True)
+        if t not in _VOID_TAGS:
+            self._out.append(f"</{t}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if self._skip_stack:
+            if t == self._skip_stack[-1]:
+                self._skip_stack.pop()
+            elif t in self._skip_stack:
+                while self._skip_stack and self._skip_stack[-1] != t:
+                    self._skip_stack.pop()
+                if self._skip_stack:
+                    self._skip_stack.pop()
+            return
+        if t in _SAFE_TAGS and t not in _VOID_TAGS:
+            self._out.append(f"</{t}>")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip_stack:
+            self._out.append(html.escape(data, quote=False))
+
+    def handle_comment(self, data: str) -> None:
+        pass
+
+    def handle_decl(self, decl: str) -> None:
+        pass
+
+    def handle_pi(self, data: str) -> None:
+        pass
+
+    def result(self) -> str:
+        return "".join(self._out)
+
+
+def sanitize_html(raw: str) -> str:
+    """Markdown'dan üretilen HTML'i izin listesiyle temizler (G-06, K5)."""
+    sanitizer = _HtmlSanitizer()
+    sanitizer.feed(raw)
+    sanitizer.close()
+    return sanitizer.result()
 
 
 def slugify(text: str) -> str:
@@ -666,7 +869,9 @@ def _parse_markdown_internal(
             heading = Heading(
                 level=int(tok.tag[1]),
                 id=tok.attrGet("id") or "",
-                html=md.renderer.renderInline(inline.children or [], md.options, env),
+                html=sanitize_html(
+                    md.renderer.renderInline(inline.children or [], md.options, env)
+                ),
                 text=_plain_text(inline.children),
                 line=(tok.map[0] + 1) if tok.map else 0,
                 embedded=embed_depth > 0,
@@ -675,7 +880,7 @@ def _parse_markdown_internal(
             headings.append(heading)
     env["heading_pass"] = False
 
-    body = md.renderer.render(tokens, md.options, env)
+    body = sanitize_html(md.renderer.render(tokens, md.options, env))
     title = front.get("title") or front.get("baslik") or front.get("başlık")
     if not title and headings and headings[0].level == 1:
         title = headings[0].text
