@@ -24,7 +24,8 @@ Biçim dönüştürme (`convert_office_format`) aynı çağrı düzenini kullan�
 from __future__ import annotations
 
 import contextlib
-import os
+import csv
+import io
 import re
 import shutil
 import subprocess
@@ -125,13 +126,17 @@ DEAD_PROXY = "http://127.0.0.1:9"
 
 
 def _soffice_env() -> dict[str, str]:
-    """LibreOffice'in ortamı: vekil değişkenleri ölü vekile (G-12)."""
-    env = dict(os.environ)
-    for key in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY",
-                "http_proxy", "https_proxy", "ftp_proxy", "all_proxy"):
-        env[key] = DEAD_PROXY
-    env["NO_PROXY"] = env["no_proxy"] = ""
-    return env
+    """LibreOffice'in ortamı: izin listeli temiz ortam + ölü vekil (K3, G-12, L-05)."""
+    proxy = {key: DEAD_PROXY for key in (
+        "HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY",
+        "http_proxy", "https_proxy", "ftp_proxy", "all_proxy",
+    )}
+    proxy["NO_PROXY"] = proxy["no_proxy"] = ""
+    return engines.engine_environment(
+        include_profile=True,
+        include_display=not engines.on_windows(),
+        overrides=proxy,
+    )
 
 
 def harden_profile(profile: Path) -> Path:
@@ -386,6 +391,32 @@ _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _ENCRYPTED_STREAM = "EncryptedPackage".encode("utf-16-le")
 _UTF8_BOM = b"\xef\xbb\xbf"
 _CP1254, _UTF8 = 36, 76  # LibreOffice karakter kümesi numaraları (rtl_TextEncoding)
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_SAFE_NEGATIVE_NUMBER = re.compile(
+    r"^-(?:\d+(?:[.,]\d+)?|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$"
+)
+
+
+def _sanitize_csv_cell(cell: str) -> str:
+    """Excel/Calc formül enjeksiyonuna karşı hücreyi etkisizleştirir (M-05).
+    Geçerli negatif sayılar (`-12.5`, `-12,5`, `-1.234,56`) bozulmaz."""
+    if not cell or not cell.startswith(_CSV_FORMULA_PREFIXES):
+        return cell
+    if cell.startswith("-") and _SAFE_NEGATIVE_NUMBER.match(cell):
+        return cell
+    return "'" + cell
+
+
+def sanitize_csv(raw: bytes) -> bytes:
+    """UTF-8 CSV çıktısındaki formül enjeksiyonu hücrelerini etkisizleştirir;
+    UTF-8 BOM ve ';' ayracını korur (K5, M-05)."""
+    text = raw.removeprefix(_UTF8_BOM).decode("utf-8")
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=";", quotechar='"')
+    out = io.StringIO(newline="")
+    writer = csv.writer(out, delimiter=";", quotechar='"', quoting=csv.QUOTE_MINIMAL)
+    for row in reader:
+        writer.writerow([_sanitize_csv_cell(cell) for cell in row])
+    return _UTF8_BOM + out.getvalue().encode("utf-8")
 
 
 def _label(ext: str) -> str:
@@ -515,9 +546,9 @@ def _finish_format(produced: Path, item: OfficeItem, target: str) -> list[str]:
         elif data_ok:
             raw = produced.read_bytes()
             data_ok = bool(raw.removeprefix(_UTF8_BOM).strip())
-            if target == ".csv" and not raw.startswith(_UTF8_BOM):
-                produced.write_bytes(_UTF8_BOM + raw)
-    except (OSError, zipfile.BadZipFile) as e:
+            if target == ".csv" and data_ok:
+                produced.write_bytes(sanitize_csv(raw))
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError, csv.Error) as e:
         raise OfficeConversionError(f"'{item.name}' için üretilen dosya okunamadı.") from e
     if not data_ok:
         raise OfficeConversionError(

@@ -48,15 +48,20 @@ def launch_offline(playwright, executable_path: str, marker: str | None = None):
     """Başsız, ağsız tarayıcı. `marker`: komut satırına eklenen (tarayıcının yok saydığı) işaret;
     takılan ya da iptal edilen baskıda süreç ağacı bununla bulunup öldürülür
     (`OfflineBrowser`)."""
-    import os
-
     from toolia import engines
 
     args = OFFLINE_ARGS + ([f"{MARKER_FLAG}={marker}"] if marker else [])
-    kwargs: dict = {"executable_path": executable_path, "headless": True, "args": args}
+    overrides = {}
     if snap_tmp := engines.snap_temp_base(executable_path):
-        kwargs["env"] = {**os.environ, "TMPDIR": str(snap_tmp)}
-    return playwright.chromium.launch(**kwargs)
+        overrides["TMPDIR"] = str(snap_tmp)
+    env = engines.engine_environment(
+        include_profile=True,
+        include_display=not engines.on_windows(),
+        overrides=overrides or None,
+    )
+    return playwright.chromium.launch(
+        executable_path=executable_path, headless=True, args=args, env=env,
+    )
 
 
 class OfflineBrowser:

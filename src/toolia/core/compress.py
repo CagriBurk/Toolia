@@ -24,7 +24,7 @@ from typing import Literal
 
 import pymupdf
 
-from toolia import proc, tempdirs
+from toolia import engines, proc, tempdirs
 from toolia.core.pdfio import atomic_output, opened
 from toolia.errors import TooliaError
 
@@ -134,7 +134,10 @@ def _ghostscript(gs: str, src: Path, out: Path, report: Progress | None = None) 
             report(n / total[0], f"Ghostscript ile ek deneme: sayfa {n}/{total[0]}")
 
     try:  # iptal (proc.Cancelled) yukarı geçer; süreç ağacı öldürülür
-        code, tail = proc.run_lines(args, timeout=GS_TIMEOUT_S, on_line=on_line, cwd=out.parent)
+        code, tail = proc.run_lines(
+            args, timeout=GS_TIMEOUT_S, on_line=on_line, cwd=out.parent,
+            env=engines.engine_environment(),
+        )
     except (OSError, proc.TimedOut):
         return False
     if code != 0 or not out.is_file():
