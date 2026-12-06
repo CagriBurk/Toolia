@@ -152,7 +152,8 @@ Belgeler hiçbir sunucuya yüklenmez; bilinen üç dış ağ istisnası şeffaf 
   Microsoft hizmetlerine bağlanabilir; ağ çıkışı testlerinde bu trafikte belge içeriğinin olmadığı
   doğrulanmıştır. (Linux'ta Chrome/Chromium/Edge kullanılır.)
 - **MiKTeX (Windows, LaTeX → PDF):** eksik paketleri CTAN'dan otomatik indirebilir; belge içeriği
-  gönderilmez ve istenirse çevrimdışı mod (`--miktex-disable-installer`) seçilebilir.
+  gönderilmez ve istenirse arayüzdeki "Çevrimdışı derle" seçeneği ya da `toolia latex --cevrimdisi`
+  kullanılabilir.
 - **İsteğe bağlı güncelleme denetimi:** yalnızca kullanıcı açıkça tetiklediğinde GitHub Releases
   sayfasına bağlanır.
 

@@ -27,7 +27,7 @@
 | **O5** | Orta | `Home.tsx` yönlendirmesi `.csv` / `.txt` içeren LaTeX projelerini reddediyor | Kapatıldı (0.15.0) |
 | **O6** | Orta | `CommandPalette` LaTeX dosyalarını PDF sanıyor; `Jobs.tsx`'te `tex_to_pdf` ikonu eksik | Kapatıldı (0.15.0) |
 | **O7** | Orta | Telefon modunda arayüz deneyimi ve `workers.install_engine` ikinci katman eksikliği | Kapatıldı (0.15.0) |
-| **O8** | Orta | MiKTeX `--enable-installer` / `AutoInstall=1` çevrimdışı vaadiyle çelişiyor; `ag_cikisi.py` kapsamıyor | Kapatıldı / Belgelendi (0.15.0–0.16.0: `--miktex-disable-installer` eklendi, istisna `SECURITY.md` ve `KULLANIM.md`'de belgelendi) |
+| **O8** | Orta | MiKTeX `--enable-installer` / `AutoInstall=1` çevrimdışı vaadiyle çelişiyor; `ag_cikisi.py` kapsamıyor | Kapatıldı / Belgelendi (0.15.0–0.16.0: `toolia latex --cevrimdisi` ve MiKTeX `--miktex-disable-installer` eklendi, istisna `SECURITY.md` ve `KULLANIM.md`'de belgelendi) |
 | **D1** | Düşük | `pick_engine` ve `_code` yorum/paket algılama eksikleri | Kapatıldı (0.15.0) |
 | **D2** | Düşük | Günlük çözümleme kenar durumları (LuaLaTeX 79 karakter sarma, sınıf seçeneği `turkish`, vb.) | Kapatıldı (0.15.0) |
 | **D3** | Düşük | CLI `toolia latex` girdi uzantı kontrolü ve `-o` üst klasör oluşturma eksikliği | Kapatıldı (0.15.0) |

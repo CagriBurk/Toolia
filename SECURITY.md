@@ -56,11 +56,11 @@ oluşabilir:
    doğrulanmıştır.
 2. **MiKTeX otomatik paket indirme (Windows, LaTeX → PDF):** Kurulu olmayan bir LaTeX paketi
    istendiğinde MiKTeX CTAN üzerinden eksik paketi otomatik indirebilir. Belge içeriği
-   gönderilmez; istenirse arayüzden/komut satırından çevrimdışı mod
-   (`--miktex-disable-installer`) seçilebilir.
-3. **İsteğe bağlı güncelleme denetimi:** Yalnızca kullanıcı açıkça "Güncellemeleri denetle"
-   düğmesine bastığında (veya `toolia guncelle` çalıştırdığında) Toolia'nın kendi GitHub Releases
-   sayfasına tek bir `GET` isteği gönderilir; telefon modundaki cihazlar bu denetimi tetikleyemez.
+   gönderilmez; istenirse arayüzdeki "Çevrimdışı derle" seçeneği veya komut satırında
+   `toolia latex --cevrimdisi` kullanılabilir.
+3. **İsteğe bağlı güncelleme denetimi:** Yalnızca kullanıcı Ayarlar ekranından açıkça
+   "Güncellemeleri denetle" düğmesine bastığında Toolia'nın kendi GitHub Releases sayfasına tek
+   bir `GET` isteği gönderilir; telefon modundaki cihazlar bu denetimi tetikleyemez.
 
 ---
 
@@ -84,6 +84,6 @@ oluşabilir:
   1. **Microsoft Edge** may contact Microsoft's own telemetry/service endpoints (verified to
      contain no document content).
   2. **MiKTeX** (Windows LaTeX → PDF) may auto-install missing packages from CTAN unless offline
-     mode (`--miktex-disable-installer`) is used.
+     mode (`toolia latex --cevrimdisi` or the UI offline option) is used.
   3. **Optional update check** connects to GitHub Releases only when explicitly triggered by the
      local user.
