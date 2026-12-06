@@ -64,6 +64,8 @@ ROOT = Path(__file__).resolve().parents[1]
         ('<a href="data:text/html,<script>alert(1)</script>">tıkla</a>', "data:text/html"),
         ('<img src="data:image/svg+xml;base64,PHN2Zz4=">', "data:image/svg+xml"),
         ('<img src="data:text/html;base64,PHNjcmlwdD4=">', "data:text/html"),
+        ('<img src="file://saldirgan.invalid/pay/x.png">', "saldirgan.invalid"),
+        ('<img src="file:////192.0.2.1/pay/x.png">', "192.0.2.1"),
         ('<p style="background:url(https://saldirgan.invalid)">x</p>', "background:url"),
     ],
 )

@@ -120,9 +120,10 @@ def _is_safe_url(
     if cleaned.startswith(("//", "\\\\")):
         return False
     try:
-        scheme = urlsplit(cleaned).scheme.lower()
+        parsed = urlsplit(cleaned)
     except ValueError:
         return False
+    scheme = parsed.scheme.lower()
     if scheme == "":
         return True
     if scheme in ("http", "https"):
@@ -130,7 +131,9 @@ def _is_safe_url(
     if allow_mailto and scheme == "mailto":
         return True
     if allow_file and scheme == "file":
-        return True
+        # K1 savunma derinliği: sunucu adlı (`file://sunucu/...`) ya da UNC (`file:////...`)
+        # adresler temizleyicide de kesilir; yalnız yerel `file:///...` bırakılır.
+        return not parsed.netloc and not parsed.path.startswith(("//", "\\\\"))
     if allow_data_image and scheme == "data":
         return bool(_DATA_IMAGE_PREFIX.match(cleaned))
     return False
