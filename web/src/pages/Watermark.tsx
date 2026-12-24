@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type FileMeta, type FontInfo } from "../api";
 import FilePicker, { FileRow, FilesCard } from "../components/FilePicker";
 import Icon from "../components/Icon";
+import ToolGlyph from "../components/ToolGlyph";
 import JobPanel from "../components/JobPanel";
 import PagePreview from "../components/PagePreview";
 import PageHeader from "../components/PageHeader";
@@ -203,7 +204,7 @@ export default function Watermark({ route }: { route: Route }) {
             disabled={!ready || job.running}
             onClick={start}
           >
-            <Icon icon={toolForRoute("filigran")!.icon} />
+            <ToolGlyph id={toolForRoute("filigran")!.id} size={24} />
             {t("Filigran ekle")}
           </button>
           <JobPanel job={job.job} error={job.error ?? initial.error} />

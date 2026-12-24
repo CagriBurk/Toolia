@@ -1050,7 +1050,7 @@ def test_window_bar_follows_app_theme_and_icons_are_png(server, page):
     toggle = page.locator(".topbar button.icon-button.outline").last
     if page.evaluate("() => document.documentElement.dataset.theme") != "dark":
         toggle.click()
-    assert page.evaluate(colors) == ["#161a22", "#161a22"]
+    assert page.evaluate(colors) == ["#1b201e", "#1b201e"]
     toggle.click()
     assert page.evaluate(colors) == ["#ffffff", "#ffffff"]
     page.reload()  # ilk boyamada da (tema.js) seçilen tema

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from
 import { GROUPS, TOOLS, GROUP_TONE } from "../tools";
 import { t } from "../i18n";
 import Icon from "./Icon";
+import ToolGlyph from "./ToolGlyph";
 
 const PANEL_ID = "tum-araclar";
 
@@ -94,7 +95,7 @@ export default function ToolMenu({ section }: { section: string }) {
               const tone = GROUP_TONE[group];
               const headId = `${PANEL_ID}-${tone}`;
               return (
-                <div key={group}>
+                <div key={group} className={`tone-${tone}`}>
                   <p id={headId} className="tool-menu-head">
                     <span className={`dot ${tone}`} aria-hidden="true" />
                     {t(group)}
@@ -114,9 +115,7 @@ export default function ToolMenu({ section }: { section: string }) {
                               if (current) button.current?.focus();
                             }}
                           >
-                            <span className={`tile sm ${tool.tone}`}>
-                              <Icon icon={tool.icon} size={16} />
-                            </span>
+                            <ToolGlyph id={tool.id} size={26} />
                             {t(tool.title)}
                           </a>
                         </li>

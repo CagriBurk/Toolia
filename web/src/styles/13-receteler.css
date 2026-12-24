@@ -13,7 +13,7 @@
   border: 1.5px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
 
 .recipe-card:hover {
@@ -21,9 +21,13 @@
 }
 
 .recipe-card.on {
-  border-color: var(--accent);
-  background: var(--accent-faint);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--text);
+  background: var(--tone);
+  color: var(--tone-ink);
+}
+
+.recipe-card.on :is(button, .muted, span:not(.chip)) {
+  color: inherit;
 }
 
 .recipe-card-main {
@@ -106,7 +110,7 @@
   flex: none;
   width: 24px;
   height: 24px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -22,7 +22,7 @@ import Split from "./pages/Split";
 import Welcome from "./pages/Welcome";
 import { navigate, useRoute } from "./router";
 import { toast } from "./toast";
-import { TOOLS } from "./tools";
+import { toolForRoute, TOOLS } from "./tools";
 import { t } from "./i18n";
 
 // pdf.js büyük; yalnızca düzenleyici açılınca yüklensin.
@@ -200,8 +200,10 @@ export default function App() {
 
   const home = ready && !showWelcome && (section === "araclar" || !(NAV.some((n) => n.route === section) || TOOLS.some((x) => x.route === section)));
 
+  const tone = toolForRoute(section)?.tone;
+
   return (
-    <div className={`shell${["duzenle", "md", "editor"].includes(section) ? " wide" : ""}${home ? " full" : ""}`}>
+    <div className={`shell${["duzenle", "md", "editor"].includes(section) ? " wide" : ""}${home ? " full" : ""}${tone ? ` tone-${tone}` : ""}`}>
       <a className="skip-link" href="#icerik" onClick={(e) => (e.preventDefault(), main.current?.focus())}>
         {t("İçeriğe geç")}
       </a>

@@ -16,7 +16,7 @@
   min-height: 0;
   padding: 12px 14px;
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
   font-size: 14px;
@@ -35,15 +35,14 @@
 }
 
 .layout-tabs button.on {
-  border-color: var(--accent);
-  background: var(--accent-faint);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-  color: var(--text);
+  border-color: var(--text);
+  background: var(--tone);
+  color: var(--tone-ink);
   font-weight: 650;
 }
 
 .layout-tabs button.on .icon {
-  color: var(--accent-text);
+  color: inherit;
 }
 
 .layout-mode-hint {

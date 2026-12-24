@@ -27,6 +27,7 @@ import { t } from "../i18n";
 import { toolForRoute } from "../tools";
 import { fileType, fileTypeTone } from "./FilePicker";
 import Icon from "./Icon";
+import ToolGlyph from "./ToolGlyph";
 
 interface ContinueOption {
   route: string;
@@ -192,7 +193,7 @@ function ContinueMenu({ files, bulk = false }: { files: FileMeta[]; bulk?: boole
                 className="continue-row"
                 onClick={() => choose(opt.route)}
               >
-                {tool && <Icon icon={tool.icon} size={16} />}
+                {tool && <ToolGlyph id={tool.id} size={20} />}
                 <span>{t(opt.label)}</span>
               </button>
             );
@@ -417,7 +418,7 @@ export function ActionCard({
       </dl>
       {note && <div className="side-note">{note}</div>}
       <button type="button" className={`${done ? "" : "primary "}block action`} disabled={disabled} onClick={onRun}>
-        {busy ? <Icon icon={LoaderCircle} className="spin" /> : tool && <Icon icon={tool.icon} />}
+        {busy ? <Icon icon={LoaderCircle} className="spin" /> : tool && <ToolGlyph id={tool.id} size={24} />}
         {label}
       </button>
     </section>

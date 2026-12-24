@@ -10,13 +10,8 @@
   margin: 0;
 }
 
-.jobs .card {
-  padding: 22px 18px;
-  border-radius: 20px;
-}
-
 .jobs .section-head {
-  padding: 0 8px 10px;
+  padding: 0 0 10px;
 }
 
 .empty-state {
@@ -132,7 +127,7 @@
 .job-warnings ul {
   margin: 6px 0 0;
   padding: 8px 12px 8px 26px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--warn-soft);
   color: var(--text);
   overflow-wrap: anywhere;
@@ -162,7 +157,7 @@
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--accent-text);
   font-size: 13px;
@@ -373,10 +368,6 @@
 @media (max-width: 640px) {
   .jobs {
     gap: 20px;
-  }
-
-  .jobs .card {
-    padding: 18px 10px;
   }
 
   .job-file {

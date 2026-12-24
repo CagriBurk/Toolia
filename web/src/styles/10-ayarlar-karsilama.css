@@ -6,9 +6,9 @@
   top: -3rem;
   z-index: 100;
   padding: 0.5rem 0.9rem;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -57,14 +57,10 @@ main:focus {
   align-items: flex-start;
   gap: 10px;
   padding: 10px 6px 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  border: var(--edge);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
-  box-shadow:
-    var(--inset-top),
-    0 2px 4px rgb(16 24 40 / 0.06),
-    0 12px 32px rgb(16 24 40 / 0.14);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -132,7 +128,7 @@ main:focus {
   max-width: 760px;
   margin: 24px auto 0;
   padding: 28px;
-  border-radius: 20px;
+  border-radius: var(--radius);
 }
 
 .crash-icon {
@@ -148,7 +144,7 @@ main:focus {
 .crash h2 {
   margin: 4px 0 8px;
   font-size: 22px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .crash p {
@@ -161,7 +157,7 @@ main:focus {
 
 .crash-detail {
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text);
 }
@@ -177,27 +173,31 @@ main:focus {
 /* --- İlk açılış (Karşılama) --- */
 
 .card.welcome {
-  max-width: 760px;
-  margin: 16px auto 0;
-  padding: 36px 40px;
-  border-radius: 20px;
+  max-width: 900px;
+  margin: 8px auto 0;
+  padding: 0;
+  border: 0;
 }
 
 .welcome-head {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  text-align: center;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 22px;
+  align-items: start;
+}
+
+.welcome-mark rect {
+  display: none;
 }
 
 .welcome-mark {
-  margin-bottom: 6px;
+  grid-row: 1 / span 2;
 }
 
 .welcome h1 {
   margin: 0;
-  font-size: 30px;
+  font-size: 40px;
+  line-height: 1.05;
 }
 
 .welcome h1:focus {
@@ -216,29 +216,23 @@ main:focus {
   margin: 28px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0 36px;
+  border-top: var(--edge);
 }
 
 .tour li {
   display: flex;
-  gap: 12px;
+  gap: 14px;
   align-items: flex-start;
-  padding: 14px;
-  border-radius: 14px;
-  background: var(--surface-2);
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .tour-icon {
   flex: none;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  padding-top: 2px;
 }
 
 .tour-text {
@@ -249,20 +243,18 @@ main:focus {
 }
 
 .tour-text strong {
-  font-size: 14.5px;
+  font-size: 17px;
   font-weight: 700;
 }
 
 .tour-text span {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 14.5px;
   line-height: 1.45;
 }
 
 .welcome-ready {
   margin-top: 28px;
-  padding-top: 22px;
-  border-top: 1px solid var(--border);
 }
 
 .welcome-ready h2 {
@@ -283,7 +275,6 @@ main:focus {
 }
 
 .welcome-actions {
-  justify-content: center;
   gap: 12px 20px;
   margin-top: 28px;
 }
@@ -303,11 +294,10 @@ main:focus {
 @media (max-width: 640px) {
   .card.welcome {
     margin-top: 0;
-    padding: 24px 16px;
   }
 
   .welcome h1 {
-    font-size: 26px;
+    font-size: 30px;
   }
 
   .tour {
@@ -443,7 +433,7 @@ main:focus {
   align-items: flex-start;
   margin-top: 16px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--surface-2);
 }
 
@@ -516,7 +506,7 @@ details.advanced > summary {
   gap: 10px;
   min-height: 56px;
   padding: 0 22px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   font-size: 17px;
   font-weight: 700;
   cursor: pointer;
@@ -566,7 +556,6 @@ details.advanced h3 {
   position: sticky;
   top: calc(var(--topbar-h) + 0.5rem);
   z-index: 20;
-  box-shadow: var(--shadow);
 }
 
 .restart-banner button {
@@ -582,10 +571,6 @@ details.advanced h3 {
 @media (max-width: 640px) {
   .settings {
     gap: 16px;
-  }
-
-  .settings-card {
-    padding: 18px 16px;
   }
 
   .setting-row {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type FileMeta, type FontInfo } from "../api";
 import FilePicker, { FileRow, FilesCard } from "../components/FilePicker";
-import Icon from "../components/Icon";
+import ToolGlyph from "../components/ToolGlyph";
 import JobPanel from "../components/JobPanel";
 import PagePreview from "../components/PagePreview";
 import PageHeader from "../components/PageHeader";
@@ -194,7 +194,7 @@ export default function PageNumbers({ route }: { route: Route }) {
             disabled={!file || !validFormat || job.running}
             onClick={run}
           >
-            <Icon icon={toolForRoute("sayfa-no")!.icon} />
+            <ToolGlyph id={toolForRoute("sayfa-no")!.id} size={24} />
             {t("Numaraları ekle")}
           </button>
           <JobPanel job={job.job} error={job.error ?? initial.error} />

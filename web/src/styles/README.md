@@ -1,10 +1,9 @@
-# Arayüz stil kılavuzu ("Sıcak Atölye" yenilemesi — 2026-11-21)
+# Arayüz stil kılavuzu ("Sayfaya ne olur", 2026-12-24)
 
-Bağlayıcı kurallar tasarım sözleşmesinde; bu belge ortak temelin kullanım kılavuzudur. Burada
-yazılan her sınıf, belirteç ve bileşen kodda gerçekten var. 2026-11-21 `arayuz-revizyon` dalında
-önceki "Ferah" temeli üzerine sıcak malzeme paleti, buzlu cam üst çubuk, renk kodlu dosya rozetleri,
-kategori süzgeci/favoriler, genel sürükle-bırak katmanı ve `prefers-reduced-motion` uyumlu modern
-geçişler eklendi.
+Fikir: 19 aracın ortak nesnesi sayfadır. Arayüzün görseli kullanıcının kendi sayfasıdır; araç, o
+sayfaya ne yaptığıyla anlatılır. Yüzeyler düz kâğıt ve mürekkep çizgisi: kart kutusu, köşe
+yuvarlaması, gölge, cam ve gradyan yok. Dört düz renk otokopili fatura nüshalarından gelir ve araç
+gruplarını ayırır. Burada yazılan her sınıf, belirteç ve bileşen kodda gerçekten var.
 
 ## Dosyalar ve basamak sırası
 
@@ -12,7 +11,7 @@ geçişler eklendi.
 
 | Dosya | İçerik |
 | --- | --- |
-| `01-temel.css` | Yazı tipi, belirteçler (açık/koyu), temel öğeler, ortak sınıflar, yönetim ekranı yapı taşları, bırakma alanı, ana sayfa |
+| `01-temel.css` | Yazı tipi, belirteçler (açık/koyu), temel öğeler, ortak sınıflar, yönetim ekranı yapı taşları, bırakma alanı |
 | `02-araclar.css` | Araç ekranı yerleşimi ve ortak denetimler: kartlar, alanlar, sekme / bölmeli düğme, seçim kartı, dosya satırı, küçük resim kutusu |
 | `03-duzenleyici.css` | Araç çubuğu (düzenleyici + editör), sayfa ızgarası |
 | `04-is-paneli.css` | İş paneli (`JobPanel`) |
@@ -20,6 +19,7 @@ geçişler eklendi.
 | `06-markdown.css` | Markdown stüdyosu |
 | `07-isler.css` | İşler ve dosyalar, boş durum, dosya tablosu |
 | `08-editor-filigran.css` | İçerik editörü, imza penceresi, filigran ve sayfa numarası |
+| `09-ana.css` | Ana ekran: sahne, gösterimler, son dosyalar, araç dizini; `.tone-g1`…`.tone-g4` |
 | `10-ayarlar-karsilama.css` | Ayarlar, karşılama, bildirim, hata ekranı, atlama bağlantısı |
 | `11-palet.css` | Kabuk: sayfa genişliği, üst çubuk, araç menüsü, araç ekranı başlığı (`PageHeader`), komut paleti |
 | `12-yazdirma.css` | Sayfa Düzeni ve Yazdırma |
@@ -31,7 +31,7 @@ ortak kuralı ezme. Birden çok ekranın kullandığı kural ortak dosyada (01 /
 ## Renk belirteçleri
 
 Değerler sözleşmede. Bileşene sabit renk gömme; hep `var(--…)`. İstisnalar: vurgu zemini
-üstündeki yazı/ikon `#fff`, gölge ve perde `rgb(… / alfa)`.
+üstündeki yazı/ikon `var(--on-accent)`, perde `rgb(… / alfa)`.
 
 | Belirteç | Ne zaman |
 | --- | --- |
@@ -41,26 +41,32 @@ Değerler sözleşmede. Bileşene sabit renk gömme; hep `var(--…)`. İstisnal
 | `--border` | Kart ve ayırıcı çizgileri |
 | `--border-strong` | Girdi kenarı, kesikli bırakma alanı, düğmenin üzerine gelme kenarı |
 | `--text` / `--muted` | Ana metin / ikincil metin (ikisi de her zeminde ≥ 4.5:1) |
-| `--accent` | Dolu vurgu: birincil düğme zemini, seçili kenar |
-| `--accent-text` | Vurgu renginde YAZI ve ikon (bağlantı, seçili sekme). Koyu temada `--accent` yazı olarak okunmaz |
+| `--accent` / `--on-accent` | Mürekkep: birincil düğme zemini, seçili sekme / üstündeki yazı (koyu temada açık zemin, koyu yazı) |
+| `--tone` / `--tone-ink` | Açık aracın grup rengi ve üstündeki yazı: başlık bandı, seçili kart, dizin satırı. `App` kabuğa `.tone-gN` verir; araç olmayan ekranda nötrdür |
+| `--edge` | Mürekkep çizgisi (1,5px): bölüm başı, üst çubuk, açılır pencere kenarı |
+| `--accent-text` | Bağlantı ve seçili yazı; bağlantı altı çizgilidir |
 | `--accent-soft` | Seçili satır / etkin öğe zemini |
 | `--accent-faint` | Çok hafif vurgu zemini (bırakma alanı, seçili kart) |
 | `--ok` `--warn` `--bad` + `-soft` | Durum yazısı + aynı tonun zemini; hep çift kullan (`.chip.ok` gibi) |
-| `--g1-bg/fg` … `--g4-bg/fg` | Araç grubu tonu; doğrudan değil `.g1`…`.g4` ile |
+| `--g1-bg/fg` … `--g4-bg/fg` | Grup rengi ve mürekkebi: 1 Düzenle pembe, 2 Dönüştür sarı, 3 Ekle mavi, 4 Optimize yeşil; `.g1`…`.g4` ya da `--tone` ile |
 | `--paper` `--paper-ink` `--paper-shadow` | Kâğıt: PDF sayfası, imza, karekod zemini. Açık temada saf beyaz, koyu temada göz yormayan yumuşak krem (`#f3f1eb`) |
-| `--shadow` / `--inset-top` | Kart gölgesi ve ince üst yüzey ışığı (koyu temada derinlik hissi verir) |
 | `--ease-spring` / `--ease-out` | Dokunsal mikro-etkileşim ve üst katman geçiş eğrileri (yalnızca `prefers-reduced-motion: no-preference` altında etkin) |
 
-Diğerleri: `--radius-sm` 8px, `--radius` 12px, `--radius-lg` 18px, `--page-max` (1240px; geniş
+Diğerleri: `--radius` (0; köşeler dik), `--page-max` (1240px; geniş
 çalışma ekranlarında 1500px), `--topbar-h` (aşağıda), `--font`, `--mono`.
 
-## Yeni ortak bileşen ve geçiş kalıpları (`arayuz-revizyon`)
+## Ana ekran ve gösterimler
 
-- **Buzlu cam üst çubuk (`.topbar`)**: `backdrop-filter: blur(14px) saturate(140%)`; `theme-color` meta rengi yine `--surface` (`#ffffff` / `#161a22`) ile eşleşir.
-- **Renk kodlu kıvrık köşeli dosya rozeti (`.ftype.ft-*`)**: `fileTypeTone()` (`FilePicker.tsx`) ile `ft-pdf`, `ft-doc`, `ft-sheet`, `ft-slide`, `ft-img`, `ft-md`, `ft-other` sınıfları verilir.
-- **Ana sayfa kontrolleri**: `.route-drawer` (açılır akıllı yönlendirme çekmecesi), `.home-filter` (kategori süzgeci), `.fav-strip` / `.fav-pill` / `.tool-fav` (sık kullanılan araçlar).
-- **Genel sürükle-bırak katmanı (`.global-drop`)**: Pasif ekranlarda pencereye dosya sürüklenince açılan tam ekran buzlu cam katman (`GlobalDropOverlay.tsx`).
-- **Üst katman & sayfa geçişleri**: `<dialog class="modal">` (`05-modal.css`) ve `<dialog class="cmd-palette">` (`11-palet.css`) `@starting-style`, `overlay` ve ayrı `transition-behavior: allow-discrete` ile animasyonlanır; bölüm geçişleri `router.ts` içinde `document.startViewTransition` kullanır (hızlı geçiş `AbortError` bastırılır, `prefers-reduced-motion: reduce` altında devre dışıdır).
+- `stage.ts`: hangi araç sahnedeki dosyayı alır (`accepts`, `tools.ts` `kinds`), adresi (`toolHref`),
+  ilk akla gelen iş (`defaultTool`).
+- `Sheet`: dosyanın sayfası ya da (şifreli, bozuk, resmi üretilemeyen) türünü yazan yaprak.
+- `ToolDemo`: aracın gösterimi. Ölçüler kâğıda göre (`cqw` / `cqh`); yalnız görseldir, `aria-hidden`.
+  Yeni araç eklenince `ToolGlyph` ve `ToolDemo`'ya da eklenir (`stage.test.tsx` denetler).
+- Fare: 90 ms sonra gösterir. Klavye: odakla gösterir. Dokunmatik: simge gösterir, ad açar.
+- `sink.ts`: araç ekranında kutu dışına bırakılan ve yapıştırılan dosyayı alan yer. Yeni dosya
+  kutusu `FilePicker` ise kendiliğinden kayıt olur; yan dosya kutusuna `secondary` ver.
+- Pencere ve bölüm geçişleri: `<dialog>` `@starting-style` ile, bölümler `startViewTransition` ile;
+  `prefers-reduced-motion: reduce` altında hareket yok.
 
 ## Yapışkan üst çubuk ve sayfa içi yapışkanlar
 
@@ -68,7 +74,7 @@ Diğerleri: `--radius-sm` 8px, `--radius` 12px, `--radius-lg` 18px, `--page-max`
   aşağı kaydırınca yalnızca gezinme satırı (Araçlar, tüm araçlar, İşler, Ayarlar) üstte kalır
   (`top: -52px`), marka / arama / tema ilk satırla kayar. 761–1000px'te tek satıra sığsın diye arama
   ve rozet yalnız ikon.
-- `--topbar-h`: çubuğun **yapışık kalan** yüksekliği (geniş ekranda 73px, dar ekranda 67px).
+- `--topbar-h`: çubuğun **yapışık kalan** yüksekliği (geniş ekranda 61px).
   `TopBar` ölçüp `<html>`'e yazar (sarılma, yakınlaştırma, rozet); `01-temel.css`'teki değer yalnız
   ilk boyama için.
 - Sayfa içinde yapışkan bir öğe eklersen ofseti buna bağla: `top: calc(var(--topbar-h) + 16px)`;
@@ -90,12 +96,12 @@ Diğerleri: `--radius-sm` 8px, `--radius` 12px, `--radius-lg` 18px, `--page-max`
 
 ## Tipografi
 
-Tek aile: Plus Jakarta Sans (pakette, latin + latin-ext). `--mono` yalnızca kod, yol, sürüm.
+Tek aile: Familjen Grotesk (pakette, latin + latin-ext, 400–700). `--mono` yalnızca kod, yol, sürüm.
 
 | Öğe | Ölçü |
 | --- | --- |
-| Sayfa başlığı (`h1`) | 28px / 750 / -0.02em (ana sayfa ve yönetim ekranı 30px; çalışma ekranı 22px) |
-| Bölüm / kart başlığı (`h2`) | 17px / 700 / -0.01em (büyük bölüm 22px / 750) |
+| Sayfa başlığı (`h1`) | 34px / -0.022em (yönetim ekranı 30px; çalışma ekranı 25px) |
+| Bölüm / kart başlığı (`h2`) | 17px / 700 / -0.01em |
 | Grup başlığı (`h3`) | 15px / 700 (araç grubu 13.5px) |
 | Gövde | 15px / 1.5 (`body`) |
 | Açıklama | 13–14px, `--muted` |
@@ -103,9 +109,9 @@ Tek aile: Plus Jakarta Sans (pakette, latin + latin-ext). `--mono` yalnızca kod
 
 ## Boşluk, köşe, dokunma
 
-- Kart: köşe 18px (`.card`; kahraman kartı 20px), iç boşluk 22px (dar ekranda 16–18px).
-- Düğme ve girdi: 40px (`.small` 32px, eylem düğmesi 48px), köşe 10px.
-- Liste satırı: iç boşluk 8–10px, köşe 12px, üzerine gelince `--surface-2`.
+- Bölüm (`.card`): kutu değil, üstünde `--edge` çizgisi. Tek dolu panel sağdaki eylem sütunu (`.options`).
+- Düğme ve girdi: 40px (`.small` 32px, eylem düğmesi 48px).
+- Liste satırı: iç boşluk 8–10px, üzerine gelince `--surface-2`.
 - Dokunma hedefi ≥ 40px: dar ekranda (≤ 640px) ve dokunmatikte küçük denetimler 40px'e büyür
   (`@media (pointer: coarse), (max-width: 640px)`). 360px'te yatay kaydırma olmamalı.
 
@@ -127,9 +133,9 @@ Tek aile: Plus Jakarta Sans (pakette, latin + latin-ext). `--mono` yalnızca kod
 Odak halkası her yerde `:focus-visible` (2px `--accent-text`); kendi bileşeninde `outline: none` yazma.
 
 ```jsx
-<section className="card">…</section>                      // yüzey + kenar + 18px köşe + gölge
+<section className="card">…</section>                      // üstü çizgili bölüm
 <span className="chip ok">Hazır</span>                      // rozet: .ok .warn .bad .accent, .small 24px
-<span className={`tile ${tool.tone}`}><Icon icon={tool.icon} /></span>  // ikon kutusu: .sm .lg, ton .g1–.g4
+<span className={`tile ${tool.tone}`}><ToolGlyph id={tool.id} /></span>  // ikon kutusu: .sm .lg, ton .g1–.g4
 <span className="dot g2" aria-hidden="true" />             // grup rengi nokta
 <kbd>Ctrl</kbd>  <button className="kbd-button" aria-label="Kapat (Esc)">Esc</button>
 <span className="ftype" aria-hidden="true">PDF</span>      // dosya türü rozeti (FilePicker.fileType)
@@ -169,7 +175,7 @@ Yönetim ekranları (İşler, Ayarlar): başlık `header.screen-head` (`h1` 30px
   (`.output-actions`) altında; yalnız "İndir" varsa ya da liste 520px'ten genişse tek satır.
 - `.options`: sağ sütun kartı, ilk öğesi `h2` başlık ("Özet", "Seçenekler"; editörde seçili nesnenin
   türü ya da "Özellikler"). Seçenekleri kendi yan panelinde tutan ekranlar (Filigran, Sayfa
-  Numarası, editör özellikleri) da aynı kartı kullanır; içindeki `JobPanel` gölgesiz iç kutuya döner.
+  Numarası, editör özellikleri) da aynı kartı kullanır; içindeki `JobPanel` iç kutuya döner.
 - Alanlar: `.fields` (otomatik ızgara), `label.field` (etiket üstte), `.field.inline`,
   `fieldset.field.plain` (kenarsız grup) + `.checks` (yan yana onay kutuları), `label.check`.
 - Seçim: `.radio-cards` > `label.radio-card(.on)` > `.radio-card-head` (`strong` + `.radio-dot`).
@@ -189,14 +195,14 @@ etiket olarak yazılır); yatay kaydırma yok.
 
 `lucide-react`, her zaman `components/Icon.tsx` üzerinden: `<Icon icon={Download} />` (18px,
 `aria-hidden`); anlam taşıyorsa `label="…"`. Adla içe aktar; `Image`/`File` yerine
-`ImageIcon`/`FileIcon`. Emoji ve karakter-ikon yerine ikon. Araç ikonu ve tonu tek kaynaktan:
-`src/tools.ts` (`TOOLS`, `GROUPS`, `GROUP_TONE`, `toolForRoute`).
+`ImageIcon`/`FileIcon`. Emoji ve karakter-ikon yerine ikon. Araçların ikonu
+`ToolGlyph`tir (sayfaya ne olduğunu çizer); ton `src/tools.ts` `GROUP_TONE`.
 
 ## Kabuk bileşenleri
 
-- `PageHeader title="…"`: konum çubuğu ("Araçlara dön" / grup / araç), tonlu ikon kutusu, `h1`,
+- `PageHeader title="…"`: konum çubuğu ("Araçlara dön" / grup / araç), grup renginde bant, simge, `h1`,
   açıklama; `children` sağda (dar ekranda altta).
-- `DropZone`: `compact` araç ekranlarında, `hero` yalnızca ana sayfa; bütün alan tek düğme.
+- `DropZone`: `compact` araç ekranlarında, `sheet` boş ana ekrandaki kâğıt; bütün alan tek düğme.
 - Üst çubuk (`TopBar`), araç menüsü (`ToolMenu`), komut paleti, iş rozeti, son dosyalar
   (`RecentFiles`): `App.tsx` / ana sayfa kurar. İş rozeti `hooks.ts` `useJob`'dan beslenir.
 

@@ -63,11 +63,8 @@
   gap: 14px;
   align-content: start;
   min-width: 0;
-  padding: 22px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  padding: 18px 20px 20px;
+  background: var(--surface-2);
   position: sticky;
   top: calc(var(--topbar-h) + 16px);
 }
@@ -113,11 +110,10 @@
 }
 
 .side-note {
-  padding: 12px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  padding-top: 12px;
+  border-top: 1px solid var(--border-strong);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -176,8 +172,7 @@ button.action {
 }
 
 .tool-files .dropzone:not(.compact) {
-  padding: 28px 16px;
-  background: var(--accent-faint);
+  padding: 30px 16px;
 }
 
 .tool-files .dropzone.over {
@@ -195,12 +190,7 @@ button.action {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin: 0 auto 12px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  margin: 0 auto 10px;
 }
 
 /* --- Alanlar --- */
@@ -311,7 +301,7 @@ button.action {
   flex-wrap: nowrap;
   gap: 2px;
   padding: 3px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface-2);
 }
 
@@ -321,7 +311,7 @@ button.action {
   min-height: 38px;
   padding: 0 10px;
   border-color: transparent;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--muted);
   font-size: 13.5px;
@@ -333,10 +323,9 @@ button.action {
 }
 
 .seg-track button.on {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 
 /* Dokunmatik ve dar ekranda dokunma hedefi 40px. */
@@ -382,7 +371,7 @@ button.action {
   gap: 6px;
   padding: 16px;
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--surface);
   cursor: pointer;
   transition:
@@ -396,9 +385,22 @@ button.action {
 }
 
 .radio-card.on {
-  border-color: var(--accent);
-  background: var(--accent-faint);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--text);
+  background: var(--tone);
+  color: var(--tone-ink);
+}
+
+.radio-card.on .muted,
+.radio-card.on .level-meter {
+  color: inherit;
+}
+
+.radio-card.on .meter > span {
+  background: color-mix(in srgb, currentColor 28%, transparent);
+}
+
+.radio-card.on .meter > .on {
+  background: currentColor;
 }
 
 .radio-card input {
@@ -434,8 +436,8 @@ button.action {
 }
 
 .radio-card.on .radio-dot {
-  border: 6px solid var(--accent);
-  background: #fff;
+  border: 6px solid currentColor;
+  background: transparent;
 }
 
 /* Sıkıştır: kalite / küçültme göstergesi. */
@@ -459,12 +461,12 @@ button.action {
 .meter > span {
   flex: 1 1 0;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--border);
 }
 
 .meter > .on {
-  background: var(--g4-fg);
+  background: var(--text);
 }
 
 /* --- Listeler ve dosya satırları --- */
@@ -513,7 +515,6 @@ button.action {
 .sortable-item.dragging .file-row,
 .sortable-item.dragging .image-tile {
   border-color: var(--accent);
-  box-shadow: var(--shadow);
 }
 
 .file-row {
@@ -621,7 +622,7 @@ button.action {
 }
 
 .image-tile .thumb-box {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--surface-2);
 }
 
@@ -785,7 +786,7 @@ button.action {
   height: 170px;
   padding: 6px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background:
     repeating-conic-gradient(color-mix(in srgb, var(--text) 6%, transparent) 0 25%, transparent 0 50%)
     50% / 14px 14px,
@@ -855,7 +856,6 @@ button.action {
     gap: 16px;
   }
 
-  .tool-main > .card,
   .options {
     padding: 18px 16px;
   }
