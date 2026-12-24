@@ -198,8 +198,10 @@ export default function App() {
     );
   else content = <Home engines={engines} onSearch={openSearch} />;
 
+  const home = ready && !showWelcome && (section === "araclar" || !(NAV.some((n) => n.route === section) || TOOLS.some((x) => x.route === section)));
+
   return (
-    <div className={`shell${["duzenle", "md", "editor"].includes(section) ? " wide" : ""}`}>
+    <div className={`shell${["duzenle", "md", "editor"].includes(section) ? " wide" : ""}${home ? " full" : ""}`}>
       <a className="skip-link" href="#icerik" onClick={(e) => (e.preventDefault(), main.current?.focus())}>
         {t("İçeriğe geç")}
       </a>

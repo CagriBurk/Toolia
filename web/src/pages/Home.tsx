@@ -1,14 +1,18 @@
-import { ArrowLeftRight, ArrowRight, ChevronRight, FileText, Sparkles, Star, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { EnginesResponse, FileMeta } from "../api";
+import { ArrowLeftRight, Download, FileText, Star, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { api, errorMessage, formatSize, type EnginesResponse, type FileMeta } from "../api";
 import DropZone from "../components/DropZone";
 import Icon from "../components/Icon";
-import RecentFiles from "../components/RecentFiles";
+import RecentFiles, { ago } from "../components/RecentFiles";
+import Sheet from "../components/Sheet";
+import ToolDemo, { DEMO_TRANSFORM } from "../components/ToolDemo";
+import ToolGlyph from "../components/ToolGlyph";
 import { toggleFavorite, useFavorites } from "../favorites";
-import { useUpload } from "../hooks";
+import { useJobActivity, useUpload } from "../hooks";
 import { t } from "../i18n";
 import { navigate } from "../router";
-import { commonConvertTargets, GROUP_TONE, GROUPS, LATEX_KINDS, TOOLS, type ToolGroup } from "../tools";
+import { accepts, defaultTool, toolHref } from "../stage";
+import { commonConvertTargets, GROUP_TONE, LATEX_KINDS, TOOLS, type Tool, type ToolGroup } from "../tools";
 
 type Query = Record<string, string | string[]>;
 type Dropped = Pick<FileMeta, "id" | "name" | "kind">;
@@ -52,28 +56,117 @@ export function targetNames(targets: string[]): string {
   return targets.map((t) => t.replace(/^\./, "").toUpperCase()).join(", ");
 }
 
-// `homeRoute`un sırasıyla aynı: Markdown varsa yanındakiler eki sayılır.
-const ROUTES: [string, string][] = [
-  ["Tek PDF", "düzenleyicide açılır"],
-  ["Birden çok PDF", "birleştirilir"],
-  ["Resimler", "tek PDF ya da başka biçim"],
-  ["Markdown (+ resimleri)", "PDF'e dönüşür"],
-  ["Word, Excel, PowerPoint", "PDF ya da başka biçim"],
-  ["HTML, TXT", "PDF olur"],
-  ["LaTeX (.tex ya da Overleaf .zip'i)", "PDF'e derlenir"],
+// Dizinin iki sütunu: uzunlukları yakın olsun diye gruplar böyle eşleşir.
+const COLUMNS: ToolGroup[][] = [
+  ["Dönüştür", "Ekle"],
+  ["Düzenle", "Optimize ve güvenlik"],
 ];
+// İmza kitaplığındaki resimler kullanıcının "dosyaları" değil (sunucu da ayrı listeler).
+const SIGNATURE_TAG = "signature";
+const RECENT_LIMIT = 6;
+const A4 = 0.7071; // resmi olmayan ya da henüz yüklenmeyen kâğıdın en / boy oranı
+const PEEK_DELAY = 90; // fare dizinin üstünden geçerken sahne her satırda değişmesin (ms)
 
+const byId = (id: string | null) => TOOLS.find((x) => x.id === id) ?? null;
+
+/** Son dosyalar (en yeniler başta). Sunucu yoklanmaz: pencereye dönülünce, bu oturumda başlatılan
+ * bir iş bitince ve ana ekrandan yükleme yapılınca yenilenir. */
+function useRecentFiles(refreshKey: number) {
+  const [files, setFiles] = useState<FileMeta[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [focusCount, setFocusCount] = useState(0);
+  const { running, done, failed } = useJobActivity();
+
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === "visible") setFocusCount((n) => n + 1);
+    };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .files()
+      .then((all) => {
+        if (!alive) return;
+        setFiles(all.filter((f) => f.tag !== SIGNATURE_TAG).sort((a, b) => b.updated - a.updated).slice(0, RECENT_LIMIT));
+        setError(null);
+      })
+      .catch((e) => alive && setError(errorMessage(e)));
+    return () => {
+      alive = false;
+    };
+  }, [refreshKey, focusCount, running, done, failed]);
+
+  return { files, error };
+}
+
+const fileMeta = (f: FileMeta) =>
+  [f.page_count ? t("{n} sayfa", { n: f.page_count }) : null, formatSize(f.size), f.encrypted ? t("şifreli") : null, ago(f.updated)]
+    .filter(Boolean)
+    .join(" · ");
+
+/** Ana ekran. Solda sahne: seçili dosyanın gerçek ilk sayfası; bir araca gelince o aracın sayfaya
+ * ne yapacağı aynı sayfada görünür. Sağda son dosyalar ve bütün araçlar. */
 export default function Home({ engines, onSearch }: { engines: EnginesResponse | null; onSearch: () => void }) {
   const { upload, uploading, progress, error } = useUpload();
   const [notice, setNotice] = useState<string | null>(null);
   const [choice, setChoice] = useState<Extract<HomeRoute, { type: "choose" }> | null>(null);
   const [uploads, setUploads] = useState(0);
-  const [groupFilter, setGroupFilter] = useState<ToolGroup | "all">("all");
+  const recent = useRecentFiles(uploads);
+  const [picked, setPicked] = useState<FileMeta[] | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
+  // Dokunmatikte simgeye dokununca açık kalır; sahne listenin üstüne yapışır.
+  const [pinned, setPinned] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [shape, setShape] = useState({ id: "", ratio: A4 });
   const favorites = useFavorites();
-  const hero = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLElement>(null);
   const toPdf = useRef<HTMLButtonElement>(null);
-  const favTools = TOOLS.filter((t) => favorites.includes(t.id));
-  const visibleGroups = groupFilter === "all" ? GROUPS : GROUPS.filter((g) => g === groupFilter);
+  const timer = useRef(0);
+  const touch = useRef(false);
+
+  // Sahne: kullanıcının seçtiği, yoksa en son dosya. Silinen dosya sahnede kalmaz.
+  const files = useMemo(() => {
+    if (!recent.files) return picked ?? [];
+    if (picked?.length && (choice || picked.every((p) => recent.files!.some((f) => f.id === p.id)))) return picked;
+    return recent.files.slice(0, 1);
+  }, [picked, recent.files, choice]);
+  const file = files[0] ?? null;
+  // Liste gelmeden bırakma kutusu çizilmez: kutu kâğıttan başlığa taşınırken açık olan dosya
+  // penceresinin seçimi kayboluyordu.
+  const loading = !recent.files && !recent.error && !picked;
+  const others = useMemo(() => (recent.files ?? []).filter((f) => f.id !== file?.id && !f.encrypted && (f.kind === "pdf" || f.kind === "image")), [recent.files, file]);
+
+  const standard = defaultTool(files);
+  const peeked = byId(peek);
+  const tool = peeked ?? standard;
+  const tone = tool?.tone ?? "g2";
+
+  const show = (id: string | null, delay = 0) => {
+    window.clearTimeout(timer.current);
+    if (!delay) setPeek(id);
+    else timer.current = window.setTimeout(() => setPeek(id), delay);
+  };
+  const unpin = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setPinned(false);
+    setPeek(null);
+  }, []);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      window.clearTimeout(timer.current);
+    };
+  }, []);
 
   // "/" araç aramasını (komut paleti) açar; yazı alanında ya da açık pencerede değilken.
   useEffect(() => {
@@ -82,7 +175,7 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
         if (document.querySelector("dialog[open], .modal")) return;
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        if ((tag === "INPUT" && (target as HTMLInputElement).type !== "radio") || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
           return;
         }
         e.preventDefault();
@@ -95,239 +188,343 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
 
   const closeChoice = useCallback(() => {
     // Odak karttaysa kaybolmasın: bırakma alanına döner.
-    const inside = hero.current?.querySelector(".home-choice")?.contains(document.activeElement);
+    const inside = stage.current?.querySelector(".home-choice")?.contains(document.activeElement);
     setChoice(null);
-    if (inside) hero.current?.querySelector<HTMLElement>(".dropzone")?.focus();
+    if (inside) stage.current?.querySelector<HTMLElement>(".dropzone")?.focus();
   }, []);
 
   // Seçim kartı: odak birincil düğmede (Enter = PDF'e çevir); Esc kapatır.
   useEffect(() => {
-    if (!choice) return;
-    toPdf.current?.focus();
+    if (choice) toPdf.current?.focus();
+  }, [choice]);
+  useEffect(() => {
+    if (!choice && !pinned) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], .modal")) return;
       e.preventDefault();
-      closeChoice();
+      if (choice) closeChoice();
+      else unpin();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [choice, closeChoice]);
+  }, [choice, closeChoice, pinned, unpin]);
 
-  const missing = (keys: string[] = []) =>
-    engines ? engines.engines.filter((e) => keys.includes(e.key) && !e.ok).map((e) => e.name) : [];
+  const missing = (item: Tool) =>
+    engines ? engines.engines.filter((e) => item.needs?.includes(e.key) && !e.ok).map((e) => e.name) : [];
 
-  const onFiles = async (files: File[]) => {
+  /** `target`: dosya doğrudan bir aracın üstüne bırakıldıysa o araç; yoksa türüne göre. */
+  const onFiles = async (list: File[], target: Tool | null = null) => {
     setNotice(null);
     setChoice(null);
-    const metas = await upload(files);
-    if (!metas.length) return;
-    setUploads((n) => n + 1);
+    unpin();
+    const metas = await upload(list);
+    // Yükleme sürerken başka ekrana geçildiyse oradan koparma: dosya son dosyalarda durur.
+    if (!metas.length || !alive.current) return;
+    if (target) {
+      const good = metas.filter((m) => target.kinds.includes(m.kind));
+      if (good.length) {
+        window.location.hash = toolHref(target, good);
+        return;
+      }
+      setUploads((n) => n + 1);
+      setPicked(metas.slice(0, 1));
+      setNotice(t("{tool} bu dosyayı almıyor. Uygun araçlar koyu yazıyla görünüyor.", { tool: t(target.title) }));
+      return;
+    }
     const next = homeRoute(metas);
-    if (next.type === "go") navigate(next.path, next.query);
-    else if (next.type === "choose") setChoice(next);
+    if (next.type === "go") return navigate(next.path, next.query);
+    setPicked(metas);
+    setUploads((n) => n + 1);
+    if (next.type === "choose") setChoice(next);
     else setNotice(next.message);
   };
 
-  return (
-    <div className="home">
-      <div className="home-top">
-        <section ref={hero} className="card home-hero" aria-labelledby="home-baslik">
-          <div>
-            <h1 id="home-baslik">{t("Dönüştür veya düzenle")}</h1>
-            <p className="home-lead">{t("Dosyayı bırak, uygun araç kendiliğinden açılsın. Hiçbir dosya bu bilgisayardan çıkmaz.")}</p>
-          </div>
-          <DropZone
-            hero
-            onFiles={onFiles}
-            disabled={uploading}
-            title={uploading ? t("Yükleniyor… %{p}", { p: Math.round((progress ?? 0) * 100) }) : t("Dosyayı buraya bırak")}
-            hint={t("PDF, Word, Excel, PowerPoint, Markdown ya da fotoğraf · birden çok dosya olur")}
-          />
-          {choice && (
-            <section className="home-choice" aria-labelledby="home-secim">
-              <div className="home-choice-head">
-                <div>
-                  <h2 id="home-secim">{t("Ne yapmak istiyorsun?")}</h2>
-                  <p className="muted small">{choice.what}</p>
-                </div>
-                <button type="button" className="icon-button" aria-label={t("Kapat (Esc)")} title={t("Kapat (Esc)")} onClick={closeChoice}>
-                  <Icon icon={X} />
-                </button>
-              </div>
-              <div className="home-choice-actions">
-                <button
-                  ref={toPdf}
-                  type="button"
-                  className="primary"
-                  onClick={() => navigate(choice.pdfPath, { dosya: choice.ids })}
-                >
-                  <Icon icon={FileText} />
-                  {t("PDF'e çevir")}
-                </button>
-                <button
-                  type="button"
-                  aria-describedby="home-secim-hedef"
-                  onClick={() => navigate("donustur", { dosya: choice.ids })}
-                >
-                  <Icon icon={ArrowLeftRight} />
-                  {t("Başka biçime dönüştür")}
-                </button>
-              </div>
-              <div id="home-secim-hedef" className="home-choice-quick">
-                <span className="muted small">{t("Hızlı hedef:")}</span>
-                {choice.targets.map((target) => (
-                  <button
-                    key={target}
-                    type="button"
-                    className="small"
-                    onClick={() => navigate("donustur", { dosya: choice.ids, hedef: target })}
-                  >
-                    {target.replace(/^\./, "").toUpperCase()}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-          {(error || notice) && (
-            <div className="banner error" role="alert">
-              {error ?? notice}
-            </div>
-          )}
-          <details className="route-drawer">
-            <summary>
-              <Icon icon={Sparkles} size={15} className="route-drawer-icon" />
-              <span>
-                <strong>{t("Akıllı yönlendirme:")}</strong> {t("PDF, resim, Office ya da Markdown bırakınca uygun araç açılır")}
-              </span>
-              <Icon icon={ChevronRight} size={15} className="route-drawer-caret" />
-            </summary>
-            <ul className="route-list" aria-label={t("Bırakınca ne olur")}>
-              {ROUTES.map(([what, result]) => (
-                <li key={what} className="route">
-                  <b>{t(what)}</b> <Icon icon={ArrowRight} size={14} /> {t(result)}
-                </li>
-              ))}
-            </ul>
-          </details>
-        </section>
-        <RecentFiles retentionHours={engines?.retention_hours} refreshKey={uploads} />
-      </div>
+  // Pencerenin her yerine bırakılabilir; bir aracın satırına bırakılırsa dosya o araçla açılır.
+  const drop = useRef(onFiles);
+  drop.current = onFiles;
+  const busy = useRef(uploading);
+  busy.current = uploading;
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const rowTool = (e: DragEvent) =>
+      byId((e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tool]")?.dataset.tool : null) ?? null);
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation(); // kutunun kendi 'üzerinde' hâli takılı kalmasın
+      setDragging(true);
+      setPeek(rowTool(e)?.id ?? null);
+    };
+    const leave = (e: DragEvent) => {
+      if (e.relatedTarget) return; // pencerenin içinde öğe değiştirdi
+      setDragging(false);
+      setPeek(null);
+    };
+    const dropped = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDragging(false);
+      setPeek(null);
+      const list = Array.from(e.dataTransfer?.files ?? []);
+      if (list.length && !busy.current) void drop.current(list, rowTool(e));
+    };
+    window.addEventListener("dragenter", over, true);
+    window.addEventListener("dragover", over, true);
+    window.addEventListener("dragleave", leave, true);
+    window.addEventListener("drop", dropped, true);
+    return () => {
+      window.removeEventListener("dragenter", over, true);
+      window.removeEventListener("dragover", over, true);
+      window.removeEventListener("dragleave", leave, true);
+      window.removeEventListener("drop", dropped, true);
+    };
+  }, []);
 
-      <section aria-labelledby="home-araclar">
-        <div className="home-tools-head">
-          <div>
-            <h2 id="home-araclar">{t("Tüm araçlar")}</h2>
-            <p className="muted">
-              {t("{tools} araç, {groups} başlıkta. Birine tıkla ya da dosyanı yukarı bırak.", { tools: TOOLS.length, groups: GROUPS.length })}
+  const onIndexPointerOver = (e: ReactPointerEvent) => {
+    if (e.pointerType === "touch" || dragging) return;
+    const id = (e.target as Element).closest<HTMLElement>("[data-tool]")?.dataset.tool;
+    if (id) show(id, PEEK_DELAY);
+  };
+
+  const row = (item: Tool) => {
+    const lacking = missing(item);
+    const isFav = favorites.includes(item.id);
+    const title = t(item.title);
+    const off = files.length > 0 && !accepts(item, files);
+    return (
+      <li key={item.id} className="tool-item" data-tool={item.id}>
+        <a
+          className={`tool-card active${off ? " off" : ""}${tool?.id === item.id ? " on" : ""}`}
+          href={toolHref(item, files)}
+          aria-describedby={`arac-${item.id}`}
+          onPointerDown={(e) => (touch.current = e.pointerType === "touch")}
+          onFocus={(e) => e.currentTarget.matches(":focus-visible") && show(item.id)}
+          onBlur={() => !pinned && show(null)}
+          onClick={(e) => {
+            // Dokunmatikte üzerine gelme yok: simgeye dokunmak gösterir, ada dokunmak açar.
+            if (!touch.current || !(e.target as Element).closest(".tool-peek")) return;
+            e.preventDefault();
+            if (pinned && peek === item.id) unpin();
+            else {
+              setPinned(true);
+              show(item.id);
+            }
+          }}
+        >
+          <span className="tool-peek">
+            <ToolGlyph id={item.id} />
+          </span>
+          <span className="tool-card-title">
+            {title}
+            {isFav && <Icon icon={Star} size={13} fill="currentColor" className="tool-fav-mark" />}
+            {lacking.length > 0 && <span className="tool-lacking">{t("Eksik: {list}", { list: lacking.join(", ") })}</span>}
+          </span>
+        </a>
+        <span id={`arac-${item.id}`} hidden>
+          {t(item.description)}
+        </span>
+        <button
+          type="button"
+          className={`tool-fav${isFav ? " on" : ""}`}
+          aria-label={isFav ? t("{tool} sık kullanılanlardan çıkar", { tool: title }) : t("{tool} sık kullanılanlara ekle", { tool: title })}
+          aria-pressed={isFav}
+          title={isFav ? t("Sık kullanılanlardan çıkar") : t("Sık kullanılanlara ekle")}
+          onClick={() => toggleFavorite(item.id)}
+        >
+          <Icon icon={Star} size={16} fill={isFav ? "currentColor" : "none"} />
+        </button>
+      </li>
+    );
+  };
+
+  const percent = Math.round((progress ?? 0) * 100);
+  const fits = !!tool && accepts(tool, files);
+  const favTools = TOOLS.filter((x) => favorites.includes(x.id));
+  // Dokunmatikte sürükleyip bırakma yok.
+  const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  const dropTitle = uploading ? t("Yükleniyor… %{p}", { p: percent }) : coarse ? t("Başka dosya seç") : t("Dosyayı buraya bırak");
+
+  return (
+    <div className={`home${pinned ? " pinned" : ""}${dragging ? " dragging" : ""}`}>
+      <section ref={stage} className={`stage ${tone}${file ? "" : " empty"}`} aria-labelledby="home-baslik">
+        <div className="stage-head">
+          <div className="stage-file">
+            <h1 id="home-baslik">{file ? file.name : t("Sayfanı seç, ne olacağını gör")}</h1>
+            <p>
+              {!file
+                ? t("Hiçbir dosya bu bilgisayardan çıkmaz.")
+                : files.length > 1
+                  ? t("ve {n} dosya daha", { n: files.length - 1 })
+                  : fileMeta(file)}
             </p>
           </div>
-          <div className="home-tools-controls">
-            <div className="segmented seg-track home-filter" role="group" aria-label={t("Kategori süzgeci")}>
-              <button
-                type="button"
-                className={groupFilter === "all" ? "on" : undefined}
-                aria-pressed={groupFilter === "all"}
-                onClick={() => setGroupFilter("all")}
-              >
-                {t("Tümü")}
-              </button>
-              {GROUPS.map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  className={groupFilter === g ? "on" : undefined}
-                  aria-pressed={groupFilter === g}
-                  onClick={() => setGroupFilter(g)}
-                >
-                  {g === "Optimize ve güvenlik" ? t("Optimize") : t(g)}
-                </button>
-              ))}
+          {file && (
+            <div className="stage-actions">
+              {files.length === 1 && (
+                <a className="icon-button" href={api.downloadUrl(file.id)} aria-label={t("{name} dosyasını indir", { name: file.name })} title={t("İndir")}>
+                  <Icon icon={Download} size={20} />
+                </a>
+              )}
+              <DropZone compact onFiles={(l) => void onFiles(l)} disabled={uploading} title={dropTitle} hint={t("ya da tıklayıp seç")} />
             </div>
-            <p className="home-keys">
-              <kbd>Ctrl</kbd>
-              <kbd>K</kbd> {t("ya da")} <kbd>/</kbd>
-            </p>
-          </div>
+          )}
         </div>
 
-        {favTools.length > 0 && groupFilter === "all" && (
-          <div className="fav-strip" aria-label={t("Sık kullanılan araçlar")}>
-            <span className="fav-strip-label">
-              <Icon icon={Star} size={14} />
-              {t("Sık kullanılanlar")}
-            </span>
-            <div className="fav-strip-items">
-              {favTools.map((tool) => (
-                <a key={tool.id} className="fav-pill" href={`#/${tool.route}`}>
-                  <span className={`tile sm ${tool.tone}`}>
-                    <Icon icon={tool.icon} size={15} />
-                  </span>
-                  <span>{t(tool.title)}</span>
-                </a>
+        <div className="stage-table">
+          {file ? (
+            <div className="stage-sheet" style={{ "--ratio": shape.id === file.id ? shape.ratio : A4 } as CSSProperties}>
+              <div className="stage-page" style={peeked ? { transform: DEMO_TRANSFORM[peeked.id] } : undefined}>
+                <Sheet file={file} onRatio={(r) => setShape({ id: file.id, ratio: Math.min(1.9, Math.max(0.5, r)) })} note />
+              </div>
+              {peeked && <ToolDemo key={`${peeked.id}-${file.id}`} tool={peeked.id} file={file} others={others} />}
+            </div>
+          ) : loading ? (
+            <div className="stage-sheet" style={{ "--ratio": A4 } as CSSProperties}>
+              <div className="stage-page" />
+            </div>
+          ) : (
+            <DropZone sheet onFiles={(l) => void onFiles(l)} disabled={uploading} title={coarse && !uploading ? t("Başlamak için dosya seç") : dropTitle} hint={t("PDF, Word, Excel, PowerPoint, Markdown ya da fotoğraf · birden çok dosya olur")} />
+          )}
+        </div>
+
+        {choice ? (
+          <section className="home-choice" aria-labelledby="home-secim">
+            <div className="home-choice-head">
+              <div>
+                <h2 id="home-secim">{t("Ne yapmak istiyorsun?")}</h2>
+                <p>{choice.what}</p>
+              </div>
+              <button type="button" className="icon-button" aria-label={t("Kapat (Esc)")} title={t("Kapat (Esc)")} onClick={closeChoice}>
+                <Icon icon={X} />
+              </button>
+            </div>
+            <div className="home-choice-actions">
+              <button ref={toPdf} type="button" className="primary" onClick={() => navigate(choice.pdfPath, { dosya: choice.ids })}>
+                <Icon icon={FileText} />
+                {t("PDF'e çevir")}
+              </button>
+              <button type="button" aria-describedby="home-secim-hedef" onClick={() => navigate("donustur", { dosya: choice.ids })}>
+                <Icon icon={ArrowLeftRight} />
+                {t("Başka biçime dönüştür")}
+              </button>
+            </div>
+            <div id="home-secim-hedef" className="home-choice-quick">
+              <span>{t("Hızlı hedef:")}</span>
+              {choice.targets.map((target) => (
+                <button key={target} type="button" className="small" onClick={() => navigate("donustur", { dosya: choice.ids, hedef: target })}>
+                  {target.replace(/^\./, "").toUpperCase()}
+                </button>
               ))}
             </div>
+          </section>
+        ) : (
+          <div className="stage-caption">
+            <div className="stage-tool">
+              <p className="stage-tool-name">
+                {dragging
+                  ? peeked
+                    ? t("Bırak: {tool} açılır", { tool: t(peeked.title) })
+                    : t("Bırak, uygun araç açılsın")
+                  : tool
+                    ? t(tool.title)
+                    : t("Uygun araç kendiliğinden açılır")}
+              </p>
+              <p>
+                {tool
+                  ? t(tool.description)
+                  : t("Tek PDF düzenleyicide açılır, birden çok PDF birleştirilir, Markdown ve Word PDF olur. Dosyayı bir aracın üstüne de bırakabilirsin.")}
+                {peeked && file && !fits && !dragging && `. ${t("Sahnedeki dosyayı almaz, boş açılır.")}`}
+              </p>
+            </div>
+            {tool && (
+              <div className={`stage-go${peeked && !pinned ? " idle" : ""}`}>
+                {pinned && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-pressed={favorites.includes(tool.id)}
+                    aria-label={
+                      favorites.includes(tool.id)
+                        ? t("{tool} sık kullanılanlardan çıkar", { tool: t(tool.title) })
+                        : t("{tool} sık kullanılanlara ekle", { tool: t(tool.title) })
+                    }
+                    onClick={() => toggleFavorite(tool.id)}
+                  >
+                    <Icon icon={Star} size={20} fill={favorites.includes(tool.id) ? "currentColor" : "none"} />
+                  </button>
+                )}
+                <a className="button primary" href={toolHref(tool, files)} aria-label={t("{tool} aracını aç", { tool: t(tool.title) })}>
+                  {t("Aç")}
+                </a>
+                {pinned && (
+                  <button type="button" className="icon-button" aria-label={t("Kapat")} onClick={unpin}>
+                    <Icon icon={X} size={20} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
-
-        <div className={`tool-groups${visibleGroups.length === 1 ? " single-group" : ""}`}>
-          {visibleGroups.map((group) => {
-            const tools = TOOLS.filter((t) => t.group === group);
-            const tone = GROUP_TONE[group];
-            const featured = group === "Dönüştür" || visibleGroups.length === 1;
-            return (
-              <div key={group} className={`card tool-group${featured ? " featured" : ""}`}>
-                <div className="tool-group-head">
-                  <span className={`dot ${tone}`} aria-hidden="true" />
-                  <h3 id={`grup-${tone}`}>{t(group)}</h3>
-                  <span className="tool-group-count" aria-hidden="true">
-                    {tools.length}
-                  </span>
-                </div>
-                <ul className={`tool-list${featured ? " featured-grid" : ""}`} aria-labelledby={`grup-${tone}`}>
-                  {tools.map((tool) => {
-                    const lacking = missing(tool.needs);
-                    const isFav = favorites.includes(tool.id);
-                    const title = t(tool.title);
-                    return (
-                      <li key={tool.id} className={`tool-item${tool.id === "convert" ? " tool-card-lead" : ""}`}>
-                        <a className="tool-card active" href={`#/${tool.route}`}>
-                          <span className={`tile ${tool.tone}`}>
-                            <Icon icon={tool.icon} size={19} strokeWidth={1.9} />
-                          </span>
-                          <span className="tool-card-text">
-                            <span className="tool-card-title">
-                              {title}
-                              {tool.id === "convert" && <span className="chip accent small">{t("Tümü tek yerde")}</span>}
-                            </span>
-                            <span className="tool-card-desc">{t(tool.description)}</span>
-                            {lacking.length > 0 && <span className="chip warn small">{t("Eksik: {list}", { list: lacking.join(", ") })}</span>}
-                          </span>
-                          <Icon icon={ChevronRight} size={16} className="go" />
-                        </a>
-                        <button
-                          type="button"
-                          className={`tool-fav${isFav ? " on" : ""}`}
-                          aria-label={isFav ? t("{tool} sık kullanılanlardan çıkar", { tool: title }) : t("{tool} sık kullanılanlara ekle", { tool: title })}
-                          aria-pressed={isFav}
-                          title={isFav ? t("Sık kullanılanlardan çıkar") : t("Sık kullanılanlara ekle")}
-                          onClick={() => toggleFavorite(tool.id)}
-                        >
-                          <Icon icon={Star} size={15} fill={isFav ? "currentColor" : "none"} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
+        {(error || notice) && (
+          <p className="stage-notice" role="alert">
+            {error ?? notice}
+          </p>
+        )}
+        {uploading && <span className="stage-progress" style={{ transform: `scaleX(${Math.max(0.03, progress ?? 0)})` }} aria-hidden="true" />}
       </section>
 
-      <footer className="home-foot">
-        <span>Toolia{engines ? ` ${engines.version}` : ""}</span>
-        <span>{t("Dosyaların bu bilgisayarda kalır · kayıt yok, reklam yok")}</span>
-      </footer>
+      <div className="home-side">
+        <RecentFiles
+          files={recent.files}
+          error={recent.error}
+          selected={choice ? null : (file?.id ?? null)}
+          retentionHours={engines?.retention_hours}
+          onSelect={(f) => {
+            unpin();
+            setChoice(null);
+            setNotice(null);
+            setPicked([f]);
+          }}
+        />
+        <section
+          className="tool-index"
+          aria-labelledby="home-araclar"
+          onPointerOver={onIndexPointerOver}
+          onPointerLeave={(e) => e.pointerType !== "touch" && !dragging && show(null)}
+        >
+          <h2 id="home-araclar" className="sr-only">
+            {t("Tüm araçlar")}
+          </h2>
+          <p className="touch-hint">{t("Simgeye dokun: ne yaptığını sayfanda gör. Ada dokun: aç.")}</p>
+          {favTools.length > 0 && (
+            <div className="fav-strip">
+              <h3 id="sik">{t("Sık kullanılanlar")}</h3>
+              <ul aria-labelledby="sik">
+                {favTools.map((x) => (
+                  <li key={x.id} data-tool={x.id}>
+                    <a className={`fav-link ${x.tone}`} href={toolHref(x, files)}>
+                      {t(x.title)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="tool-columns">
+            {COLUMNS.map((groups) => (
+              <div key={groups[0]}>
+                {groups.map((group) => (
+                  <div key={group} className={`tool-group tone-${GROUP_TONE[group]}`}>
+                    <h3 id={`grup-${GROUP_TONE[group]}`}>{t(group)}</h3>
+                    <ul aria-labelledby={`grup-${GROUP_TONE[group]}`}>{TOOLS.filter((x) => x.group === group).map(row)}</ul>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

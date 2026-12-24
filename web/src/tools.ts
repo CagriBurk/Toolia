@@ -43,29 +43,33 @@ export interface Tool {
   icon: LucideIcon;
   tone: Tone;
   needs?: EngineKey[];
+  /** Aracın aldığı dosya türleri (ana ekran, sahnedeki dosyaya uyan araçları buradan bilir). */
+  kinds: FileMeta["kind"][];
 }
+
+const PDF: FileMeta["kind"][] = ["pdf"];
 
 const DEFS: Omit<Tool, "tone">[] = [
   // `needs` yok: resimler ve PDF dönüştürmeleri LibreOffice olmadan çalışır; uyarı Office seçilince çıkar.
-  { id: "convert", title: "Biçim Dönüştür", description: "PDF, resim ve Office dosyalarını tek ekranda dönüştür (JPG ↔ PNG ↔ PDF, DOCX ↔ ODT, XLSX ↔ CSV…)", route: "donustur", group: "Dönüştür", icon: ArrowLeftRight },
-  { id: "md", title: "Markdown → PDF", description: "Formüller, Obsidian callout'ları, kod renklendirme", route: "md", group: "Dönüştür", icon: FileCode, needs: ["browser"] },
-  { id: "office", title: "Office → PDF", description: "Word, Excel, PowerPoint, ODT, RTF, HTML, TXT", route: "office", group: "Dönüştür", icon: FileText, needs: ["libreoffice"] },
-  { id: "latex", title: "LaTeX → PDF", description: "Overleaf projesi (.zip) ya da .tex dosyası; Overleaf'in süre sınırı olmadan bilgisayarında derlenir", route: "latex", group: "Dönüştür", icon: Sigma, needs: ["latex"] },
-  { id: "img2pdf", title: "Resim → PDF", description: "JPG, PNG, HEIC fotoğraflardan PDF", route: "resimden", group: "Dönüştür", icon: ImageIcon },
-  { id: "pdf2img", title: "PDF → Resim", description: "Sayfaları PNG / JPG olarak çıkar", route: "resme", group: "Dönüştür", icon: Images },
-  { id: "pdf2word", title: "PDF → Word", description: "Düzenlenebilir Word belgesi (.docx)", route: "word", group: "Dönüştür", icon: FileIcon },
-  { id: "pdf2excel", title: "PDF → Excel", description: "Tabloları Excel'e aktar (.xlsx)", route: "excel", group: "Dönüştür", icon: Table },
-  { id: "organize", title: "Sayfa Düzenle", description: "Sürükleyerek sırala, sil, döndür, başka PDF'ten sayfa ekle", route: "duzenle", group: "Düzenle", icon: LayoutGrid },
-  { id: "merge", title: "Birleştir", description: "Birden fazla PDF'i tek dosyada topla", route: "birlestir", group: "Düzenle", icon: Layers },
-  { id: "split", title: "Böl", description: "Aralıklara, her N sayfaya veya yer imlerine göre ayır", route: "bol", group: "Düzenle", icon: Scissors },
-  { id: "layout", title: "Sayfa Düzeni ve Yazdırma", description: "N-up çoklu sayfa, ders slayt not alanı, kenar kırpma, poster bölme", route: "yazdirma", group: "Düzenle", icon: Printer },
-  { id: "edit", title: "İçerik Ekle", description: "Yazı, resim, imza, vurgu, şekil, karartma", route: "editor", group: "Ekle", icon: PenLine },
-  { id: "watermark", title: "Filigran", description: "Yazı veya resim filigranı", route: "filigran", group: "Ekle", icon: Droplet },
-  { id: "pagenum", title: "Sayfa Numarası", description: "\"Sayfa 3 / 10\" biçiminde numaralandır", route: "sayfa-no", group: "Ekle", icon: Hash },
-  { id: "compress", title: "Sıkıştır", description: "Kayıpsız, dengeli veya güçlü küçültme", route: "sikistir", group: "Optimize ve güvenlik", icon: Minimize2 },
-  { id: "ocr", title: "OCR", description: "Taranmış PDF'i aranabilir yap (Türkçe)", route: "ocr", group: "Optimize ve güvenlik", icon: ScanText, needs: ["tesseract", "ghostscript"] },
-  { id: "protect", title: "Güvenlik ve Bakım", description: "AES-256 şifre, şifre kaldırma, meta veri temizliği, onarım", route: "guvenlik", group: "Optimize ve güvenlik", icon: Lock },
-  { id: "recipes", title: "İş Akışı Reçeteleri", description: "Birden çok PDF işlemini tek tıkla arka arkaya çalıştır, özel reçeteler kaydet", route: "receteler", group: "Optimize ve güvenlik", icon: Workflow },
+  { id: "convert", title: "Biçim Dönüştür", description: "PDF, resim ve Office dosyalarını tek ekranda dönüştür (JPG ↔ PNG ↔ PDF, DOCX ↔ ODT, XLSX ↔ CSV…)", route: "donustur", group: "Dönüştür", icon: ArrowLeftRight, kinds: ["pdf", "image", "office", "html", "text"] },
+  { id: "md", title: "Markdown → PDF", description: "Formüller, Obsidian callout'ları, kod renklendirme", route: "md", group: "Dönüştür", icon: FileCode, needs: ["browser"], kinds: ["markdown"] },
+  { id: "office", title: "Office → PDF", description: "Word, Excel, PowerPoint, ODT, RTF, HTML, TXT", route: "office", group: "Dönüştür", icon: FileText, needs: ["libreoffice"], kinds: ["office", "html", "text"] },
+  { id: "latex", title: "LaTeX → PDF", description: "Overleaf projesi (.zip) ya da .tex dosyası; Overleaf'in süre sınırı olmadan bilgisayarında derlenir", route: "latex", group: "Dönüştür", icon: Sigma, needs: ["latex"], kinds: ["tex", "zip"] },
+  { id: "img2pdf", title: "Resim → PDF", description: "JPG, PNG, HEIC fotoğraflardan PDF", route: "resimden", group: "Dönüştür", icon: ImageIcon, kinds: ["image"] },
+  { id: "pdf2img", title: "PDF → Resim", description: "Sayfaları PNG / JPG olarak çıkar", route: "resme", group: "Dönüştür", icon: Images, kinds: PDF },
+  { id: "pdf2word", title: "PDF → Word", description: "Düzenlenebilir Word belgesi (.docx)", route: "word", group: "Dönüştür", icon: FileIcon, kinds: PDF },
+  { id: "pdf2excel", title: "PDF → Excel", description: "Tabloları Excel'e aktar (.xlsx)", route: "excel", group: "Dönüştür", icon: Table, kinds: PDF },
+  { id: "organize", title: "Sayfa Düzenle", description: "Sürükleyerek sırala, sil, döndür, başka PDF'ten sayfa ekle", route: "duzenle", group: "Düzenle", icon: LayoutGrid, kinds: PDF },
+  { id: "merge", title: "Birleştir", description: "Birden fazla PDF'i tek dosyada topla", route: "birlestir", group: "Düzenle", icon: Layers, kinds: PDF },
+  { id: "split", title: "Böl", description: "Aralıklara, her N sayfaya veya yer imlerine göre ayır", route: "bol", group: "Düzenle", icon: Scissors, kinds: PDF },
+  { id: "layout", title: "Sayfa Düzeni ve Yazdırma", description: "N-up çoklu sayfa, ders slayt not alanı, kenar kırpma, poster bölme", route: "yazdirma", group: "Düzenle", icon: Printer, kinds: PDF },
+  { id: "edit", title: "İçerik Ekle", description: "Yazı, resim, imza, vurgu, şekil, karartma", route: "editor", group: "Ekle", icon: PenLine, kinds: PDF },
+  { id: "watermark", title: "Filigran", description: "Yazı veya resim filigranı", route: "filigran", group: "Ekle", icon: Droplet, kinds: PDF },
+  { id: "pagenum", title: "Sayfa Numarası", description: "\"Sayfa 3 / 10\" biçiminde numaralandır", route: "sayfa-no", group: "Ekle", icon: Hash, kinds: PDF },
+  { id: "compress", title: "Sıkıştır", description: "Kayıpsız, dengeli veya güçlü küçültme", route: "sikistir", group: "Optimize ve güvenlik", icon: Minimize2, kinds: PDF },
+  { id: "ocr", title: "OCR", description: "Taranmış PDF'i aranabilir yap (Türkçe)", route: "ocr", group: "Optimize ve güvenlik", icon: ScanText, needs: ["tesseract", "ghostscript"], kinds: PDF },
+  { id: "protect", title: "Güvenlik ve Bakım", description: "AES-256 şifre, şifre kaldırma, meta veri temizliği, onarım", route: "guvenlik", group: "Optimize ve güvenlik", icon: Lock, kinds: PDF },
+  { id: "recipes", title: "İş Akışı Reçeteleri", description: "Birden çok PDF işlemini tek tıkla arka arkaya çalıştır, özel reçeteler kaydet", route: "receteler", group: "Optimize ve güvenlik", icon: Workflow, kinds: PDF },
 ];
 
 export const TOOLS: Tool[] = DEFS.map((t) => ({ ...t, tone: GROUP_TONE[t.group] }));

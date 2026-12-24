@@ -2,6 +2,14 @@
 
 ## Yayımlanmadı
 
+### Yeni
+- **Yeni ana ekran:** Seçili dosyanın gerçek ilk sayfası ekranda durur; bir aracın üstüne gelince
+  o aracın sayfaya ne yapacağı aynı sayfada görünür (dokunmatikte aracın simgesine dokununca).
+  Araçlar ekrandaki dosyayla açılır, dosyaya uymayan araçlar soluk görünür. Dosya bir aracın
+  satırına bırakılırsa doğrudan o araçla açılır.
+- Bozuk PDF seçilince onarım, şifreli PDF'te şifre sorusu önerilir. PDF → Resim de başka ekrandan
+  gelen şifreli dosyanın şifresini soruyor.
+
 ### Düzeltmeler
 - **Araç ekranında kutunun dışına bırakılan dosya** artık tarayıcıda açılmıyor, aracın listesine giriyor.
   Yapıştırılan dosya da ekranı değiştirmeden açık araca ekleniyor.

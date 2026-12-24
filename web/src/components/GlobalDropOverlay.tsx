@@ -57,12 +57,12 @@ export default function GlobalDropOverlay({ section }: { section: string }) {
       target instanceof Element && !!target.closest(".dropzone");
 
     const onDragEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!hasFiles(e) || e.defaultPrevented) return; // ana ekran kendi sahnesinde karşılar
       depth.current++;
       if (!insideDropzone(e.target)) setActive(true);
     };
     const onDragOver = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!hasFiles(e) || e.defaultPrevented) return;
       if (insideDropzone(e.target)) {
         setActive(false);
         return;
