@@ -55,19 +55,6 @@
   --g3-fg: #17211d;
   --g4-bg: #a4d09a;
   --g4-fg: #17211d;
-  /* Dosya türü rozet tonları (.ftype .ft-*) */
-  --ft-pdf-bg: #fdebe8;
-  --ft-pdf-fg: #b42318;
-  --ft-doc-bg: #e7eeff;
-  --ft-doc-fg: #2447b8;
-  --ft-sheet-bg: #e1f5ea;
-  --ft-sheet-fg: #15693d;
-  --ft-slide-bg: #fff0d8;
-  --ft-slide-fg: #944d00;
-  --ft-img-bg: #f0e9ff;
-  --ft-img-fg: #5b34b8;
-  --ft-md-bg: #e8eefc;
-  --ft-md-fg: #344799;
   /* Kâğıt: gerçek PDF sayfası / imza / karekod zemini; her temada beyaz kalır (koyu blokta yok). */
   --paper: #fff;
   --paper-ink: #566070;
@@ -115,18 +102,6 @@
     --g3-fg: #ffffff;
     --g4-bg: #376a35;
     --g4-fg: #ffffff;
-    --ft-pdf-bg: #361b1c;
-    --ft-pdf-fg: #ff9890;
-    --ft-doc-bg: #1b2645;
-    --ft-doc-fg: #a9bdff;
-    --ft-sheet-bg: #13301f;
-    --ft-sheet-fg: #8adbaa;
-    --ft-slide-bg: #372812;
-    --ft-slide-fg: #f3c27a;
-    --ft-img-bg: #2a2045;
-    --ft-img-fg: #cdb9ff;
-    --ft-md-bg: #1e2440;
-    --ft-md-fg: #b4c3ff;
     color-scheme: dark;
   }
 }
@@ -157,18 +132,6 @@
   --g3-fg: #ffffff;
   --g4-bg: #376a35;
   --g4-fg: #ffffff;
-  --ft-pdf-bg: #361b1c;
-  --ft-pdf-fg: #ff9890;
-  --ft-doc-bg: #1b2645;
-  --ft-doc-fg: #a9bdff;
-  --ft-sheet-bg: #13301f;
-  --ft-sheet-fg: #8adbaa;
-  --ft-slide-bg: #372812;
-  --ft-slide-fg: #f3c27a;
-  --ft-img-bg: #2a2045;
-  --ft-img-fg: #cdb9ff;
-  --ft-md-bg: #1e2440;
-  --ft-md-fg: #b4c3ff;
   color-scheme: dark;
 }
 
@@ -640,71 +603,20 @@ kbd,
   box-shadow: none;
 }
 
-/* Dosya türü rozeti (kıvrık köşeli fiziksel sayfa etiketi + türe göre renk). */
+/* Dosya türü rozeti: ana ekrandaki resimsiz yaprağın küçüğü (tür adı kâğıdın üstünde). */
 .ftype {
-  position: relative;
   flex: none;
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  width: 36px;
-  height: 42px;
-  padding-bottom: 5px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--accent-text);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  width: 34px;
+  height: 46px;
+  padding: 4px;
   overflow: hidden;
-}
-
-.ftype::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 9px;
-  height: 9px;
-  background: linear-gradient(225deg, var(--surface) 48%, color-mix(in srgb, currentColor 24%, transparent) 50%);
-  border-bottom-left-radius: 3px;
-}
-
-.ftype.ft-pdf {
-  background: var(--ft-pdf-bg);
-  border-color: color-mix(in srgb, var(--ft-pdf-fg) 28%, var(--border));
-  color: var(--ft-pdf-fg);
-}
-
-.ftype.ft-doc {
-  background: var(--ft-doc-bg);
-  border-color: color-mix(in srgb, var(--ft-doc-fg) 28%, var(--border));
-  color: var(--ft-doc-fg);
-}
-
-.ftype.ft-sheet {
-  background: var(--ft-sheet-bg);
-  border-color: color-mix(in srgb, var(--ft-sheet-fg) 28%, var(--border));
-  color: var(--ft-sheet-fg);
-}
-
-.ftype.ft-slide {
-  background: var(--ft-slide-bg);
-  border-color: color-mix(in srgb, var(--ft-slide-fg) 28%, var(--border));
-  color: var(--ft-slide-fg);
-}
-
-.ftype.ft-img {
-  background: var(--ft-img-bg);
-  border-color: color-mix(in srgb, var(--ft-img-fg) 28%, var(--border));
-  color: var(--ft-img-fg);
-}
-
-.ftype.ft-md {
-  background: var(--ft-md-bg);
-  border-color: color-mix(in srgb, var(--ft-md-fg) 28%, var(--border));
-  color: var(--ft-md-fg);
+  outline: 1px solid var(--border-strong);
+  background: var(--paper);
+  color: #17211d;
+  font-size: 10.5px;
+  line-height: 1.1;
+  font-weight: 700;
 }
 
 /* --- Yönetim ekranlarının ortak yapı taşları (İşler, Ayarlar, Karşılama) ---------------- */

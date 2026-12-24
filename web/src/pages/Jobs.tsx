@@ -240,9 +240,9 @@ export default function Jobs() {
                     </p>
                     {j.warnings.length > 0 && (
                       <details className="job-warnings">
-                        <summary className="warn-line">
+                        <summary className="muted small">
                           <Icon icon={ChevronRight} size={14} className="job-warnings-caret" />
-                          {t("{n} uyarı", { n: j.warnings.length })}
+                          {t("{n} ayrıntı / uyarı", { n: j.warnings.length })}
                         </summary>
                         <ul>
                           {j.warnings.map((w) => (

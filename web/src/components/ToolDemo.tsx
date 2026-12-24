@@ -1,12 +1,24 @@
 import type { CSSProperties, ReactNode } from "react";
+import { formatSize } from "../api";
 import { t } from "../i18n";
+import { convertTargets } from "../tools";
 import Sheet, { type SheetFile } from "./Sheet";
 
-type DemoFile = SheetFile & { page_count: number | null };
+type DemoFile = SheetFile & { page_count: number | null; size: number };
 
 const MD = "# Ohm\n\n$$\nV = I \\cdot R\n$$\n\n> [!note]\n> **R** = 47 Ω\n\n![[devre.png]]\n\n- [x] 12 V\n- [ ] 24 V\n\n| V  | I    |\n|----|------|\n| 12 | 0,26 |";
 const TEX = "\\section{Ohm}\n\n\\[ V = I R \\]\n\n\\SI{47}{\\ohm}\n\n\\begin{figure}\n \\includegraphics\n  {devre.pdf}\n\\end{figure}\n\n\\begin{tabular}\n {rr} V & I \\\\\n 12 & 0{,}26\n\\end{tabular}";
-const CELLS = ["", "A", "B", "C", "1", "20", "88,1", "81,7", "2", "40", "93,4", "90,2", "3", "60", "95,0", "93,6", "4", "80", "95,3", "94,9", "5", "100", "94,8", "95,1"];
+// Yalnız başlıklar: hücreye sayı yazılmaz, belgeden okunmuş veri sanılırdı.
+const CELLS = Array.from({ length: 24 }, (_, i) => (i > 0 && i < 4 ? "ABC"[i - 1] : i > 3 && i % 4 === 0 ? String(i / 4) : ""));
+
+// Sahnedeki dosya resim değilse: genel bir fotoğraf çizimi.
+const PHOTO = (
+  <svg className="demo-photo" viewBox="0 0 76 50" preserveAspectRatio="none">
+    <path d="M0 0h76v50H0z" fill="#b9d3df" />
+    <circle cx="58" cy="13" r="5" fill="#fff" />
+    <path d="M0 50 24 18l16 20 10-11 26 23z" fill="#5d7a6a" />
+  </svg>
+);
 
 const at = (left: number, top: number, width: number, height: number, extra?: CSSProperties): CSSProperties => ({
   left: `${left}cqw`,
@@ -31,16 +43,15 @@ export const DEMO_TRANSFORM: Record<string, string> = {
   merge: "translate(-8%,5%) scale(.84)",
   split: "translate(-29%,0) scale(.56)",
   layout: "scale(0)",
-  compress: "translate(-20%,20%) scale(.6)",
+  compress: "translate(0,-9%) scale(.8)",
   recipes: "translate(-27%,-27%) scale(.46)",
 };
 
 /** Aracın sayfaya ne yapacağını kullanıcının kendi sayfası üstünde gösterir. Yalnız görsel:
  * dosya değişmez, sunucuda iş çalışmaz. Ölçüler kâğıda göre (`cqw`/`cqh`). */
-export default function ToolDemo({ tool, file, others }: { tool: string; file: DemoFile; others: DemoFile[] }) {
+export default function ToolDemo({ tool, file }: { tool: string; file: DemoFile }) {
   const pages = file.page_count ?? 1;
   const page = (n: number) => <Sheet file={file} page={Math.min(n, pages - 1)} width={300} />;
-  const other = (n: number) => (others[n] ? <Sheet file={others[n]} width={300} /> : page(n + 1));
   const sheet = (child: ReactNode, style: CSSProperties, className = "") => (
     <span className={`demo-sheet ${className}`} style={style}>
       {child}
@@ -49,14 +60,14 @@ export default function ToolDemo({ tool, file, others }: { tool: string; file: D
   const half = Math.ceil(pages / 2);
 
   const parts: Record<string, () => ReactNode> = {
-    convert: () => tabs(file.kind === "pdf" ? ["DOCX", "XLSX", "JPG", "PNG", "MD"] : file.kind === "image" ? ["JPG", "PNG", "WEBP", "TIFF", "PDF"] : ["PDF", "DOCX", "ODT", "RTF", "TXT"], "out"),
+    convert: () => tabs(file.kind === "pdf" ? ["DOCX", "XLSX", "JPG", "PNG", "MD"] : ["PDF", ...convertTargets(file.name).map((x) => x.slice(1).toUpperCase())], "out"),
     office: () => tabs(["DOCX", "XLSX", "PPTX", "ODT", "HTML"], "in"),
     md: () => <span className="demo-source">{MD}</span>,
     latex: () => <span className="demo-source">{TEX}</span>,
     img2pdf: () => (
       <>
         <span className="demo-paper" style={{ inset: 0 }} />
-        {sheet(file.kind === "image" ? page(0) : other(0), at(12, 12, 76, 60, { rotate: "-2deg" }), "photo")}
+        {sheet(file.kind === "image" ? page(0) : PHOTO, at(12, 12, 76, 50, { rotate: "-2deg" }), "photo")}
       </>
     ),
     pdf2img: () => (
@@ -87,8 +98,9 @@ export default function ToolDemo({ tool, file, others }: { tool: string; file: D
     ),
     merge: () => (
       <>
-        {sheet(other(1), at(30, -1, 70, 84), "behind")}
-        {sheet(other(0), at(20, 5, 78, 84), "behind")}
+        {/* Boş kâğıt: araç yalnız sahnedeki dosyayla açılır, diğerleri orada eklenir. */}
+        {sheet(null, at(30, -1, 70, 84), "behind")}
+        {sheet(null, at(20, 5, 78, 84), "behind")}
       </>
     ),
     split: () => (
@@ -110,9 +122,8 @@ export default function ToolDemo({ tool, file, others }: { tool: string; file: D
     layout: () => (
       <span className="demo-handout">
         {[0, 1].map((n) => (
-          <span key={n} className="demo-handout-row">
-            <span className="demo-sheet flat">{page(n)}</span>
-            <span className="demo-rules" />
+          <span key={n} className="demo-sheet flat">
+            {page(n)}
           </span>
         ))}
       </span>
@@ -133,8 +144,13 @@ export default function ToolDemo({ tool, file, others }: { tool: string; file: D
         <span className="demo-stamp">{t("TASLAK")}</span>
       </span>
     ),
-    pagenum: () => <span className="demo-pagenum">{`1 / ${pages}`}</span>,
-    compress: () => <span className="demo-ghost" />,
+    pagenum: () => <span className="demo-pagenum">{t("Sayfa {n} / {N}").replace("{n}", "1").replace("{N}", String(pages))}</span>,
+    compress: () => (
+      <>
+        <span className="demo-size old">{formatSize(file.size)}</span>
+        <span className="demo-size" />
+      </>
+    ),
     protect: () => (
       <span className="demo-paper demo-dots" style={{ inset: 0 }}>
         {"•••••• ••• ••••••• •• •••••• •••• ••••••• •••••• •• ••••• ".repeat(12)}
@@ -146,7 +162,7 @@ export default function ToolDemo({ tool, file, others }: { tool: string; file: D
         {sheet(page(0), at(54, 54, 46, 46), "lined")}
         {[t("Meta veri temizle"), t("Sayfa numarası"), t("Sıkıştır")].map((name, i) => (
           <span key={name} className="demo-label step" style={{ [i === 0 ? "left" : "right"]: ["50cqw", "76cqw", "49cqw"][i], top: ["4cqh", "62cqh", "92cqh"][i], animationDelay: `${i * 90}ms` }}>
-            {i + 1}. {name}
+            {i + 1}<i>. {name}</i>
           </span>
         ))}
       </>

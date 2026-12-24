@@ -19,9 +19,14 @@ const locked = meta("s1", "sifreli.pdf", "pdf", { page_count: null, encrypted: t
 const filesMock = vi.fn(async () => [md, pdf, meta("i1", "imza.png", "image", { tag: "signature", updated: 999 })]);
 const uploadMock = vi.fn(async (_f: File[]): Promise<FileMeta[]> => [pdf]);
 const navigateMock = vi.fn();
+const toastInfoMock = vi.fn();
 vi.mock("./api", async (orig) => {
   const real = await orig<typeof import("./api")>();
   return { ...real, api: { ...real.api, files: filesMock, upload: uploadMock } };
+});
+vi.mock("./toast", async (orig) => {
+  const real = await orig<typeof import("./toast")>();
+  return { ...real, toast: { ...real.toast, info: toastInfoMock } };
 });
 vi.mock("./router", async (orig) => ({ ...(await orig<typeof import("./router")>()), navigate: navigateMock }));
 const { DEMO_IDS } = await import("./components/ToolDemo");
@@ -168,6 +173,44 @@ describe("ana ekran", () => {
     await tick();
     expect(window.location.hash).toBe("#/araclar");
     expect(host.querySelector('.stage [role="alert"]')?.textContent).toContain("almıyor");
+  });
+
+  it("aracın almadığı dosyalar sessizce düşmez: adları söylenir", async () => {
+    const second = meta("p2", "ek.pdf", "pdf");
+    await open();
+    uploadMock.mockResolvedValueOnce([pdf, second, md]);
+    await act(async () => void drag("drop", link("merge"), [new File(["x"], "a")]));
+    await tick();
+    expect(window.location.hash).toBe("#/birlestir?dosya=p1%2Cp2");
+    expect(toastInfoMock).toHaveBeenLastCalledWith(expect.stringContaining("notlar.md"));
+    uploadMock.mockResolvedValueOnce([pdf, second]);
+    await act(async () => void drag("drop", link("watermark"), [new File(["x"], "a")]));
+    await tick();
+    expect(window.location.hash).toBe("#/filigran?dosya=p1");
+    expect(toastInfoMock).toHaveBeenLastCalledWith(expect.stringContaining("ek.pdf"));
+  });
+
+  it("klavyede araçtan yıldızına geçince gösterim kapanmaz", async () => {
+    await open();
+    const matches = vi.spyOn(HTMLElement.prototype, "matches").mockReturnValue(true);
+    act(() => link("split").focus());
+    expect(caption()).toBe("Böl");
+    act(() => row("split").querySelector<HTMLElement>(".tool-fav")!.focus());
+    expect(caption()).toBe("Böl");
+    act(() => host.querySelector<HTMLElement>(".dropzone")!.focus());
+    expect(caption()).toBe("Sayfa Düzenle");
+    matches.mockRestore();
+  });
+
+  it("gösterim belgede olmayan veri yazmaz: tabloda yalnız başlık, dönüştürmede gerçek hedefler", async () => {
+    filesMock.mockResolvedValueOnce([meta("x1", "butce.xlsx", "office")]);
+    await open();
+    act(() => void pointer("pointerover", link("convert"), "mouse"));
+    await tick(130);
+    expect([...host.querySelectorAll(".demo-tab")].map((e) => e.textContent)).toEqual(["PDF", "ODS", "CSV"]);
+    act(() => void pointer("pointerover", link("pdf2excel"), "mouse"));
+    await tick(130);
+    expect(host.querySelector(".demo-cells")?.textContent).toBe("ABC12345");
   });
 
   it("şifreli ve bozuk PDF: resim istenmez ya da hata yerine açıklama görünür", async () => {

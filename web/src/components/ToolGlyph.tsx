@@ -15,7 +15,7 @@ const GLYPHS: Record<string, ReactNode> = {
   organize: <><path d="M2 3h8v11H2zM2 17h8v11H2zM14 17h8v11h-8z" /><path d="m14.5 4 7-1.5 2 9.5-7 1.5z" /></>,
   merge: <path d="M2 7h13v19H2zM6 7V4h13v19h-4M10 4V1h13v19h-4" />,
   split: <><path d="M9 3H1v24h8M15 3h8v24h-8" /><path d="M12 1v28" strokeDasharray="3 3" /></>,
-  layout: <path d="M1 6h22v18H1zM4 9h7v5H4zM4 16h7v5H4zM14 10h6M14 13h6M14 17h6M14 20h6" />,
+  layout: <path d="M1 6h22v18H1zM4 9h7v12H4zM13 9h7v12h-7z" />,
   edit: <>{PAGE}<path d="M7 9h10M7 13h6M6 23c2-5 4-5 3-1s3-5 4-2 3 0 5-1" /></>,
   watermark: <>{PAGE}<path d="M5 23 19 7M5 17l9-10.5M10 24l9-10.5" /></>,
   pagenum: <>{PAGE}<path d="m10.5 19 2-1.5V25M10 25h5" /></>,

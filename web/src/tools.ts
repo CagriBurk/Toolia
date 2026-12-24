@@ -22,28 +22,30 @@ export interface Tool {
   needs?: EngineKey[];
   /** Aracın aldığı dosya türleri (ana ekran, sahnedeki dosyaya uyan araçları buradan bilir). */
   kinds: FileMeta["kind"][];
+  /** Birden çok dosyayı birlikte işler. */
+  multiple?: boolean;
 }
 
 const PDF: FileMeta["kind"][] = ["pdf"];
 
 const DEFS: Omit<Tool, "tone">[] = [
   // `needs` yok: resimler ve PDF dönüştürmeleri LibreOffice olmadan çalışır; uyarı Office seçilince çıkar.
-  { id: "convert", title: "Biçim Dönüştür", description: "PDF, resim ve Office dosyalarını tek ekranda dönüştür (JPG ↔ PNG ↔ PDF, DOCX ↔ ODT, XLSX ↔ CSV…)", route: "donustur", group: "Dönüştür", kinds: ["pdf", "image", "office", "html", "text"] },
+  { id: "convert", title: "Biçim Dönüştür", description: "PDF, resim ve Office dosyalarını tek ekranda dönüştür (JPG ↔ PNG ↔ PDF, DOCX ↔ ODT, XLSX ↔ CSV…)", route: "donustur", group: "Dönüştür", kinds: ["pdf", "image", "office", "html", "text"], multiple: true },
   { id: "md", title: "Markdown → PDF", description: "Formüller, Obsidian callout'ları, kod renklendirme", route: "md", group: "Dönüştür", needs: ["browser"], kinds: ["markdown"] },
-  { id: "office", title: "Office → PDF", description: "Word, Excel, PowerPoint, ODT, RTF, HTML, TXT", route: "office", group: "Dönüştür", needs: ["libreoffice"], kinds: ["office", "html", "text"] },
-  { id: "latex", title: "LaTeX → PDF", description: "Overleaf projesi (.zip) ya da .tex dosyası; Overleaf'in süre sınırı olmadan bilgisayarında derlenir", route: "latex", group: "Dönüştür", needs: ["latex"], kinds: ["tex", "zip"] },
-  { id: "img2pdf", title: "Resim → PDF", description: "JPG, PNG, HEIC fotoğraflardan PDF", route: "resimden", group: "Dönüştür", kinds: ["image"] },
+  { id: "office", title: "Office → PDF", description: "Word, Excel, PowerPoint, ODT, RTF, HTML, TXT", route: "office", group: "Dönüştür", needs: ["libreoffice"], kinds: ["office", "html", "text"], multiple: true },
+  { id: "latex", title: "LaTeX → PDF", description: "Overleaf projesi (.zip) ya da .tex dosyası; Overleaf'in süre sınırı olmadan bilgisayarında derlenir", route: "latex", group: "Dönüştür", needs: ["latex"], kinds: ["tex", "zip"], multiple: true },
+  { id: "img2pdf", title: "Resim → PDF", description: "JPG, PNG, HEIC fotoğraflardan PDF", route: "resimden", group: "Dönüştür", kinds: ["image"], multiple: true },
   { id: "pdf2img", title: "PDF → Resim", description: "Sayfaları PNG / JPG olarak çıkar", route: "resme", group: "Dönüştür", kinds: PDF },
   { id: "pdf2word", title: "PDF → Word", description: "Düzenlenebilir Word belgesi (.docx)", route: "word", group: "Dönüştür", kinds: PDF },
   { id: "pdf2excel", title: "PDF → Excel", description: "Tabloları Excel'e aktar (.xlsx)", route: "excel", group: "Dönüştür", kinds: PDF },
   { id: "organize", title: "Sayfa Düzenle", description: "Sürükleyerek sırala, sil, döndür, başka PDF'ten sayfa ekle", route: "duzenle", group: "Düzenle", kinds: PDF },
-  { id: "merge", title: "Birleştir", description: "Birden fazla PDF'i tek dosyada topla", route: "birlestir", group: "Düzenle", kinds: PDF },
+  { id: "merge", title: "Birleştir", description: "Birden fazla PDF'i tek dosyada topla", route: "birlestir", group: "Düzenle", kinds: PDF, multiple: true },
   { id: "split", title: "Böl", description: "Aralıklara, her N sayfaya veya yer imlerine göre ayır", route: "bol", group: "Düzenle", kinds: PDF },
   { id: "layout", title: "Sayfa Düzeni ve Yazdırma", description: "N-up çoklu sayfa, ders slayt not alanı, kenar kırpma, poster bölme", route: "yazdirma", group: "Düzenle", kinds: PDF },
   { id: "edit", title: "İçerik Ekle", description: "Yazı, resim, imza, vurgu, şekil, karartma", route: "editor", group: "Ekle", kinds: PDF },
   { id: "watermark", title: "Filigran", description: "Yazı veya resim filigranı", route: "filigran", group: "Ekle", kinds: PDF },
   { id: "pagenum", title: "Sayfa Numarası", description: "\"Sayfa 3 / 10\" biçiminde numaralandır", route: "sayfa-no", group: "Ekle", kinds: PDF },
-  { id: "compress", title: "Sıkıştır", description: "Kayıpsız, dengeli veya güçlü küçültme", route: "sikistir", group: "Optimize ve güvenlik", kinds: PDF },
+  { id: "compress", title: "Sıkıştır", description: "Kayıpsız, dengeli veya güçlü küçültme", route: "sikistir", group: "Optimize ve güvenlik", kinds: PDF, multiple: true },
   { id: "ocr", title: "OCR", description: "Taranmış PDF'i aranabilir yap (Türkçe)", route: "ocr", group: "Optimize ve güvenlik", needs: ["tesseract", "ghostscript"], kinds: PDF },
   { id: "protect", title: "Güvenlik ve Bakım", description: "AES-256 şifre, şifre kaldırma, meta veri temizliği, onarım", route: "guvenlik", group: "Optimize ve güvenlik", kinds: PDF },
   { id: "recipes", title: "İş Akışı Reçeteleri", description: "Birden çok PDF işlemini tek tıkla arka arkaya çalıştır, özel reçeteler kaydet", route: "receteler", group: "Optimize ve güvenlik", kinds: PDF },
@@ -51,7 +53,7 @@ const DEFS: Omit<Tool, "tone">[] = [
 
 export const TOOLS: Tool[] = DEFS.map((t) => ({ ...t, tone: GROUP_TONE[t.group] }));
 
-export const GROUPS: ToolGroup[] = ["Dönüştür", "Düzenle", "Ekle", "Optimize ve güvenlik"];
+export const GROUPS: ToolGroup[] = ["Dönüştür", "Ekle", "Düzenle", "Optimize ve güvenlik"];
 
 /** Rotanın ilk parçasından araç ("duzenle" → Sayfa Düzenle). */
 export function toolForRoute(section: string | undefined): Tool | undefined {

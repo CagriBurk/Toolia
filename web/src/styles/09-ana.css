@@ -388,7 +388,9 @@
 
 .recent-item {
   position: relative; /* gizli seçim düğmesi kutunun içinde kalsın: telefonda sayfayı genişletiyordu */
-  flex: 0 0 100px;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100px;
   display: grid;
   gap: 8px;
   font-size: 14px;
@@ -440,7 +442,7 @@
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
 }
 
@@ -461,8 +463,16 @@
   padding: 0;
 }
 
-.touch-hint {
-  display: none;
+.hint {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.recent-ago {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .fav-strip {
@@ -705,6 +715,12 @@
   z-index: -1;
 }
 
+.demo-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .demo-paper {
   background: var(--paper);
 }
@@ -811,6 +827,10 @@
   white-space: nowrap;
 }
 
+.demo-label i {
+  font-style: normal;
+}
+
 .demo-label.ink {
   color: #17211d;
   font-size: 3.8cqw;
@@ -823,25 +843,15 @@
   width: min(126cqw, 141cqh);
   aspect-ratio: 1.4142;
   display: grid;
-  gap: 6%;
-  padding: 4%;
-  background: var(--paper);
-}
-
-.demo-handout-row {
-  display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 5%;
-  min-height: 0;
+  gap: 3%;
+  padding: 3%;
+  background: var(--paper);
 }
 
 .demo-sheet.flat {
   min-height: 0;
   outline: 1px solid #17211d;
-}
-
-.demo-rules {
-  background: repeating-linear-gradient(transparent 0 calc(16.66% - 1px), #8b9a92 0 16.66%);
 }
 
 .demo-mark {
@@ -888,20 +898,42 @@
 }
 
 .demo-pagenum {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 12cqh;
-  display: grid;
-  place-items: center;
+  left: 50%;
+  bottom: 2.6cqh;
+  translate: -50%;
+  padding: 0.5cqw 1.6cqw;
+  outline: max(1.5px, 0.4cqw) solid #17211d;
+  outline-offset: 0.8cqw;
   background: var(--paper);
-  font-size: min(8cqw, 9cqh);
-  font-weight: 700;
+  font-size: max(9px, 2.9cqw);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.demo-ghost {
-  inset: 0;
-  border: max(2px, 0.7cqw) dashed var(--stage-ink);
+/* Sıkıştır: sayfa aynı kalır, dosya küçülür. Üstteki kesikli çubuk şimdiki boyut. */
+.demo-size {
+  left: 0;
+  bottom: 0;
+  width: 38cqw;
+  height: 6.5cqh;
+  background: var(--stage-ink);
+  transform-origin: 0 0;
+  --from: scaleX(2.6);
+}
+
+.demo-size.old {
+  min-height: 19px;
+  bottom: 8cqh;
+  width: 100cqw;
+  display: flex;
+  align-items: center;
+  padding-left: 2.5cqw;
+  background: none;
+  border: max(2px, 0.6cqw) dashed var(--stage-ink);
+  color: var(--stage-ink);
+  font-size: max(11px, 4cqw);
+  font-weight: 700;
+  --from: none;
 }
 
 .demo-dots {
@@ -954,9 +986,35 @@
   }
 }
 
-@media (min-width: 1081px) and (max-height: 840px) {
+@media (min-width: 1081px) and (max-height: 960px) {
+  .recent {
+    padding-block: 12px 10px;
+  }
+
+  .tool-index {
+    padding-block: 14px 16px;
+  }
+
+  .hint {
+    margin-bottom: 10px;
+  }
+
   .tool-card {
-    min-height: 36px;
+    min-height: 40px;
+  }
+
+  .tool-group {
+    padding-bottom: 14px;
+  }
+}
+
+@media (min-width: 1081px) and (max-height: 840px) {
+  .hint {
+    display: none;
+  }
+
+  .tool-card {
+    min-height: 35px;
     font-size: 18px;
   }
 
@@ -1086,25 +1144,50 @@
     margin-top: 0;
   }
 
-  /* Simgeye dokununca sahne listenin üstünde kalır, gösterim görünür. */
+  /* Gösterim sürerken sahne görünür kalır. Dokunmatikte (`pinned`) listenin üstüne yapışır; farede
+   * ve klavyede satırın olmadığı yarıya yanaşır, akıştaki yeri boş durur. */
   .home.pinned .stage {
     position: sticky;
     z-index: 15;
+    height: var(--stage-h);
     border-bottom: 1.5px solid var(--text);
   }
 
-  .home.pinned .stage-head {
+  .home:is(.dock-top, .dock-below) {
+    padding-top: var(--stage-h);
+  }
+
+  .home:is(.dock-top, .dock-below) .stage {
+    position: fixed;
+    z-index: 15;
+    left: 0;
+    right: 0;
+    height: min(var(--stage-h), 38dvh);
+    border-block: 1.5px solid var(--text);
+  }
+
+  .home.dock-below .stage {
+    top: auto;
+    bottom: 0;
+  }
+
+  .home:is(.pinned, .dock-top, .dock-below) .stage-head {
     display: none;
   }
 
-  .home.pinned .stage-table {
-    height: min(46vw, 240px);
+  .home:is(.pinned, .dock-top, .dock-below) .stage-table {
+    height: auto;
   }
 
-  .home.pinned .stage-caption {
+  .home:is(.pinned, .dock-top, .dock-below) .stage-caption {
     grid-area: 1 / 1 / span 2;
     align-self: center;
     margin: 0;
+  }
+
+  .tool-card,
+  .fav-link {
+    scroll-margin-top: var(--stage-h, 300px);
   }
 
   .recent {
@@ -1112,7 +1195,7 @@
   }
 
   .recent-item {
-    flex-basis: 92px;
+    flex: 0 0 92px;
     font-size: 13.5px;
   }
 
@@ -1145,16 +1228,8 @@
     grid-template-columns: 34px minmax(0, 1fr);
     column-gap: 10px;
     min-height: 50px;
-    padding: 0 4px 0 0;
+    padding: 0 40px 0 0;
     font-size: 16.5px;
-  }
-
-  .tool-fav {
-    display: none;
-  }
-
-  .tool-fav-mark {
-    display: inline;
   }
 
   .tool-peek {
@@ -1182,20 +1257,30 @@
 }
 
 @media (max-width: 1080px) and (pointer: coarse) {
-  .touch-hint {
-    display: block;
-    margin: 0 0 14px;
-    color: var(--muted);
-    font-size: 14px;
-  }
-
   .tool-card {
     grid-template-columns: 44px minmax(0, 1fr);
+    padding-right: 4px;
+  }
+
+  /* Dokunmatikte yıldız sahnededir (gösterimin yanında); satırda yalnız işareti durur. */
+  .tool-fav {
+    display: none;
+  }
+
+  .tool-fav-mark {
+    display: inline;
   }
 
   .tool-peek {
     background: var(--tone);
     color: var(--tone-ink);
+  }
+}
+
+/* Küçük sahnede uzun adım adları sığmaz: yalnız sıra numarası. */
+@media (max-width: 1080px) {
+  .demo-label.step i {
+    display: none;
   }
 }
 

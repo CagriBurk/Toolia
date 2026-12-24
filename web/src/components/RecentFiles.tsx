@@ -58,7 +58,9 @@ export default function RecentFiles({
               <span className="recent-sheet" aria-hidden="true">
                 <Sheet file={f} width={200} />
               </span>
-              <span className="recent-name">{f.name}</span>
+              <span>
+                <span className="recent-name">{f.name}</span> <span className="recent-ago">{ago(f.updated)}</span>
+              </span>
             </label>
           ))}
         </div>

@@ -11,6 +11,7 @@ import { toggleFavorite, useFavorites } from "../favorites";
 import { useJobActivity, useUpload } from "../hooks";
 import { t } from "../i18n";
 import { navigate } from "../router";
+import { toast } from "../toast";
 import { accepts, defaultTool, toolHref } from "../stage";
 import { commonConvertTargets, GROUP_TONE, LATEX_KINDS, TOOLS, type Tool, type ToolGroup } from "../tools";
 
@@ -124,6 +125,7 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
   const [peek, setPeek] = useState<string | null>(null);
   // Dokunmatikte simgeye dokununca açık kalır; sahne listenin üstüne yapışır.
   const [pinned, setPinned] = useState(false);
+  const [dock, setDock] = useState("");
   const [dragging, setDragging] = useState(false);
   const [shape, setShape] = useState({ id: "", ratio: A4 });
   const favorites = useFavorites();
@@ -142,21 +144,35 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
   // Liste gelmeden bırakma kutusu çizilmez: kutu kâğıttan başlığa taşınırken açık olan dosya
   // penceresinin seçimi kayboluyordu.
   const loading = !recent.files && !recent.error && !picked;
-  const others = useMemo(() => (recent.files ?? []).filter((f) => f.id !== file?.id && !f.encrypted && (f.kind === "pdf" || f.kind === "image")), [recent.files, file]);
 
   const standard = defaultTool(files);
   const peeked = byId(peek);
   const tool = peeked ?? standard;
   const tone = tool?.tone ?? "g2";
 
+  // Dar ekranda sahne liste gezilirken görünmez olur; gösterim sürerken ekranın, satırın olmadığı
+  // yarısına yanaşır (satırı örtse imleç satırdan çıkar, gösterim titrerdi). Akıştaki yeri
+  // `--stage-h` kadar boş kalır: liste kaymaz.
+  const apply = (id: string | null) => {
+    const home = stage.current?.parentElement;
+    if (id && home && stage.current) {
+      if (!home.className.includes("dock")) home.style.setProperty("--stage-h", `${stage.current.offsetHeight}px`);
+      const rowEl = home.querySelector(`.tool-item[data-tool="${id}"]`);
+      const bar = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      const visible = home.getBoundingClientRect().top >= bar - 8;
+      setDock(visible || !rowEl ? "" : rowEl.getBoundingClientRect().top > window.innerHeight / 2 ? "dock-top" : "dock-below");
+    } else setDock("");
+    setPeek(id);
+  };
   const show = (id: string | null, delay = 0) => {
     window.clearTimeout(timer.current);
-    if (!delay) setPeek(id);
-    else timer.current = window.setTimeout(() => setPeek(id), delay);
+    if (!delay) apply(id);
+    else timer.current = window.setTimeout(() => apply(id), delay);
   };
   const unpin = useCallback(() => {
     window.clearTimeout(timer.current);
     setPinned(false);
+    setDock("");
     setPeek(null);
   }, []);
   const alive = useRef(true);
@@ -221,8 +237,11 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
     // Yükleme sürerken başka ekrana geçildiyse oradan koparma: dosya son dosyalarda durur.
     if (!metas.length || !alive.current) return;
     if (target) {
-      const good = metas.filter((m) => target.kinds.includes(m.kind));
+      const fit = metas.filter((m) => target.kinds.includes(m.kind));
+      const good = target.multiple ? fit : fit.slice(0, 1);
       if (good.length) {
+        const rest = metas.filter((m) => !good.includes(m)).map((m) => m.name);
+        if (rest.length) toast.info(t("{tool} şunları almadı: {names}. İşler ve dosyalar'da duruyorlar.", { tool: t(target.title), names: rest.join(", ") }));
         window.location.hash = toolHref(target, good);
         return;
       }
@@ -299,8 +318,6 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
           href={toolHref(item, files)}
           aria-describedby={`arac-${item.id}`}
           onPointerDown={(e) => (touch.current = e.pointerType === "touch")}
-          onFocus={(e) => e.currentTarget.matches(":focus-visible") && show(item.id)}
-          onBlur={() => !pinned && show(null)}
           onClick={(e) => {
             // Dokunmatikte üzerine gelme yok: simgeye dokunmak gösterir, ada dokunmak açar.
             if (!touch.current || !(e.target as Element).closest(".tool-peek")) return;
@@ -346,11 +363,11 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
   const dropTitle = uploading ? t("Yükleniyor… %{p}", { p: percent }) : coarse ? t("Başka dosya seç") : t("Dosyayı buraya bırak");
 
   return (
-    <div className={`home${pinned ? " pinned" : ""}${dragging ? " dragging" : ""}`}>
+    <div className={`home${pinned ? " pinned" : dock ? ` ${dock}` : ""}${dragging ? " dragging" : ""}`}>
       <section ref={stage} className={`stage ${tone}${file ? "" : " empty"}`} aria-labelledby="home-baslik">
         <div className="stage-head">
           <div className="stage-file">
-            <h1 id="home-baslik">{file ? file.name : t("Sayfanı seç, ne olacağını gör")}</h1>
+            <h1 id="home-baslik">{file ? file.name : t("Dosyanı seç, sonucu sayfanda gör")}</h1>
             <p>
               {!file
                 ? t("Hiçbir dosya bu bilgisayardan çıkmaz.")
@@ -377,7 +394,7 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
               <div className="stage-page" style={peeked ? { transform: DEMO_TRANSFORM[peeked.id] } : undefined}>
                 <Sheet file={file} onRatio={(r) => setShape({ id: file.id, ratio: Math.min(1.9, Math.max(0.5, r)) })} note />
               </div>
-              {peeked && <ToolDemo key={`${peeked.id}-${file.id}`} tool={peeked.id} file={file} others={others} />}
+              {peeked && <ToolDemo key={`${peeked.id}-${file.id}`} tool={peeked.id} file={file} />}
             </div>
           ) : loading ? (
             <div className="stage-sheet" style={{ "--ratio": A4 } as CSSProperties}>
@@ -490,13 +507,25 @@ export default function Home({ engines, onSearch }: { engines: EnginesResponse |
         <section
           className="tool-index"
           aria-labelledby="home-araclar"
+          onFocus={(e) => {
+            // Klavye: araç, yıldızı ve sık kullanılan bağlantısı aynı gösterimi açık tutar.
+            const id = e.target.closest<HTMLElement>("[data-tool]")?.dataset.tool;
+            if (id && e.target.matches(":focus-visible")) show(id);
+          }}
+          onBlur={(e) => {
+            if (!pinned && !(e.relatedTarget as Element | null)?.closest("[data-tool]")) show(null);
+          }}
           onPointerOver={onIndexPointerOver}
           onPointerLeave={(e) => e.pointerType !== "touch" && !dragging && show(null)}
         >
           <h2 id="home-araclar" className="sr-only">
             {t("Tüm araçlar")}
           </h2>
-          <p className="touch-hint">{t("Simgeye dokun: ne yaptığını sayfanda gör. Ada dokun: aç.")}</p>
+          {file && (
+            <p className="hint">
+              {coarse ? t("Simgeye dokun: ne yaptığını sayfanda gör. Ada dokun: aç.") : t("Bir aracın üstüne gel: sayfana ne yapacağını solda gör.")}
+            </p>
+          )}
           {favTools.length > 0 && (
             <div className="fav-strip">
               <h3 id="sik">{t("Sık kullanılanlar")}</h3>

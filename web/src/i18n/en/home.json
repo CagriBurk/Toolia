@@ -72,7 +72,6 @@
   "Sık kullanılanlara ekle": "Add to favorites",
   "Önceki dosyalar hâlâ yükleniyor; bitince yeniden dene.": "The previous files are still uploading; try again when they're done.",
   "{tool} bu dosyayı almıyor. Uygun araçlar koyu yazıyla görünüyor.": "{tool} doesn't take this file. Tools that do are shown in bold.",
-  "Sayfanı seç, ne olacağını gör": "Pick a page, see what will happen",
   "Hiçbir dosya bu bilgisayardan çıkmaz.": "No file ever leaves this computer.",
   "ve {n} dosya daha": "and {n} more file|and {n} more files",
   "Bırak: {tool} açılır": "Drop to open {tool}",
@@ -89,5 +88,8 @@
   "{n} saat açılmayan": "Files not opened for {n} hour|Files not opened for {n} hours",
   "{text} silinir": "{text} are deleted",
   "Başka dosya seç": "Choose another file",
-  "Başlamak için dosya seç": "Choose a file to start"
+  "Başlamak için dosya seç": "Choose a file to start",
+  "Dosyanı seç, sonucu sayfanda gör": "Choose a file, see the result on your page",
+  "Bir aracın üstüne gel: sayfana ne yapacağını solda gör.": "Hover a tool to see on the left what it does to your page.",
+  "{tool} şunları almadı: {names}. İşler ve dosyalar'da duruyorlar.": "{tool} didn't take: {names}. They're kept in Jobs and files."
 }

@@ -62,6 +62,10 @@ Diğerleri: `--radius` (0; köşeler dik), `--page-max` (1240px; geniş
 - `Sheet`: dosyanın sayfası ya da (şifreli, bozuk, resmi üretilemeyen) türünü yazan yaprak.
 - `ToolDemo`: aracın gösterimi. Ölçüler kâğıda göre (`cqw` / `cqh`); yalnız görseldir, `aria-hidden`.
   Yeni araç eklenince `ToolGlyph` ve `ToolDemo`'ya da eklenir (`stage.test.tsx` denetler).
+- Gösterim, belgeden okunmamış veri yazmaz (tabloda yalnız başlık, dönüştürmede dosyanın gerçek
+  hedefleri, birleştirmede boş kâğıt).
+- Dar ekranda (≤ 1080px) sahne gösterim sürerken `.pinned` (dokunmatik) ya da `.dock-top` /
+  `.dock-below` (fare, klavye) ile görünür kalır; satırın üstünü örtmez.
 - Fare: 90 ms sonra gösterir. Klavye: odakla gösterir. Dokunmatik: simge gösterir, ad açar.
 - `sink.ts`: araç ekranında kutu dışına bırakılan ve yapıştırılan dosyayı alan yer. Yeni dosya
   kutusu `FilePicker` ise kendiliğinden kayıt olur; yan dosya kutusuna `secondary` ver.
