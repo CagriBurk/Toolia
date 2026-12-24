@@ -8,7 +8,7 @@ import PagePreview from "../components/PagePreview";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
 import { FONT_CSS, loadBundledFonts } from "../fonts";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -19,6 +19,7 @@ const stem = (name: string) => name.replace(/\.pdf$/i, "");
 export default function Watermark({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [mode, setMode] = useState<"text" | "image">("text");
   const [text, setText] = useState(t("TASLAK"));
   const [image, setImage] = useState<FileMeta | null>(null);
@@ -165,7 +166,7 @@ export default function Watermark({ route }: { route: Route }) {
               {image ? (
                 <FileRow file={image} onRemove={() => setImage(null)} />
               ) : (
-                <FilePicker accept={ACCEPT.images} kind="image" multiple={false} compact title={t("Filigran resmini bırak (PNG önerilir)")} onAdd={([f]) => setImage(f)} />
+                <FilePicker accept={ACCEPT.images} kind="image" multiple={false} compact secondary title={t("Filigran resmini bırak (PNG önerilir)")} onAdd={([f]) => setImage(f)} />
               )}
               <label className="field">
                 {t("Genişlik: sayfanın %{p}", { p: Math.round(scale * 100) })}

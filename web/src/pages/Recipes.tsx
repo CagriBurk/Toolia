@@ -14,7 +14,7 @@ import Modal from "../components/Modal";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -99,6 +99,7 @@ export default function Recipes({
 }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   // Sunucu yanıtı gelene kadar telefon modu varsayılır: kaydet/sil denetimleri gizli (K4).
   const [apiLocal, setApiLocal] = useState<boolean>(local ?? false);

@@ -41,6 +41,7 @@ import PasswordDialog from "../components/PasswordDialog";
 import Thumb from "../components/Thumb";
 import { useHistory } from "../history";
 import { useJob, useKeepAlive, useUpload } from "../hooks";
+import { useFileSink } from "../sink";
 import { t } from "../i18n";
 import { columnsOf, focusAfterDelete, moveSelected, nextIndex, rangeKeys } from "../organizer";
 import { passwords } from "../passwords";
@@ -593,6 +594,12 @@ export default function Organizer({ fileId }: { fileId?: string }) {
     }
   };
 
+  const openFirst = async (files: File[]) => {
+    const [m] = await upload(files.slice(0, 1));
+    if (m) navigate(`duzenle/${m.id}`);
+  };
+  useFileSink((files) => void (fileId ? addPdfs(files) : openFirst(files)), uploading);
+
   if (!fileId) {
     return (
       <>
@@ -606,10 +613,7 @@ export default function Organizer({ fileId }: { fileId?: string }) {
               ? t("Yükleniyor… %{p}", { p: Math.round((progress ?? 0) * 100) })
               : t("Düzenlenecek PDF'i bırak")
           }
-          onFiles={async (files) => {
-            const [m] = await upload(files);
-            if (m) navigate(`duzenle/${m.id}`);
-          }}
+          onFiles={openFirst}
         />
       </>
     );

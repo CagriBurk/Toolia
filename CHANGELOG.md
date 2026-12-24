@@ -1,5 +1,15 @@
 # Değişiklikler
 
+## Yayımlanmadı
+
+### Düzeltmeler
+- **Araç ekranında kutunun dışına bırakılan dosya** artık tarayıcıda açılmıyor, aracın listesine giriyor.
+  Yapıştırılan dosya da ekranı değiştirmeden açık araca ekleniyor.
+- **Seçim adreste duruyor:** Araç ekranı yenilenince ya da geri dönülünce seçili dosyalar kaybolmuyor.
+  Dosyalardan biri silinmişse kalanlar yine açılıyor.
+- **Sıkıştır'daki kazanç** iş bittikten sonra listeye dosya eklenince değişmiyor.
+- Bozuk yüzde kodlu adres boş sayfa yerine ana ekranı açıyor.
+
 ## 1.0.0 — 2026-12-06
 
 Toolia'nın ilk kararlı tam sürümü. Kalan uygulanabilir güvenlik borçları kapatıldı, altyapı ve

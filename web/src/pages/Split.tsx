@@ -4,7 +4,7 @@ import FilePicker, { FileRow, FilesCard, fileSummary } from "../components/FileP
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -22,6 +22,7 @@ const MODES: { value: Mode; label: string; hint: string }[] = [
 export default function Split({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [mode, setMode] = useState<Mode>("her");
   const [every, setEvery] = useState(2);
   const [spec, setSpec] = useState("");

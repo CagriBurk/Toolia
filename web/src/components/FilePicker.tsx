@@ -4,6 +4,7 @@ import { formatSize, type FileMeta } from "../api";
 import { useUpload } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
+import { useFileSink } from "../sink";
 import DropZone from "./DropZone";
 import FileBadge, { fileType, fileTypeTone } from "./FileBadge";
 import Icon from "./Icon";
@@ -18,12 +19,14 @@ interface Props {
   title: string;
   onAdd: (files: FileMeta[]) => void;
   compact?: boolean;
+  /** Yan dosya (ör. filigran resmi): kutu dışına bırakılan ve yapıştırılan dosyayı almaz. */
+  secondary?: boolean;
 }
 
 /**
  * Yükleme + tür kontrolü + (PDF ise) şifre sorma. Doğru türdeki ve açılabilen dosyaları verir.
  */
-export default function FilePicker({ accept, kind, multiple = true, title, onAdd, compact }: Props) {
+export default function FilePicker({ accept, kind, multiple = true, title, onAdd, compact, secondary }: Props) {
   const { upload, uploading, progress, error, setError } = useUpload();
   const [queue, setQueue] = useState<FileMeta[]>([]);
   const [ready, setReady] = useState<FileMeta[]>([]);
@@ -48,6 +51,7 @@ export default function FilePicker({ accept, kind, multiple = true, title, onAdd
     if (bad.length) setError(t("Bu araç için uygun olmayan dosyalar atlandı: {names}", { names: bad.map((b) => b.name).join(", ") }));
     next(good, []);
   };
+  useFileSink(secondary ? null : (files) => void onFiles(multiple ? files : files.slice(0, 1)), uploading);
 
   return (
     <>

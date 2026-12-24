@@ -5,7 +5,7 @@ import JobPanel, { ActionCard } from "../components/JobPanel";
 import InstallLibreOffice from "../components/InstallLibreOffice";
 import PageHeader from "../components/PageHeader";
 import SortableList from "../components/SortableList";
-import { useFiles, useJob } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl } from "../hooks";
 import { t } from "../i18n";
 import { idsFrom, type Route } from "../router";
 import { ACCEPT } from "../tools";
@@ -23,6 +23,7 @@ interface Props {
 export default function Office({ route, engines, local, onEnginesChanged }: Props) {
   const initial = useFiles(idsFrom(route));
   const [files, setFiles] = useState<FileMeta[]>([]);
+  useSelectionInUrl(files, route);
   const [merge, setMerge] = useState(false);
   const [pdfa, setPdfa] = useState(false);
   const [name, setName] = useState("");

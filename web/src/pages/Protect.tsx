@@ -6,7 +6,7 @@ import Icon from "../components/Icon";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -35,6 +35,7 @@ export default function Protect({ route }: { route: Route }) {
   const fromRoute = ACTIONS.find((a) => a.slug === route.query.get("islem"))?.value;
   const [action, setAction] = useState<Action>(fromRoute ?? "encrypt");
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [owner, setOwner] = useState("");

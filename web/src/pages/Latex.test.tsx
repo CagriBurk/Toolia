@@ -56,6 +56,7 @@ const INITIAL_FILES = [SAMPLE_TEX];
 
 vi.mock("../hooks", () => ({
   useFiles: () => ({ files: INITIAL_FILES, error: null }),
+  useSelectionInUrl: () => undefined,
   useJob: () => ({ job: mockJob, error: null, running: false, start: jobStartMock, reset: vi.fn() }),
   useUpload: () => ({ upload: vi.fn(), uploading: false, progress: null, error: null, setError: vi.fn() }),
 }));

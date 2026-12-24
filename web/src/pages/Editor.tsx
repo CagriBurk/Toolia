@@ -50,6 +50,7 @@ import PageCanvas from "../editor/PageCanvas";
 import SignatureDialog from "../editor/SignatureDialog";
 import { useHistory } from "../history";
 import { useJob, useKeepAlive, useUpload } from "../hooks";
+import { useFileSink } from "../sink";
 import { passwords } from "../passwords";
 import { forgetPdf, openPdf } from "../pdf";
 import { navigate, useLeaveGuard } from "../router";
@@ -363,6 +364,14 @@ export default function Editor({ fileId }: { fileId?: string }) {
     }
   };
 
+  const addImage = async (files: File[]) => {
+    const [m] = await upload(files.slice(0, 1));
+    if (m?.kind === "image") await placeImage(m.id, false);
+    else if (m) setError(t("'{name}' bir resim değil.", { name: m.name }));
+  };
+  // Açık belgeye bırakılan ya da yapıştırılan resim sayfaya konur (dosya yokken kutu alır).
+  useFileSink(fileId ? (files) => void addImage(files) : null, uploading);
+
   if (!fileId) {
     return (
       <>
@@ -610,9 +619,7 @@ export default function Editor({ fileId }: { fileId?: string }) {
         onChange={async (e) => {
           const files = Array.from(e.target.files ?? []);
           e.target.value = "";
-          const [m] = await upload(files);
-          if (m?.kind === "image") await placeImage(m.id, false);
-          else if (m) setError(t("'{name}' bir resim değil.", { name: m.name }));
+          await addImage(files);
         }}
       />
       {signing && (

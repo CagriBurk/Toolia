@@ -6,7 +6,7 @@ import Icon from "../components/Icon";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import SortableList from "../components/SortableList";
-import { useFiles, useJob } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl } from "../hooks";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
 import { ACCEPT, PAPERS } from "../tools";
@@ -18,6 +18,7 @@ const VIEWABLE = /\.(jpe?g|png|webp|gif|bmp|svg)$/i;
 export function ImagesToPdf({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [files, setFiles] = useState<FileMeta[]>([]);
+  useSelectionInUrl(files, route);
   const [pageSize, setPageSize] = useState("A4");
   const [orientation, setOrientation] = useState("otomatik");
   const [margin, setMargin] = useState(0);
@@ -147,6 +148,7 @@ export function ImagesToPdf({ route }: { route: Route }) {
 export function PdfToImages({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [dpi, setDpi] = useState(150);
   const [fmt, setFmt] = useState("png");
   const [spec, setSpec] = useState("");

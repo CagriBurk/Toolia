@@ -4,7 +4,7 @@ import FilePicker, { FileRow, FilesCard, filesSummary } from "../components/File
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -44,6 +44,7 @@ function Meter({ value }: { value: number }) {
 export default function Compress({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [files, setFiles] = useState<FileMeta[]>([]);
+  useSelectionInUrl(files, route);
   const [level, setLevel] = useState<Level>("dengeli");
   const job = useJob();
 
@@ -57,7 +58,8 @@ export default function Compress({ route }: { route: Route }) {
     if (initial.files.length) queueUnlock(initial.files.filter((f) => f.kind === "pdf"));
   }, [initial.files, queueUnlock]);
 
-  const total = files.reduce((n, f) => n + f.size, 0);
+  // İşe giren toplam: iş bittikten sonra liste değişirse kazanç yanlış çıkmasın.
+  const [total, setTotal] = useState(0);
   const after = job.job?.status === "bitti" ? job.job.files.reduce((n, f) => n + f.size, 0) : null;
   const levelLabel = LEVELS.find((l) => l.value === level)?.label;
 
@@ -120,14 +122,15 @@ export default function Compress({ route }: { route: Route }) {
             disabled={!files.length || job.running}
             busy={job.running}
             done={job.job?.status === "bitti"}
-            onRun={() =>
+            onRun={() => {
+              setTotal(files.reduce((n, f) => n + f.size, 0));
               void job.start({
                 type: "compress",
                 files: files.map((f) => f.id),
                 level,
                 passwords: passwords.forFiles(files.map((f) => f.id)),
-              })
-            }
+              });
+            }}
           />
           <JobPanel
             job={job.job}

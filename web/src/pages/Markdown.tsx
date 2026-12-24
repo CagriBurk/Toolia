@@ -26,6 +26,7 @@ import PageHeader from "../components/PageHeader";
 import PreviewFrame from "../components/PreviewFrame";
 import SnippetMenu, { type InsertableSnippet, type SnippetSource } from "../components/SnippetMenu";
 import { useJob, useKeepAlive, useUpload } from "../hooks";
+import { useFileSink } from "../sink";
 import { filesFromClipboard, isImageFile, wikiSafeName } from "../incoming";
 import { drafts, draftKey, formatDraftTime, type Draft } from "../drafts";
 import { createSequencer } from "../mdpreview";
@@ -213,6 +214,7 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
     }
     if (rest.length) setAttachments((a) => [...a, ...rest.filter((r) => !a.some((x) => x.name === r.name))]);
   };
+  useFileSink((files) => void onFiles(files), uploading);
 
   const set = <K extends keyof Options>(key: K, value: Options[K] | null) => setOpts((o) => ({ ...o, [key]: value }));
   const noteName = mdFile?.name ?? `${preview?.title ?? t("belge")}.md`;

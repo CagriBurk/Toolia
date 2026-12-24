@@ -249,7 +249,8 @@ export const formatElapsed = (s: number) => `${Math.floor(s / 60)}:${String(s % 
 export default function JobPanel({ job, error, zipName, summary }: Props) {
   const active = !!job && (job.status === "bekliyor" || job.status === "calisiyor");
   const elapsed = useElapsed(job?.id, active);
-  if (error) {
+  // İş varken `error` yalnız adresteki eksik dosyadan gelir: sonucu gizlemesin.
+  if (error && !job) {
     return (
       <div className="banner error" role="alert">
         {error}

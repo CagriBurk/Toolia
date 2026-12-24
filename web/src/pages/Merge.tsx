@@ -5,7 +5,7 @@ import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
 import SortableList from "../components/SortableList";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -14,6 +14,7 @@ import { ACCEPT } from "../tools";
 export default function Merge({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [files, setFiles] = useState<FileMeta[]>([]);
+  useSelectionInUrl(files, route);
   const [bookmarks, setBookmarks] = useState(true);
   const [name, setName] = useState("");
   const job = useJob();

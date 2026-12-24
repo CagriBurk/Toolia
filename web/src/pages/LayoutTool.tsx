@@ -6,7 +6,7 @@ import Icon from "../components/Icon";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -64,6 +64,7 @@ function clampNum(raw: string, min: number, max: number, fallback: number, integ
 export default function LayoutTool({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [mode, setMode] = useState<LayoutMode>("nup");
   const [spec, setSpec] = useState("");
   const [paper, setPaper] = useState("A4");

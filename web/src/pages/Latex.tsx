@@ -4,7 +4,7 @@ import FilePicker, { FileRow, FilesCard, filesSummary } from "../components/File
 import { InstallEngine } from "../components/InstallLibreOffice";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
-import { useFiles, useJob } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl } from "../hooks";
 import { t } from "../i18n";
 import { idsFrom, type Route } from "../router";
 import { ACCEPT, LATEX_KINDS as KINDS } from "../tools";
@@ -90,6 +90,7 @@ function mainHint(files: FileMeta[]): string {
 export default function Latex({ route, engines, local, onEnginesChanged }: Props) {
   const initial = useFiles(idsFrom(route));
   const [files, setFiles] = useState<FileMeta[]>([]);
+  useSelectionInUrl(files, route);
   const [engine, setEngine] = useState<TexEngine>("auto");
   const [main, setMain] = useState("");
   const [name, setName] = useState("");
