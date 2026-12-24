@@ -15,10 +15,19 @@ export interface Route {
 
 export const LEAVE_MESSAGE = t("Kaydedilmemiş değişiklikler var. Çıkarsan kaybolacak. Çıkılsın mı?");
 
+/** Elle yazılmış ya da yarım kopyalanmış adres (`%E0%A4%A`) uygulamayı düşürmesin. */
+function decode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 function parse(hash: string): Route {
   const raw = hash.replace(/^#\/?/, "");
   const [p, q = ""] = raw.split("?");
-  return { path: p.split("/").filter(Boolean).map(decodeURIComponent), query: new URLSearchParams(q) };
+  return { path: p.split("/").filter(Boolean).map(decode), query: new URLSearchParams(q) };
 }
 
 const guards = new Set<() => boolean>();
@@ -112,6 +121,20 @@ export function navigate(path: string, query?: Record<string, string | string[]>
   // Onay alındı: hashchange dinleyicisi yeniden sormasın.
   commit(hash);
   window.location.hash = hash;
+}
+
+/** Açık ekranın seçimini adrese yazar; ekran yeniden çizilmez ve geçmişe kayıt eklenmez.
+ * Böylece yenileme ve geri düğmesi seçimi geri getirir. Adreste yalnız dosya kimliği durur. */
+export function replaceQuery(key: string, values: string[]): void {
+  if (window.location.hash !== currentHash) return; // gezinme sürüyor: yeni adresin üstüne yazma
+  const [path, qs = ""] = currentHash.split("?");
+  const params = new URLSearchParams(qs);
+  if (values.length) params.set(key, values.join(","));
+  else params.delete(key);
+  const next = params.size ? `${path}?${params}` : path;
+  if (next === currentHash) return;
+  history.replaceState(history.state, "", next);
+  currentHash = next;
 }
 
 export function idsFrom(route: Route, key = "dosya"): string[] {

@@ -1050,7 +1050,7 @@ def test_window_bar_follows_app_theme_and_icons_are_png(server, page):
     toggle = page.locator(".topbar button.icon-button.outline").last
     if page.evaluate("() => document.documentElement.dataset.theme") != "dark":
         toggle.click()
-    assert page.evaluate(colors) == ["#161a22", "#161a22"]
+    assert page.evaluate(colors) == ["#1b201e", "#1b201e"]
     toggle.click()
     assert page.evaluate(colors) == ["#ffffff", "#ffffff"]
     page.reload()  # ilk boyamada da (tema.js) seçilen tema
@@ -1061,3 +1061,42 @@ def test_window_bar_follows_app_theme_and_icons_are_png(server, page):
     for href in hrefs:
         r = page.request.get(base + href)
         assert r.ok and r.headers["content-type"] == "image/png", href
+
+
+def test_home_stage_shows_file_and_opens_tool_with_it(server, page, tmp_path):
+    """Ana ekran: son dosyanın gerçek sayfası sahnede; araç o dosyayla açılır ve seçim yenilemede
+    kaybolmaz (adreste yalnız dosya kimliği durur)."""
+    from playwright.sync_api import expect
+
+    base, app = server
+    meta = app.state.store.add_file(fx.numbered(tmp_path / "sahne.pdf", 4, with_toc=False),
+                                    "sahne.pdf", source="upload")
+    page.goto(f"{base}/#/araclar")
+    expect(page.get_by_role("heading", name="sahne.pdf")).to_be_visible()
+    sheet = page.locator(".stage-page img")
+    sheet.wait_for()
+    assert f"/api/files/{meta.id}/thumb/0" in sheet.get_attribute("src")
+    split = page.locator("[data-tool=split] a")
+    split.hover()
+    expect(page.locator(".stage-tool-name")).to_have_text("Böl")
+    page.locator(".demo-cut").wait_for()
+    split.click()
+    page.wait_for_url(f"**/#/bol?dosya={meta.id}")
+    page.locator(".file-row").get_by_text("sahne.pdf").wait_for()
+    page.reload()
+    page.locator(".file-row").get_by_text("sahne.pdf").wait_for()
+
+
+def test_file_dropped_outside_the_box_stays_in_the_tool(server, page, tmp_path):
+    """Kutunun yanına bırakılan dosyayı tarayıcı yeni sekmede açıyordu."""
+    base, _ = server
+    pdf = fx.numbered(tmp_path / "yan.pdf", 2, with_toc=False)
+    page.goto(f"{base}/#/sikistir")
+    page.locator(".dropzone").wait_for()
+    cdp = page.context.new_cdp_session(page)
+    data = {"items": [], "files": [str(pdf)], "dragOperationsMask": 1}
+    for kind in ("dragEnter", "dragOver", "drop"):
+        cdp.send("Input.dispatchDragEvent", {"type": kind, "x": 1300, "y": 900, "data": data})
+    page.locator(".file-row").get_by_text("yan.pdf").wait_for()
+    assert len(page.context.pages) == 1
+    assert "#/sikistir?dosya=" in page.url

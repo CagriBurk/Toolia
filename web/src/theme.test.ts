@@ -23,15 +23,15 @@ describe("tema", () => {
   it("pencere başlık çubuğu (theme-color) seçilen temayı izler, seçim yoksa sisteme döner", () => {
     document.head.innerHTML =
       '<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />' +
-      '<meta name="theme-color" content="#161a22" media="(prefers-color-scheme: dark)" />';
+      '<meta name="theme-color" content="#1b201e" media="(prefers-color-scheme: dark)" />';
     const colors = () =>
       [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map((m) => m.content);
     setTheme("dark"); // Windows açık temada bile çubuk koyu olmalı (0.12.1'de beyaz kalıyordu)
-    expect(colors()).toEqual(["#161a22", "#161a22"]);
+    expect(colors()).toEqual(["#1b201e", "#1b201e"]);
     setTheme("light");
     expect(colors()).toEqual(["#ffffff", "#ffffff"]);
     applyTheme(null);
-    expect(colors()).toEqual(["#ffffff", "#161a22"]);
+    expect(colors()).toEqual(["#ffffff", "#1b201e"]);
     document.head.innerHTML = "";
   });
 

@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, formatSize, type FileMeta, type Job } from "../api";
 import FileBadge from "../components/FileBadge";
 import Icon from "../components/Icon";
+import ToolGlyph from "../components/ToolGlyph";
 import Modal from "../components/Modal";
 import { splitName } from "../filename";
 import { jobLabel } from "../labels";
@@ -66,7 +67,7 @@ function JobTile({ type }: { type: string }) {
   const tool = toolForRoute(JOB_TOOL[type]);
   return (
     <span className={`tile${tool ? ` ${tool.tone}` : ""}`}>
-      <Icon icon={tool?.icon ?? Wrench} size={19} strokeWidth={1.9} />
+      {tool ? <ToolGlyph id={tool.id} size={25} /> : <Icon icon={Wrench} size={19} strokeWidth={1.9} />}
     </span>
   );
 }
@@ -239,9 +240,9 @@ export default function Jobs() {
                     </p>
                     {j.warnings.length > 0 && (
                       <details className="job-warnings">
-                        <summary className="warn-line">
+                        <summary className="muted small">
                           <Icon icon={ChevronRight} size={14} className="job-warnings-caret" />
-                          {t("{n} uyarı", { n: j.warnings.length })}
+                          {t("{n} ayrıntı / uyarı", { n: j.warnings.length })}
                         </summary>
                         <ul>
                           {j.warnings.map((w) => (

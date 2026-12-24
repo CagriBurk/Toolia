@@ -29,6 +29,7 @@ const INITIAL_FILES = [SAMPLE_PDF];
 
 vi.mock("../hooks", () => ({
   useFiles: () => ({ files: INITIAL_FILES, error: null }),
+  useSelectionInUrl: () => undefined,
   useJob: () => ({ job: null, error: null, running: false, start: jobStartMock, reset: jobResetMock }),
   useUpload: () => ({ upload: vi.fn(), uploading: false, progress: null, error: null, setError: vi.fn() }),
   useUnlockQueue: ({ onUnlock }: { onUnlock: (files: FileMeta[]) => void }) => {

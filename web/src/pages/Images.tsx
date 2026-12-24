@@ -5,8 +5,9 @@ import FilePicker, { FileRow, FilesCard, fileSummary, filesSummary } from "../co
 import Icon from "../components/Icon";
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
+import PasswordDialog from "../components/PasswordDialog";
 import SortableList from "../components/SortableList";
-import { useFiles, useJob } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
 import { ACCEPT, PAPERS } from "../tools";
@@ -18,6 +19,7 @@ const VIEWABLE = /\.(jpe?g|png|webp|gif|bmp|svg)$/i;
 export function ImagesToPdf({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [files, setFiles] = useState<FileMeta[]>([]);
+  useSelectionInUrl(files, route);
   const [pageSize, setPageSize] = useState("A4");
   const [orientation, setOrientation] = useState("otomatik");
   const [margin, setMargin] = useState(0);
@@ -147,15 +149,22 @@ export function ImagesToPdf({ route }: { route: Route }) {
 export function PdfToImages({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [dpi, setDpi] = useState(150);
   const [fmt, setFmt] = useState("png");
   const [spec, setSpec] = useState("");
   const job = useJob();
 
+  // Ana ekrandan ya da "Devam et"ten gelen şifreli PDF'in şifresi burada sorulur.
+  const unlock = useUnlockQueue({
+    onUnlock: ([accepted]) => accepted && setFile(accepted),
+    onCancel: (cancelled) => setFile((curr) => (curr?.id === cancelled.id ? null : curr)),
+  });
+  const queueUnlock = unlock.queue;
   useEffect(() => {
     const pdf = initial.files.find((f) => f.kind === "pdf");
-    if (pdf) setFile(pdf);
-  }, [initial.files]);
+    if (pdf) queueUnlock([pdf]);
+  }, [initial.files, queueUnlock]);
 
   return (
     <>
@@ -213,6 +222,7 @@ export function PdfToImages({ route }: { route: Route }) {
           <JobPanel job={job.job} error={job.error ?? initial.error} zipName={file ? `${file.name.replace(/\.pdf$/i, "")}_resimler` : undefined} />
         </aside>
       </div>
+      {unlock.locked && <PasswordDialog file={unlock.locked} onDone={unlock.onDone} />}
     </>
   );
 }

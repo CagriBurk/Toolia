@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, errorMessage, watchJob, type FileMeta, type Job, type JobStatus } from "./api";
 import { passwords } from "./passwords";
+import { replaceQuery, type Route } from "./router";
 import { toast } from "./toast";
 
 /** Dosya yükleme durumu: ilerleme ve hata. `toastErrors`: hatayı ekranında göstermeyen
@@ -155,15 +156,31 @@ export function useFiles(ids: string[]) {
       setFiles([]);
       return;
     }
-    Promise.all(key.split(",").map((id) => api.file(id)))
-      .then((f) => alive && setFiles(f))
-      .catch((e) => alive && setError(errorMessage(e)));
+    // Biri silinmiş olabilir: kalanlar yine açılır, eksik olan söylenir.
+    void Promise.allSettled(key.split(",").map((id) => api.file(id))).then((all) => {
+      if (!alive) return;
+      const failed = all.find((r) => r.status === "rejected");
+      setFiles(all.flatMap((r) => (r.status === "fulfilled" ? [r.value] : [])));
+      if (failed) setError(errorMessage(failed.reason));
+    });
     return () => {
       alive = false;
     };
   }, [key]);
 
   return { files, setFiles, error };
+}
+
+/** Araç ekranının seçimini adreste tutar (`?dosya=`): yenileyince ve geri dönünce kaybolmaz.
+ * Adresten gelen dosyalar yüklenmeden adres boşaltılmaz. */
+export function useSelectionInUrl(selection: FileMeta[] | FileMeta | null, route: Route): void {
+  const ids = (Array.isArray(selection) ? selection : selection ? [selection] : []).map((f) => f.id).join(",");
+  const had = useRef(false);
+  useEffect(() => {
+    if (ids) had.current = true;
+    else if (!had.current) return;
+    replaceQuery("dosya", ids ? ids.split(",") : []);
+  }, [ids, route]);
 }
 
 export interface UnlockQueueOptions {

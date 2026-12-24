@@ -33,7 +33,7 @@ input[type="color"] {
   height: 40px;
   padding: 4px;
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface);
   cursor: pointer;
 }
@@ -113,7 +113,7 @@ input[type="color"]:disabled {
   gap: 6px;
   min-height: 0;
   padding: 7px 7px 5px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   white-space: normal;
   content-visibility: auto;
   contain-intrinsic-size: auto 150px;
@@ -126,7 +126,7 @@ input[type="color"]:disabled {
 
 .editor-thumb .thumb-box {
   padding: 6px;
-  border-radius: 7px;
+  border-radius: var(--radius);
   background: var(--surface-2);
 }
 
@@ -136,9 +136,9 @@ input[type="color"]:disabled {
 
 .editor-thumb.on,
 .editor-thumb.on:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent-faint);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--text);
+  background: var(--tone);
+  color: var(--tone-ink);
 }
 
 .badge {
@@ -147,9 +147,9 @@ input[type="color"]:disabled {
   min-width: 19px;
   height: 19px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 700;
 }
@@ -167,7 +167,7 @@ input[type="color"]:disabled {
   overflow-x: auto;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius);
 }
 
 .stage-bar {
@@ -186,7 +186,7 @@ input[type="color"]:disabled {
   padding: 2px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   font-size: 14px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -261,8 +261,7 @@ input[type="color"]:disabled {
   padding: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius);
 }
 
 .editor-side .options {
@@ -309,7 +308,7 @@ input[type="color"]:disabled {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px;
-    border-radius: 14px;
+    border-radius: var(--radius);
   }
 
   .editor-apply .block {
@@ -410,13 +409,13 @@ input[type="color"]:disabled {
   padding: 10px;
   background: var(--paper);
   border-color: var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 
 .signature-tile:hover:not(:disabled) {
   background: var(--paper);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 .signature-tile img {
@@ -436,7 +435,7 @@ input[type="color"]:disabled {
   height: 220px;
   background: var(--paper);
   border: 1.5px dashed var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius);
   touch-action: none;
   cursor: crosshair;
 }
@@ -474,7 +473,7 @@ input[type="color"]:disabled {
   padding: 28px 16px 18px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius);
 }
 
 .preview-wrap > p {
@@ -522,7 +521,7 @@ input[type="color"]:disabled {
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface-2);
 }
 

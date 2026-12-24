@@ -5,6 +5,7 @@ import { idsFrom, navigate, type Route } from "../router";
 import { t } from "../i18n";
 import { TOOLS, type Tone, type Tool } from "../tools";
 import Icon from "./Icon";
+import ToolGlyph from "./ToolGlyph";
 
 interface Props {
   open: boolean;
@@ -21,7 +22,7 @@ interface PaletteItem {
   group: string;
   route: string;
   tool?: Tool;
-  icon: LucideIcon;
+  icon?: LucideIcon;
   /** Araçlarda grup tonu; gezinme öğeleri nötr. */
   tone?: Tone;
   searchText: string;
@@ -131,7 +132,6 @@ function CommandPaletteDialog({
       group: tool.group,
       route: tool.route,
       tool,
-      icon: tool.icon,
       tone: tool.tone,
       searchText: normalizeTr(
         `${tool.title} ${tool.description} ${tool.group} ${tool.route} ${t(tool.title)} ${t(tool.description)} ${t(tool.group)}`,
@@ -266,7 +266,7 @@ function CommandPaletteDialog({
                 onClick={() => activate(item)}
               >
                 <span className={`tile sm${item.tone ? ` ${item.tone}` : ""}`}>
-                  <Icon icon={item.icon} size={16} />
+                  {item.tool ? <ToolGlyph id={item.tool.id} size={22} /> : item.icon && <Icon icon={item.icon} size={16} />}
                 </span>
                 <div className="cmd-palette-item-main">
                   <strong>{t(item.title)}</strong>

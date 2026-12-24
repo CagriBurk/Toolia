@@ -7,7 +7,7 @@ import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
 import QualityPreview from "../components/QualityPreview";
 import SortableList from "../components/SortableList";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, navigate, type Route } from "../router";
@@ -126,6 +126,7 @@ interface Props {
 export default function Convert({ route, engines, local, onEnginesChanged }: Props) {
   const initial = useFiles(idsFrom(route));
   const [files, setFiles] = useState<FileMeta[]>([]);
+  useSelectionInUrl(files, route);
   const [picked, setPicked] = useState(() => route.query.get("hedef") ?? "");
   // Resim → resim
   const [quality, setQuality] = useState(90);

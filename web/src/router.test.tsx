@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmLeave, idsFrom, LEAVE_MESSAGE, navigate, useLeaveGuard, useRoute, type Route } from "./router";
+import { confirmLeave, idsFrom, LEAVE_MESSAGE, navigate, replaceQuery, useLeaveGuard, useRoute, type Route } from "./router";
 
 // React'e "test ortamı" de: act() uyarısı çıkmasın.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,6 +78,25 @@ describe("router", () => {
     act(() => navigate("isler"));
     expect(seen?.path).toEqual(["isler"]);
     expect(ask).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("bozuk yüzde kodlu adres uygulamayı düşürmez; parça olduğu gibi kalır", () => {
+    const view = mount(false);
+    fireHashChange("#/%E0%A4%A");
+    expect(seen?.path).toEqual(["%E0%A4%A"]);
+    view.unmount();
+  });
+
+  it("seçimi adrese sessizce yazar: ekran yeniden kurulmaz, yenilemede seçim geri gelir", () => {
+    const view = mount(false);
+    act(() => navigate("sikistir", { hedef: ".pdf" }));
+    const before = seen;
+    act(() => replaceQuery("dosya", ["a1", "b2"]));
+    expect(window.location.hash).toBe("#/sikistir?hedef=.pdf&dosya=a1%2Cb2");
+    expect(seen).toBe(before);
+    act(() => replaceQuery("dosya", []));
+    expect(window.location.hash).toBe("#/sikistir?hedef=.pdf");
     view.unmount();
   });
 

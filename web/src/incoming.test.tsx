@@ -44,6 +44,7 @@ const { filesFromClipboard, formatPasteStamp, isEditableTarget, normalizePastedF
   "./incoming"
 );
 const { default: GlobalDropOverlay } = await import("./components/GlobalDropOverlay");
+const { default: FilePicker } = await import("./components/FilePicker");
 const { default: Markdown } = await import("./pages/Markdown");
 
 function makeMeta(file: File, id = "f1"): FileMeta {
@@ -275,6 +276,117 @@ describe("GlobalDropOverlay Ctrl+V yapıştırma ve yükleme göstergesi", () =>
     const evt = dispatchPaste(window, []);
     expect(evt.defaultPrevented).toBe(false);
     expect(uploadMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("Araç ekranında kutunun dışına bırakma ve yapıştırma", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    uploadMock.mockReset();
+    navigateMock.mockReset();
+    toastInfoMock.mockReset();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  function drag(type: "dragover" | "drop", target: EventTarget, files: File[]): Event {
+    const evt = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, "dataTransfer", { value: { types: ["Files"], files, dropEffect: "" } });
+    target.dispatchEvent(evt);
+    return evt;
+  }
+  const pdf = () => new File(["%PDF"], "ders.pdf", { type: "application/pdf" });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  function renderTool(onAdd: (f: FileMeta[]) => void, multiple = true, extra?: React.ReactNode) {
+    act(() =>
+      root.render(
+        <>
+          <h1>Sıkıştır</h1>
+          <FilePicker accept=".pdf" kind="pdf" multiple={multiple} title="PDF bırak" onAdd={onAdd} />
+          {extra}
+          <GlobalDropOverlay section="sikistir" />
+        </>,
+      ),
+    );
+  }
+
+  it("kutunun dışına bırakılan dosya tarayıcıda açılmaz, aracın listesine girer", async () => {
+    const onAdd = vi.fn();
+    uploadMock.mockImplementationOnce(async (files: File[]) => [makeMeta(files[0], "p1")]);
+    renderTool(onAdd);
+    const h1 = host.querySelector("h1")!;
+    await act(async () => {
+      expect(drag("dragover", h1, [pdf()]).defaultPrevented).toBe(true);
+      expect(drag("drop", h1, [pdf()]).defaultPrevented).toBe(true);
+      await tick();
+    });
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onAdd.mock.calls[0][0][0].id).toBe("p1");
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("kutunun içine bırakılan dosya iki kez yüklenmez", async () => {
+    uploadMock.mockImplementation(async (files: File[]) => [makeMeta(files[0], "p1")]);
+    renderTool(vi.fn());
+    await act(async () => {
+      drag("drop", host.querySelector(".dropzone")!, [pdf()]);
+      await tick();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("yapıştırılan dosya ekranı değiştirmez; tek dosyalık araç yalnız ilkini alır", async () => {
+    const onAdd = vi.fn();
+    uploadMock.mockImplementationOnce(async (files: File[]) => files.map((f, i) => makeMeta(f, `p${i}`)));
+    renderTool(onAdd, false);
+    await act(async () => {
+      expect(dispatchPaste(window, [pdf(), pdf()]).defaultPrevented).toBe(true);
+      await tick();
+    });
+    expect(uploadMock.mock.calls[0][0]).toHaveLength(1);
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("yan dosya kutusu (filigran resmi) ana seçim yerine geçmez", async () => {
+    const onAdd = vi.fn();
+    const onImage = vi.fn();
+    uploadMock.mockImplementationOnce(async (files: File[]) => [makeMeta(files[0], "p1")]);
+    renderTool(onAdd, true, <FilePicker accept=".png" kind="image" secondary title="Resim" onAdd={onImage} />);
+    await act(async () => {
+      drag("drop", host.querySelector("h1")!, [pdf()]);
+      await tick();
+    });
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onImage).not.toHaveBeenCalled();
+  });
+
+  it("alacak kutu yoksa dosya yüklenmez, nedeni söylenir ve ekran kalır", async () => {
+    act(() => root.render(<GlobalDropOverlay section="sikistir" />));
+    await act(async () => {
+      expect(drag("drop", document.body, [pdf()]).defaultPrevented).toBe(true);
+      expect(dispatchPaste(window, [pdf()]).defaultPrevented).toBe(true);
+      await tick();
+    });
+    expect(uploadMock).not.toHaveBeenCalled();
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(toastInfoMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("pencerede sürüklenen dosya olmayan şeye (sayfa taşıma) karışmaz", () => {
+    renderTool(vi.fn());
+    const evt = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, "dataTransfer", { value: { types: ["text/plain"], files: [] } });
+    host.dispatchEvent(evt);
+    expect(evt.defaultPrevented).toBe(false);
   });
 });
 

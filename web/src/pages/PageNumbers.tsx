@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, type FileMeta, type FontInfo } from "../api";
 import FilePicker, { FileRow, FilesCard } from "../components/FilePicker";
-import Icon from "../components/Icon";
+import ToolGlyph from "../components/ToolGlyph";
 import JobPanel from "../components/JobPanel";
 import PagePreview from "../components/PagePreview";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
 import { FONT_CSS, loadBundledFonts } from "../fonts";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -31,6 +31,7 @@ const stem = (name: string) => name.replace(/\.pdf$/i, "");
 export default function PageNumbers({ route }: { route: Route }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [format, setFormat] = useState(t("Sayfa {n} / {N}"));
   const [position, setPosition] = useState<Position>("bottom-center");
   const [start, setStart] = useState(1);
@@ -193,7 +194,7 @@ export default function PageNumbers({ route }: { route: Route }) {
             disabled={!file || !validFormat || job.running}
             onClick={run}
           >
-            <Icon icon={toolForRoute("sayfa-no")!.icon} />
+            <ToolGlyph id={toolForRoute("sayfa-no")!.id} size={24} />
             {t("Numaraları ekle")}
           </button>
           <JobPanel job={job.job} error={job.error ?? initial.error} />

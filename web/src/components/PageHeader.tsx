@@ -4,13 +4,16 @@ import { t } from "../i18n";
 import { useRoute } from "../router";
 import { TOOLS, toolForRoute } from "../tools";
 import Icon from "./Icon";
+import ToolGlyph from "./ToolGlyph";
 
-/** Araç ekranının başlığı: konum (Araçlar / grup / araç), grup renkli ikon, başlık ve açıklama.
+/** Araç ekranının başlığı: konum (Araçlar / grup / araç), grup renkli bant, simge, başlık ve açıklama.
  * Araç, geçerli rotadan (yoksa başlıktan) bulunur; bulunamazsa yalnızca geri bağlantısı ve başlık.
  * `title` Türkçe verilir, burada çevrilir (araç adlarının çevirisi i18n/en/home.json'da). */
 export default function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   const route = useRoute();
   const tool = toolForRoute(route.path[0]) ?? TOOLS.find((x) => x.title === title);
+
+  const wide = !!tool && ["organize", "md", "edit"].includes(tool.id); // çalışma ekranı: başlık az yer kaplar
 
   // Üst menüdeki "Araçlar" bağlantısı ekranda tek kalsın: bunun adı farklı.
   const back = (
@@ -35,9 +38,7 @@ export default function PageHeader({ title, children }: { title: string; childre
       </nav>
       <div className="page-header-main">
         {tool && (
-          <span className={`tile lg ${tool.tone}`}>
-            <Icon icon={tool.icon} size={25} strokeWidth={1.9} />
-          </span>
+          <ToolGlyph id={tool.id} size={wide ? 40 : 56} />
         )}
         <div className="page-header-text">
           <h1>{t(title)}</h1>

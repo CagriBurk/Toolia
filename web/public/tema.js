@@ -6,7 +6,7 @@ try {
   var tema = localStorage.getItem("pa-tema");
   if (tema === "light" || tema === "dark") {
     document.documentElement.dataset.theme = tema;
-    var renk = tema === "dark" ? "#161a22" : "#ffffff";
+    var renk = tema === "dark" ? "#1b201e" : "#ffffff";
     var etiketler = document.querySelectorAll('meta[name="theme-color"]');
     for (var i = 0; i < etiketler.length; i++) etiketler[i].content = renk;
   }

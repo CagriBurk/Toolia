@@ -37,8 +37,7 @@
   padding: 10px 12px 14px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius);
 }
 
 .md-bar-row {
@@ -127,10 +126,9 @@
   display: grid;
   gap: 12px;
   padding: 12px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border: var(--edge);
+  border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 24px 60px rgb(10 14 22 / 0.18);
 }
 
 .snippet-panel section + section {
@@ -163,7 +161,7 @@
   min-height: 44px;
   padding: 6px 10px;
   border-color: transparent;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: transparent;
   text-align: left;
   font-weight: 600;
@@ -248,7 +246,7 @@
   overflow: auto;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface-2);
   font-family: var(--mono);
   font-size: 12.5px;
@@ -347,7 +345,7 @@
   padding: 0 2px 0 12px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius);
   font-size: 13.5px;
   font-weight: 600;
 }
@@ -381,8 +379,7 @@
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius);
   tab-size: 2;
 }
 
@@ -434,9 +431,8 @@
   width: 100%;
   min-height: 0;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--surface-2);
-  box-shadow: var(--shadow);
   transition: filter 0.15s;
 }
 

@@ -4,7 +4,7 @@ import FilePicker, { FileRow, FilesCard, fileSummary } from "../components/FileP
 import JobPanel, { ActionCard } from "../components/JobPanel";
 import PageHeader from "../components/PageHeader";
 import PasswordDialog from "../components/PasswordDialog";
-import { useFiles, useJob, useUnlockQueue } from "../hooks";
+import { useFiles, useJob, useSelectionInUrl, useUnlockQueue } from "../hooks";
 import { t } from "../i18n";
 import { passwords } from "../passwords";
 import { idsFrom, type Route } from "../router";
@@ -21,6 +21,7 @@ const MODES: { value: Mode; label: string; hint: string }[] = [
 export default function Ocr({ route, engines }: { route: Route; engines: EnginesResponse | null }) {
   const initial = useFiles(idsFrom(route));
   const [file, setFile] = useState<FileMeta | null>(null);
+  useSelectionInUrl(file, route);
   const [hasText, setHasText] = useState<boolean | null>(null);
   const [mode, setMode] = useState<Mode>("skip");
   const [langs, setLangs] = useState<string[]>(["tur", "eng"]);

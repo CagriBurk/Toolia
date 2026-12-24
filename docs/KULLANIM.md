@@ -6,7 +6,7 @@ Kısa tanıtım ve hızlı kurulum: [README](../README.md).
 
 | Ekran | Ne yapar |
 |---|---|
-| Ana sayfa | Dosyayı bırakınca türüne göre doğru araç açılır. Araçlar yıldızla sabitlenir; `Ctrl+K` komut paletini açar. |
+| Ana sayfa | Dosyayı bırakınca türüne göre doğru araç açılır; bir aracın satırına bırakırsan o araçla açılır. Seçili dosyanın ilk sayfası solda durur: bir aracın üstüne gelince (dokunmatikte simgesine dokununca) o aracın sayfaya ne yapacağı orada görünür ve araç o dosyayla açılır. Araçlar yıldızla sabitlenir; `Ctrl+K` komut paletini açar. |
 | Biçim Dönüştür | PDF → PNG / JPG / Word / Excel; resim → JPG / PNG / WEBP / TIFF / PDF (HEIC dahil); Word, tablo ve sunum biçimleri arasında dönüştürme. Office dönüşümleri LibreOffice ister. |
 | Sayfa düzenleyici | Sürükleyerek sıralama, döndürme, silme, başka PDF'ten sayfa ekleme, geri/ileri alma. Tamamen klavyeyle de kullanılır. |
 | İçerik Ekle | Yazı, resim, imza, vurgu, şekil ve karartma. Karartma, kutunun altındaki içeriği dosyadan gerçekten siler. |

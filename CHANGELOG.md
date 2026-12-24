@@ -1,5 +1,25 @@
 # Değişiklikler
 
+## Yayımlanmadı
+
+### Yeni
+- **Yeni ana ekran:** Seçili dosyanın gerçek ilk sayfası ekranda durur; bir aracın üstüne gelince
+  o aracın sayfaya ne yapacağı aynı sayfada görünür (dokunmatikte aracın simgesine dokununca).
+  Araçlar ekrandaki dosyayla açılır, dosyaya uymayan araçlar soluk görünür. Dosya bir aracın
+  satırına bırakılırsa doğrudan o araçla açılır.
+- **Yeni görünüm bütün ekranlarda:** düz kâğıt yüzeyler, araç grubunun rengindeki başlık bandı, sayfaya
+  ne olduğunu çizen araç simgeleri ve Familjen Grotesk yazı tipi. Açık ve koyu tema yenilendi.
+- Bozuk PDF seçilince onarım, şifreli PDF'te şifre sorusu önerilir. PDF → Resim de başka ekrandan
+  gelen şifreli dosyanın şifresini soruyor.
+
+### Düzeltmeler
+- **Araç ekranında kutunun dışına bırakılan dosya** artık tarayıcıda açılmıyor, aracın listesine giriyor.
+  Yapıştırılan dosya da ekranı değiştirmeden açık araca ekleniyor.
+- **Seçim adreste duruyor:** Araç ekranı yenilenince ya da geri dönülünce seçili dosyalar kaybolmuyor.
+  Dosyalardan biri silinmişse kalanlar yine açılıyor.
+- **Sıkıştır'daki kazanç** iş bittikten sonra listeye dosya eklenince değişmiyor.
+- Bozuk yüzde kodlu adres boş sayfa yerine ana ekranı açıyor.
+
 ## 1.0.0 — 2026-12-06
 
 Toolia'nın ilk kararlı tam sürümü. Kalan uygulanabilir güvenlik borçları kapatıldı, altyapı ve

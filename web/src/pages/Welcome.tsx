@@ -1,4 +1,4 @@
-import { ArrowRight, CircleCheck, HardDrive, History, Keyboard, Upload, type LucideIcon } from "lucide-react";
+import { ArrowRight, CircleCheck } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { EnginesResponse } from "../api";
 import BrandMark from "../components/BrandMark";
@@ -14,11 +14,11 @@ interface Props {
   onDone: () => void;
 }
 
-const TOUR: readonly (readonly [LucideIcon, string, string])[] = [
-  [Upload, "Dosyayı bırak", "Ana sayfadaki alana bir ya da birkaç dosya bırak; türüne göre doğru araç açılır (PDF, Word, Excel, Markdown, fotoğraf)."],
-  [History, "Orijinaline dokunulmaz", "Her işlem yeni bir sürüm oluşturur. Beğenmezsen “Önceki sürüme dön” ile geri alırsın."],
-  [HardDrive, "Dosyalar bu bilgisayarda kalır", "Hiçbir şey internete gönderilmez. Dosyalar bir süre sonra kendiliğinden silinir; saklamak istediklerini İşler ve dosyalar'da sabitle."],
-  [Keyboard, "Klavyeyle hızlan", "Her yerden Ctrl+K ya da / ile araç ara; sayfa düzenleyicide oklarla gez, Boşluk ile seç, R ile döndür, Delete ile sil."],
+const TOUR: readonly (readonly [string, string])[] = [
+  ["Dosyayı bırak", "Ana sayfadaki alana bir ya da birkaç dosya bırak; türüne göre doğru araç açılır (PDF, Word, Excel, Markdown, fotoğraf)."],
+  ["Orijinaline dokunulmaz", "Her işlem yeni bir sürüm oluşturur. Beğenmezsen “Önceki sürüme dön” ile geri alırsın."],
+  ["Dosyalar bu bilgisayarda kalır", "Hiçbir şey internete gönderilmez. Dosyalar bir süre sonra kendiliğinden silinir; saklamak istediklerini İşler ve dosyalar'da sabitle."],
+  ["Klavyeyle hızlan", "Her yerden Ctrl+K ya da / ile araç ara; sayfa düzenleyicide oklarla gez, Boşluk ile seç, R ile döndür, Delete ile sil."],
 ];
 
 /** İlk açılış: motorların durumu (eksikse ne yapılacağı) ve kısa tanıtım. */
@@ -42,15 +42,10 @@ export default function Welcome({ engines, local, onRefresh, onDone }: Props) {
       </div>
 
       <ol className="tour">
-        {TOUR.map(([icon, title, text]) => (
+        {TOUR.map(([title, text]) => (
           <li key={title}>
-            <span className="tour-icon">
-              <Icon icon={icon} size={19} strokeWidth={1.9} />
-            </span>
-            <span className="tour-text">
-              <strong>{t(title)}</strong>
-              <span>{t(text)}</span>
-            </span>
+            <strong>{t(title)}</strong>
+            <span>{t(text)}</span>
           </li>
         ))}
       </ol>

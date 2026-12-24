@@ -10,32 +10,13 @@ interface Props {
   title?: ReactNode;
   hint?: ReactNode;
   compact?: boolean;
-  /** Ana sayfanın büyük bırakma alanı: çizim ve "Dosya seç" düğmesi görünümü. */
-  hero?: boolean;
+  /** Boş ana ekran: bırakma alanı sahnedeki kâğıdın kendisi. */
+  sheet?: boolean;
   disabled?: boolean;
 }
 
-/** Ana sayfa bırakma alanının çizimi (iki sayfa ve yükleme oku; üzerine gelince canlanır). */
-function DropArt() {
-  return (
-    <svg className="dropzone-art" width="104" height="80" viewBox="0 0 104 80" aria-hidden="true">
-      <g className="art-sheet-back">
-        <rect className="art-sheet" x="24" y="12" width="44" height="56" rx="7" strokeWidth="1.5" transform="rotate(-9 46 40)" />
-      </g>
-      <g className="art-sheet-front">
-        <rect className="art-sheet" x="34" y="8" width="44" height="56" rx="7" strokeWidth="1.5" />
-        <path className="art-lines" d="M43 24h22M43 32h26M43 40h18" strokeWidth="3" strokeLinecap="round" />
-      </g>
-      <g className="art-badge-group">
-        <circle className="art-badge" cx="74" cy="56" r="15" />
-        <path className="art-arrow" d="M74 63V49M68 55l6-6 6 6" fill="none" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      </g>
-    </svg>
-  );
-}
-
 /** Sürükle-bırak ya da tıklayıp seç. Klavyeyle de açılır (Enter/Boşluk). */
-export default function DropZone({ onFiles, accept, multiple = true, title, hint, compact, hero, disabled }: Props) {
+export default function DropZone({ onFiles, accept, multiple = true, title, hint, compact, sheet, disabled }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const depth = useRef(0);
@@ -49,7 +30,7 @@ export default function DropZone({ onFiles, accept, multiple = true, title, hint
 
   return (
     <div
-      className={`dropzone${over ? " over" : ""}${compact ? " compact" : ""}${hero ? " hero" : ""}${disabled ? " disabled" : ""}`}
+      className={`dropzone${over ? " over" : ""}${compact ? " compact" : ""}${sheet ? " sheet" : ""}${disabled ? " disabled" : ""}`}
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
@@ -81,7 +62,6 @@ export default function DropZone({ onFiles, accept, multiple = true, title, hint
         take(e.dataTransfer.files);
       }}
     >
-      {hero && <DropArt />}
       <div>
         <p id={`${id}-t`} className="dropzone-title">
           {title ?? t("Dosyaları buraya bırak ya da tıklayıp seç")}
@@ -93,7 +73,7 @@ export default function DropZone({ onFiles, accept, multiple = true, title, hint
         )}
       </div>
       {/* Bütün alan zaten düğme: bu yalnızca görünüm (iç içe düğme olmasın). */}
-      {hero && (
+      {sheet && (
         <span className="dropzone-cta" aria-hidden="true">
           <Icon icon={Upload} size={18} strokeWidth={2.2} />
           {t("Dosya seç")}
