@@ -184,7 +184,9 @@ engel).
   motorların sürümü `toolia-kurulum.json`'a yazılır; açığı bilinen Ghostscript pakete girmez.
 - Dependabot (uv, npm, eylemler) haftalık PR açar; CodeQL ve haftalık CI koşusu yeni açıkları
   yakalar.
-- **Denetim:** `test_guvenlik_kurallari.py::test_k11_github_actions_are_pinned_to_commits`.
+- `pip-audit` istisnası yalnız düzeltilmiş sürümü olmayan ve Toolia'nın ulaşmadığı kod için,
+  `IGNORED_VULNS`'e gerekçesiyle eklenir; paket sürümü değişince test istisnayı kaldırmayı ister.
+- **Denetim:** `test_guvenlik_kurallari.py` içindeki `test_k11_*`.
 
 ### K12. Kanıtla düzelt, testle kilitle
 
@@ -240,6 +242,8 @@ Bu alanlara dokunan değişiklik borcu büyütmez; fırsat varsa kapatır. Ayrı
   çalışıyor (`p` ile luaotfload ve `-s nomencl.ist` mutlak yoldan okuyamayıp düşüyor); LuaLaTeX
   belgesi proje dışındaki dosyayı mutlak yoldan okuyabilir (MiKTeX'te zaten öyle). pdfLaTeX ve
   XeLaTeX `p`'de. Çözüm yalıtım katmanı.
+- **Pillow CVE-2026-137940:** 13.0.0'da düzeltilmiş sürüm yok (27 Aralık 2026). Açık yalnız
+  `PIL.ImageMath` bölme ve mod işleminde; Toolia kullanmıyor (testle denetlenir), CI'da istisna.
 - **G-13 (kalan):** gömülü Python 3.11.9 (3.11 için python.org son Windows ikilisi; güvenlik
   desteği Ekim 2027'de biter). Tüm tekerleklerin `cp313` desteği doğrulandı; Python 3.13 geçişi
   1.0.1 adayı.

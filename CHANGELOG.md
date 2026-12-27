@@ -20,6 +20,9 @@
 - **Sıkıştır'daki kazanç** iş bittikten sonra listeye dosya eklenince değişmiyor.
 - Bozuk yüzde kodlu adres boş sayfa yerine ana ekranı açıyor.
 
+### Bakım
+- Python, arayüz ve CodeQL bağımlılıkları güncellendi (PyMuPDF 2.3, pikepdf 10.18, FastAPI 0.168, Vite 8.4 …).
+
 ## 1.0.0 — 2026-12-06
 
 Toolia'nın ilk kararlı tam sürümü. Kalan uygulanabilir güvenlik borçları kapatıldı, altyapı ve
