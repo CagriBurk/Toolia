@@ -600,3 +600,16 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
       çıkmaz, kullanıcı hesabının yetkisiyle çalışır (yalıtım katmanı borcu sürüyor); (4) telefon
       modunda açık, sahip denetimi ana süreçteki depoda; (5) süreç ölür ya da süre dolarsa iş hatayla
       biter; (6) yukarıdaki testler.
+- **2026-12-28 — Hız çalışmasının güvenlik notları (`optimizasyon` dalı):**
+    - **Yedek tarayıcı (K6):** `browser.prepare_spare` boş bir tarayıcı açar, sıradaki baskı alır. Belge
+      görmüş tarayıcı geri konmaz ve baskıdan sonra kapanır: belgeler arasında durum taşınmaz. Aynı
+      tarayıcıyı ya da LibreOffice'i işler arasında açık tutmak bu yüzden reddedildi. Yedeği yalnız bu
+      bilgisayarın önizlemesi ısıtır; telefon ısıtamaz (`tests/test_yedek_tarayici.py`).
+    - **Motor sürümü önbelleği (K6):** anahtarda dosyanın boyutu ve zamanı var, en çok 10 dakika geçerli;
+      motor değişince sürüm denetimi yeniden çalışır, başarısız sorgu hatırlanmaz.
+    - **gzip:** yalnız `/assets` (herkese açık derleme dosyaları) ve yalnız ağdan gelen istemci; `/api`
+      yanıtları sıkıştırılmaz (BREACH). `index.html` `no-cache`: oturum çerezini o verir.
+    - **Açılış:** port sunucudan önce dinlenir; oturum, köken ve süreç sahibi denetimleri değişmedi.
+    - **Resim kodlama (K5):** Pillow kopyası bellek ister; 40 megapikselin üstünü MuPDF yazar.
+    - **Tesseract DLL'i bilerek kesilmedi:** 101 MB'ın ~98 MB'ı hata ayıklama verisi, ama kesilen dosya
+      imzasını ve bilinen özetini yitirir; Akıllı Uygulama Denetimi açıkken engellenebilir.

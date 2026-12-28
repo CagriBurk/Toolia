@@ -27,6 +27,22 @@
   süre kilitlemiyor; sayfa atlanıyor ve hangisi olduğu söyleniyor. Toplam süre de sınırlı.
 - **Zorla kapatmadan sonraki açılış** ~2 saniye daha kısa.
 
+### Hız
+Süreler geliştirme bilgisayarında, örnek belgelerle ölçüldü; kazanç belgeye göre değişir.
+- **PDF → Word:** 30 sayfalık tablo dökümü 31 sn yerine ~5 sn. Çıkan belge aynı.
+- **PDF → Markdown:** çizgisiz metin sayfalarında çok daha hızlı (200 sayfa 7 sn → 0,4 sn).
+- **Sayfa sıralama, silme, ekleme:** büyük belgede sayfa sayısıyla katlanan bekleme kalktı (1000 sayfayı
+  ters çevirmek 17 sn → 0,3 sn). Formlu PDF'te hız değişmedi.
+- **Word / Excel / PowerPoint → PDF:** her dönüşüm ~3 sn daha kısa (LibreOffice ekran kartı aramıyor).
+- **Markdown → PDF:** sıradaki baskı için boş bir tarayıcı hazır bekliyor (2,2 sn → 0,8 sn). Her belge
+  yine kendi tarayıcısında basılıyor; bekleyen tarayıcı 2 dakika kullanılmazsa kapanıyor.
+- **PDF → Resim:** taranmış sayfada PNG ~3, JPEG ~2 kat hızlı. JPEG dosyaları %7–11 büyük, pikseller aynı.
+- **Yazı, sayfa numarası, filigran ekleme** ve **resimden PDF** hızlandı.
+- **Açılış:** pencere sunucunun hazırlanmasını beklemeden açılıyor. Güncellemeden sonraki ilk açılış da
+  kısaldı.
+- **Telefon modu:** arayüz sıkıştırılarak gönderiliyor ve tarayıcıda saklanıyor.
+- Uzun notta önizleme, önceki yanıt gelmeden yeni istek göndermiyor.
+
 ### Bakım
 - Python, arayüz ve CodeQL bağımlılıkları güncellendi (PyMuPDF 2.3, pikepdf 10.18, FastAPI 0.168, Vite 8.4 …).
 
