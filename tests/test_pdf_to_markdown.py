@@ -224,6 +224,18 @@ def test_extract_images_false_outputs_plain_md(tmp_path):
     assert "gorseller/" not in md
 
 
+def test_requested_zip_without_images_is_a_real_zip(tmp_path):
+    """`-o ad.zip` istendi ama görsel yok: düz metin `.zip` adıyla yazılmaz."""
+    pdf = _images_pdf(tmp_path / "gorsel.pdf")
+    res = pdf_to_markdown(pdf, tmp_path / "paket.ZIP", extract_images=False)
+
+    assert res.is_zip is True and res.image_count == 0
+    assert res.output == tmp_path / "paket.ZIP"
+    with zipfile.ZipFile(res.output) as zf:
+        assert zf.namelist() == ["paket.md"]
+        assert "Gorselli Belge" in zf.read("paket.md").decode("utf-8")
+
+
 def test_scanned_textless_pdf_warns_about_ocr(tmp_path):
     pdf = fx.scanned(tmp_path / "tarama.pdf")
     res = pdf_to_markdown(pdf, tmp_path / "tarama.md", extract_images=False)

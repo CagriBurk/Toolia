@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.scripts]
-toolia = "toolia.cli:app"
+toolia = "toolia.cli:main"
 
 [dependency-groups]
 dev = [

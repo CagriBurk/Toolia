@@ -1,3 +1,3 @@
-from toolia.cli import app
+from toolia.cli import main
 
-app()
+main()
