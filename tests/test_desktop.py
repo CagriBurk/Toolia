@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.request
 from pathlib import Path
 
 import psutil
@@ -968,3 +969,90 @@ def test_running_app_in_phone_mode_is_found(tmp_path: Path, monkeypatch):
             assert desktop.running_url(_write_lock(tmp_path, port)) == f"http://127.0.0.1:{port}"
         finally:
             srv.shutdown()
+
+
+def test_window_opens_before_server_is_ready(tmp_path: Path, monkeypatch):
+    """Pencere (Edge) sunucunun içe aktarılmasını beklemeden açılır: port önce dinlenir, sayfa
+    isteği sunucu hazır olana kadar sırada bekler."""
+    order: list[str] = []
+    real_create = app_module.create_app
+
+    def slow_create(s):
+        order.append("sunucu")
+        return real_create(s)
+
+    class Window:
+        def poll(self):
+            return 0 if answered.is_set() else None
+
+    answered = threading.Event()
+    pages: list[int] = []
+
+    def fake_open(_settings, url):
+        order.append("pencere")
+
+        def browse():
+            with urllib.request.urlopen(url, timeout=30) as r:  # noqa: S310 — kendi sunucumuz
+                pages.append(r.status)
+            answered.set()
+
+        threading.Thread(target=browse, daemon=True).start()
+        return Window()
+
+    monkeypatch.setattr(app_module, "create_app", slow_create)
+    monkeypatch.setattr(desktop, "open_window", fake_open)
+    monkeypatch.setattr(desktop, "kill_children_on_exit", lambda: False)
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f"data_dir = '{tmp_path / 'veri'}'\nport = {_free_port()}\n",
+                   encoding="utf-8")
+    assert desktop.run(cfg) == 0
+    assert order == ["pencere", "sunucu"] and pages == [200]
+
+
+def test_window_closes_if_server_cannot_start(tmp_path: Path, monkeypatch):
+    killed, messages = [], []
+
+    class Window:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            killed.append(1)
+
+    def broken(_settings):
+        raise RuntimeError("bozuk kurulum")
+
+    monkeypatch.setattr(app_module, "create_app", broken)
+    monkeypatch.setattr(desktop, "open_window", lambda _s, _u: Window())
+    monkeypatch.setattr(desktop, "message_box", lambda text, **k: messages.append(text))
+    monkeypatch.setattr(desktop, "kill_children_on_exit", lambda: False)
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f"data_dir = '{tmp_path / 'veri'}'\nport = {_free_port()}\n",
+                   encoding="utf-8")
+    assert desktop.run(cfg) == 1
+    assert killed == [1] and "başlatılamadı" in messages[0]
+    assert not (tmp_path / "veri" / desktop.LOCK_NAME).exists()
+
+
+def test_second_start_waits_for_the_one_still_starting(tmp_path: Path, monkeypatch):
+    """İki kez çift tıklama: ikinci açılış, sunucusu daha hazırlanan ilkini bulur."""
+    s = settings.Settings(data_dir=tmp_path, port=_free_port())
+    sock = desktop._listen(s)
+    desktop._write_lock(s)
+
+    def answer_late():
+        conn, _ = sock.accept()  # `_listening` denemesi
+        conn.close()
+        conn, _ = sock.accept()
+        conn.recv(4096)
+        time.sleep(2.5)
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n{\"app\": \"toolia\"}")
+        conn.close()
+
+    t = threading.Thread(target=answer_late, daemon=True)
+    t.start()
+    try:
+        assert desktop.running_url(s) == f"http://127.0.0.1:{s.port}"
+    finally:
+        sock.close()
+        t.join(5)

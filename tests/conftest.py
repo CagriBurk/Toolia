@@ -38,6 +38,14 @@ def _isolated_data_dir(monkeypatch, _test_data_base):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_engine_versions():
+    """Motor sürümleri süreç boyunca hatırlanır; bir testin sahte motoru ötekine kalmasın."""
+    from toolia import engines
+
+    engines._version_cache.clear()
+
+
+@pytest.fixture(autouse=True)
 def _loopback_peer(request, monkeypatch):
     """TestClient gerçek soket açmaz: `client=("127.0.0.1", 5000)` bağlantı tablosunda yoktur ve
     üretimde (kapalı başarısız) reddedilir. Testlerde bu bilgisayarın kullanıcısı sayılır; port 0
