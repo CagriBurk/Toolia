@@ -690,8 +690,11 @@ def test_prune_removes_only_unused_parts(tmp_path):
     gone = ["pymupdf/layout/model.onnx", "pymupdf/mupdf-devel/include/x.h",
             "onnxruntime/capi/x.dll", "onnxruntime-1.31.1.dist-info/METADATA",
             "networkx/__init__.py", "google/protobuf/__init__.py", "google/_upb/x.pyd",
-            "protobuf-7.36.2.dist-info/METADATA", "cv2/opencv_videoio_ffmpeg500_64.dll"]
-    kept = ["pymupdf/__init__.py", "pymupdf/_mupdf.pyd", "cv2/cv2.pyd", "numpy/__init__.py"]
+            "protobuf-7.36.2.dist-info/METADATA", "cv2/opencv_videoio_ffmpeg500_64.dll",
+            "numpy/lib/tests/test_x.py", "numpy/lib/a.pyi", "PIL/_avif.cp311-win_amd64.pyd",
+            "pymupdf4llm/__init__.py", "playwright/driver/package/lib/vite/x.js"]
+    kept = ["pymupdf/__init__.py", "pymupdf/_mupdf.pyd", "cv2/cv2.pyd", "numpy/__init__.py",
+            "playwright/driver/package/lib/server/x.js"]
     for rel in gone + kept:
         (site / rel).parent.mkdir(parents=True, exist_ok=True)
         (site / rel).write_bytes(b"x" * 10)
@@ -700,6 +703,29 @@ def test_prune_removes_only_unused_parts(tmp_path):
     assert all((site / rel).exists() for rel in kept)
     assert not (site / "google").exists()  # boş kalan ad alanı klasörü de gider
     assert derle.prune_unused(site) == 0  # ikinci kez: yapacak iş yok
+
+
+def test_package_bytecode_survives_installation(tmp_path):
+    """Zip'e giren `.pyc`ler kaynağın değişiklik zamanına bağlıydı; kurulum zamanı korumadığı için
+    hepsi geçersiz kalıyor, ilk açılış ~3 sn uzuyordu."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("derle", ROOT / "paket" / "derle.py")
+    derle = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(derle)
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "modul.py").write_text("x = 1\n", encoding="utf-8")
+    (site / "hic_yuklenmeyen.py").write_text("y = 1\n", encoding="utf-8")
+    code = f"import sys; sys.path.insert(0, {str(site)!r}); import modul"
+    subprocess.run([sys.executable, "-c", code], check=True,
+                   env={k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"})
+    derle.freeze_bytecode(Path(sys.executable), site)
+    cached = list((site / "__pycache__").glob("*.pyc"))
+    assert len(cached) == 1  # yalnız denemede yüklenenler: paket büyümesin
+    data = cached[0].read_bytes()
+    assert int.from_bytes(data[4:8], "little") == 0b01  # özete bağlı, denetlenmeyen
+    assert str(tmp_path).encode() not in data  # derleyenin klasörü pakete yazılmaz
 
 
 def test_icon_path_prefers_versioned_icon(tmp_path):
