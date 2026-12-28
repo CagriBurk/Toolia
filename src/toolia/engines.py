@@ -12,7 +12,9 @@ import glob
 import os
 import re
 import subprocess
+import time
 from collections.abc import Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PureWindowsPath
@@ -312,6 +314,31 @@ def _run(args: list[str]) -> str | None:
     return (result.stdout or "") + (result.stderr or "")
 
 
+# Motorun sorgu çıktısı: anahtar → (son geçerlilik, çıktı). Her iş motorun sürümünü yeniden
+# soruyordu (LaTeX'te ~1 sn). Anahtarda dosyanın boyutu ve zamanı var: motor değişince sürüm
+# denetimi (K6) yeniden çalışır. Süre sınırı, sürümü yanındaki DLL'den gelen motorlar içindir.
+VERSION_TTL_S = 600
+_version_cache: dict[object, tuple[float, str]] = {}
+
+
+def _query(exe: Path, option: str, *watched: Path) -> str:
+    """`exe option` çıktısı; dosya (ve `watched`) değişmedikçe hatırlanır. Başarısız sorgu
+    hatırlanmaz, "" döner."""
+    try:
+        stamps = tuple((s.st_size, s.st_mtime_ns) for s in (
+            p.stat() for p in (exe, *(w for w in watched if w.exists()))))
+    except OSError:
+        return _run([str(exe), option]) or ""
+    key = (str(exe), option, stamps)
+    now = time.monotonic()
+    if (hit := _version_cache.get(key)) and hit[0] > now:
+        return hit[1]
+    out = _run([str(exe), option]) or ""
+    if out.strip():
+        _version_cache[key] = (now + VERSION_TTL_S, out)
+    return out
+
+
 def _file_version(path: Path) -> str | None:
     """Windows .exe dosyasının sürüm kaynağını okur (Dosya Özellikleri → Ayrıntılar)."""
     if os.name != "nt" or not path.is_file():
@@ -389,10 +416,10 @@ def detect_tesseract(settings: Settings) -> EngineStatus:
         return status
     status.available = True
     status.path = str(exe)
-    out = _run([str(exe), "--version"]) or ""
+    out = _query(exe, "--version")
     if m := re.search(r"tesseract\s+v?([\d.]+)", out, re.IGNORECASE):
         status.version = m.group(1)
-    langs_out = _run([str(exe), "--list-langs"]) or ""
+    langs_out = _query(exe, "--list-langs", exe.parent / "tessdata")
     # İlk satır "List of available languages in ...:" başlığıdır.
     langs = {line.strip() for line in langs_out.splitlines()[1:] if line.strip()}
     missing = [lang for lang in REQUIRED_OCR_LANGS if lang not in langs]
@@ -423,7 +450,7 @@ def detect_ghostscript(settings: Settings) -> EngineStatus:
         return status
     status.available = True
     status.path = str(exe)
-    if out := _run([str(exe), "--version"]):
+    if out := _query(exe, "--version"):
         status.version = out.strip().splitlines()[0] if out.strip() else None
     v = _version_tuple(status.version)
     if v and v < MIN_GHOSTSCRIPT:
@@ -518,7 +545,7 @@ def latex_engine_path(tex: Path, name: str) -> Path | None:
 def luatex_version(exe: str | Path) -> tuple[int, ...] | None:
     """`lualatex --version`'dan LuaTeX sürümü ("This is LuaHBTeX, Version 1.25.7 (…)");
     okunamazsa None (çağıran eski sürüm sayar)."""
-    out = _run([str(exe), "--version"]) or ""
+    out = _query(Path(exe), "--version")
     m = re.search(r"\bLua\w*TeX,?\s+Version\s+(\d+(?:\.\d+)+)", out)
     return _version_tuple(m.group(1)) if m else None
 
@@ -558,7 +585,7 @@ def detect_latex(settings: Settings) -> EngineStatus:
         return status
     status.available = True
     status.path = str(engine)
-    out = _run([str(engine), "--version"]) or ""
+    out = _query(engine, "--version")
     if m := re.search(r"\(MiKTeX\s+([\d.]+)\)", out):
         status.name, status.version = "MiKTeX", m.group(1)
     elif m := re.search(r"TeX Live\s+(\d{4})", out):
@@ -597,10 +624,10 @@ def python_libraries() -> dict[str, str | None]:
 
 
 def detect_all(settings: Settings) -> list[EngineStatus]:
-    return [
-        detect_libreoffice(settings),
-        detect_browser(settings),
-        detect_tesseract(settings),
-        detect_ghostscript(settings),
-        detect_latex(settings),
-    ]
+    """Bütün motorlar, aynı anda. Ayarlar'daki "yenile" buradan geçer: hatırlanan sürümler
+    atılır."""
+    _version_cache.clear()
+    detectors = (detect_libreoffice, detect_browser, detect_tesseract, detect_ghostscript,
+                 detect_latex)
+    with ThreadPoolExecutor(len(detectors), thread_name_prefix="motor") as pool:
+        return list(pool.map(lambda detect: detect(settings), detectors))

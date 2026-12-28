@@ -38,6 +38,7 @@ log = logging.getLogger("toolia.desktop")
 LOCK_NAME = "calisiyor.json"
 WINDOW_PROFILE = "pencere-profili"
 CONNECT_TIMEOUT_S = 0.3
+STARTING_TIMEOUT_S = 15
 
 
 # --- yardımcılar ------------------------------------------------------------------------------
@@ -115,6 +116,22 @@ def pick_port(preferred: int) -> int:
         return s.getsockname()[1]
 
 
+def _listen(settings: Settings) -> socket.socket | None:
+    """Sunucunun portunu şimdiden dinler: pencere hemen açılır, sayfa isteği sunucu hazır olana
+    kadar çekirdekte sırada bekler. Port alınamazsa None (uvicorn kendisi dener)."""
+    host = "0.0.0.0" if settings.lan else "127.0.0.1"  # noqa: S104 — telefon modu
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if os.name != "nt":  # bkz. port_free
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, settings.port))
+        sock.listen(128)
+    except OSError:
+        sock.close()
+        return None
+    return sock
+
+
 def read_lock(settings: Settings) -> dict | None:
     try:
         return json.loads((settings.data_dir / LOCK_NAME).read_text(encoding="utf-8"))
@@ -129,7 +146,24 @@ def running_url(settings: Settings) -> str | None:
     if type(port) is not int or not 1 <= port <= 65535:  # bool de int sayılır (D-01)
         return None
     url = f"http://127.0.0.1:{info['port']}"
-    return url if is_our_server(url) else None
+    # Port dinleniyorsa yanıt beklenir: öteki örnek yeni açılmış, sunucusu hazırlanıyor olabilir.
+    return url if is_our_server(url, timeout=STARTING_TIMEOUT_S) else None
+
+
+def _write_lock(settings: Settings) -> None:
+    info = {"pid": os.getpid(), "port": settings.port}
+    if read_lock(settings) == info:
+        return
+    # Tek adımda yer değiştirir: aynı anda açılan ikinci örnek yarım dosya okumasın.
+    tmp = settings.data_dir / f"{LOCK_NAME}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(info), encoding="utf-8")
+    tmp.replace(settings.data_dir / LOCK_NAME)
+
+
+def _remove_lock(settings: Settings) -> None:
+    with contextlib.suppress(OSError):
+        if (read_lock(settings) or {}).get("pid") == os.getpid():
+            (settings.data_dir / LOCK_NAME).unlink()
 
 
 # --- iş nesnesi (Job Object) ------------------------------------------------------------------
@@ -270,21 +304,38 @@ def run(config: Path | None = None, *, wait_window: bool = True) -> int:
     kill_children_on_exit()
     window: subprocess.Popen | None = None
     previous_port: int | None = None
+    opened = False  # tarayıcı yoksa `open_window` None döner: ikinci kez açılmasın
     with _termination_event() as stop:
         while True:
             if previous_port is not None:  # yeniden başlatma: ayarları dosyadan yeniden oku
                 settings = load_settings(config)
                 settings.ensure_dirs()
-            server = _start_server(settings, previous_port)
+            sock = None
+            if not opened:  # ilk açılış: pencere sunucunun hazırlanmasını (~2 sn) beklemesin
+                settings.port = pick_port(settings.port)
+                if sock := _listen(settings):
+                    _write_lock(settings)  # bu sırada ikinci kez açılırsa bizi bulsun
+                    window = open_window(settings, f"http://127.0.0.1:{settings.port}")
+                    opened = True
+            try:
+                server = _start_server(settings, previous_port, sock=sock)
+            except Exception:
+                log.exception("Sunucu açılamadı")
+                server = None
             if server is None:
+                if window is not None:
+                    with contextlib.suppress(OSError):
+                        window.terminate()
+                _remove_lock(settings)
                 message_box("Toolia başlatılamadı. Ayrıntı günlük dosyasında:\n"
                             f"{settings.logs_dir / 'toolia.log'}")
                 return 1
             log.info("Masaüstü uygulaması açıldı: %s%s", server.url,
                      " (telefon modu)" if settings.lan else "")
             try:
-                if window is None:
+                if not opened:
                     window = open_window(settings, server.url)
+                    opened = True
                 reason = server.wait(window if wait_window else None, stop)
             finally:
                 server.stop()
@@ -299,7 +350,8 @@ class _Server:
     """Arka planda çalışan uvicorn sunucusu + yeniden başlatma isteği. Masaüstü uygulaması ve
     `toolia serve` (baslat.bat) ortak kullanır. `lock`: tek örnek kilidi (yalnızca masaüstü)."""
 
-    def __init__(self, settings: Settings, *, host: str = "127.0.0.1", lock: bool = True) -> None:
+    def __init__(self, settings: Settings, *, host: str = "127.0.0.1", lock: bool = True,
+                 sock: socket.socket | None = None) -> None:
         import uvicorn
 
         from toolia.api.app import create_app
@@ -325,19 +377,20 @@ class _Server:
                                                     proxy_headers=False, server_header=False,
                                                     log_level="warning", log_config=None,
                                                     timeout_graceful_shutdown=5))
-        self.thread = threading.Thread(target=self.server.run, daemon=True, name="sunucu")
+        # `sock`: önceden dinlenen port (`_listen`); kapanışta uvicorn kapatır.
+        self.thread = threading.Thread(target=self.server.run, daemon=True, name="sunucu",
+                                       args=([sock],) if sock else ())
 
     def start(self, timeout: float = 60) -> bool:
         self.thread.start()
         deadline = time.monotonic() + timeout
-        while not is_our_server(self.url, timeout=1):
+        # Uvicorn'un kendi işareti: kapalı porta bağlanmayı denemek Windows'ta boşa bekletir.
+        while not self.server.started:
             if not self.thread.is_alive() or time.monotonic() > deadline:
                 return False
-            time.sleep(0.1)
+            time.sleep(0.02)
         if self.lock:
-            lock = self.settings.data_dir / LOCK_NAME
-            lock.write_text(json.dumps({"pid": os.getpid(), "port": self.settings.port}),
-                            encoding="utf-8")
+            _write_lock(self.settings)
         return True
 
     def wait(self, window: subprocess.Popen | None,
@@ -358,11 +411,8 @@ class _Server:
     def stop(self) -> None:
         self.server.should_exit = True
         self.thread.join(timeout=15)
-        if not self.lock:
-            return
-        with contextlib.suppress(OSError):
-            if (read_lock(self.settings) or {}).get("pid") == os.getpid():
-                (self.settings.data_dir / LOCK_NAME).unlink()
+        if self.lock:
+            _remove_lock(self.settings)
 
 
 def _start_server(settings: Settings, previous_port: int | None,
@@ -377,8 +427,15 @@ def _start_server(settings: Settings, previous_port: int | None,
         if not port_free(wanted):
             log.warning("Port %s kullanımda; %s ile devam ediliyor", wanted, previous_port)
             wanted = previous_port
-    settings.port = pick_port(wanted)
-    server = _Server(settings, **server_options)
+    sock = server_options.get("sock")
+    if sock is None:
+        settings.port = pick_port(wanted)
+    try:
+        server = _Server(settings, **server_options)
+    except BaseException:
+        if sock is not None:
+            sock.close()
+        raise
     try:
         if server.start():
             return server

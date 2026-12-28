@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import logging
 import mimetypes
 import threading
@@ -13,9 +14,17 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from toolia import __version__, access, engines, lan, native, paths, tempdirs
@@ -381,10 +390,45 @@ def _static_files(dist: Path) -> dict[str, Path]:
     return files
 
 
+class _Assets(StaticFiles):
+    """Derlenmiş arayüz dosyaları. Adları içerik özeti taşır: tarayıcı bir daha sormaz.
+
+    Telefona betik ve stiller gzip ile gider (ilk açılış 655 → 196 KB). Yalnız bu klasör: herkese
+    açık, sır içermeyen dosyalar. `/api` yanıtları sıkıştırılmaz (BREACH, canlı akış)."""
+
+    GZIP_SUFFIXES = (".js", ".mjs", ".css", ".svg")
+
+    def __init__(self, directory: Path) -> None:
+        super().__init__(directory=directory)
+        self._gzipped: dict[Path, bytes] = {}
+
+    async def get_response(self, path: str, scope):
+        resp = await super().get_response(path, scope)
+        if resp.status_code not in (200, 304):
+            return resp
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        if not isinstance(resp, FileResponse) or not path.endswith(self.GZIP_SUFFIXES):
+            return resp
+        resp.headers["Vary"] = "Accept-Encoding"
+        request = Headers(scope=scope)
+        client = scope.get("client")
+        if (scope["method"] != "GET" or "range" in request
+                or "gzip" not in request.get("accept-encoding", "")
+                or not client or client[0] in lan.LOOPBACK_HOSTS):
+            return resp
+        file = Path(resp.path)
+        if file not in self._gzipped:
+            self._gzipped[file] = await run_in_threadpool(
+                lambda: gzip.compress(file.read_bytes(), 6, mtime=0))
+        headers = {k: v for k, v in resp.headers.items() if k in ("cache-control", "vary")}
+        return Response(self._gzipped[file], media_type=resp.media_type,
+                        headers=headers | {"Content-Encoding": "gzip"})
+
+
 def _mount_ui(app: FastAPI, dist: Path, sessions: Sessions, *, lan_mode: bool) -> None:
     index = dist / "index.html"
     if (dist / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+        app.mount("/assets", _Assets(dist / "assets"), name="assets")
     static = _static_files(dist)
 
     # Tek sayfalık uygulama: /api dışındaki her yol index.html'e düşer.
@@ -408,6 +452,8 @@ def _mount_ui(app: FastAPI, dist: Path, sessions: Sessions, *, lan_mode: bool) -
             return HTMLResponse(f"<!doctype html><meta charset=utf-8><p>{OTHER_USER_MESSAGE}",
                                 status_code=403)
         resp = FileResponse(index) if index.is_file() else HTMLResponse(NO_UI_PAGE)
+        # Sayfa oturum çerezini verir ve hangi sürümün betiklerinin yükleneceğini seçer.
+        resp.headers["Cache-Control"] = "no-cache"
         if not lan_mode or _is_local(request):
             _set_cookie(resp, sessions.local)
         return resp

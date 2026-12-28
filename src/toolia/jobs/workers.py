@@ -307,7 +307,7 @@ def md_to_pdf(store, settings, req, report, tmp: Path, job_id) -> WorkResult:
     defaults = MdOptions(theme=settings.default_theme, paper=settings.default_paper)
     vault = None if access.is_device() else settings.vault_path  # kasa yalnızca bu bilgisayarın
     with MarkdownPrinter(browser, vault, confine=True,
-                         user_defaults=defaults) as printer:
+                         user_defaults=defaults, close_later=True) as printer:
         report(0.4, "Basılıyor")
         result = printer.convert(source, tmp / "cikti.pdf",
                                  MdOptions(**req.options.model_dump()))

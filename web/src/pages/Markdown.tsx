@@ -29,7 +29,7 @@ import { useJob, useKeepAlive, useUpload } from "../hooks";
 import { useFileSink } from "../sink";
 import { filesFromClipboard, isImageFile, wikiSafeName } from "../incoming";
 import { drafts, draftKey, formatDraftTime, type Draft } from "../drafts";
-import { createSequencer } from "../mdpreview";
+import { createBackpressure, createSequencer } from "../mdpreview";
 import { idsFrom, LEAVE_MESSAGE, useLeaveGuard, type Route } from "../router";
 import { planInsertion } from "../snippets";
 import { useTheme } from "../theme";
@@ -96,6 +96,7 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
   const job = useJob();
   const timer = useRef<number>(undefined);
   const previewSeq = useRef(createSequencer());
+  const [sendPreview] = useState(() => createBackpressure(5000));
   const builtText = useRef<string | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   // Her not açılışında artar: yükleme sürerken başka not açıldıysa bağlantı oraya eklenmez.
@@ -182,16 +183,18 @@ export default function Markdown({ route, engines }: { route: Route; engines: En
   useEffect(() => {
     if (text === null) return;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(async () => {
-      const n = previewSeq.current.next();
-      try {
-        const result = await api.mdPreview(text, attachmentIds, options);
-        if (!previewSeq.current.isLatest(n)) return;
-        setPreview(result);
-        setPreviewError(null);
-      } catch (e) {
-        if (previewSeq.current.isLatest(n)) setPreviewError(errorMessage(e));
-      }
+    timer.current = window.setTimeout(() => {
+      sendPreview(async () => {
+        const n = previewSeq.current.next();
+        try {
+          const result = await api.mdPreview(text, attachmentIds, options);
+          if (!previewSeq.current.isLatest(n)) return;
+          setPreview(result);
+          setPreviewError(null);
+        } catch (e) {
+          if (previewSeq.current.isLatest(n)) setPreviewError(errorMessage(e));
+        }
+      });
     }, 450);
     return () => window.clearTimeout(timer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps

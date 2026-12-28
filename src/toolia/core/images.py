@@ -29,6 +29,10 @@ DEFAULT_DPI = 150
 # Tek sayfa için üretilecek en büyük resim (piksel). 300 DPI'da A0 ≈ 139 MP (RGB ≈ 420 MB
 # bellek); pafta çizimleri baskı kalitesinde çıkabilsin.
 MAX_RENDER_PIXELS = 150_000_000
+# Pillow'a kopya piksel başına 4 bayt daha ister (K5): daha büyük sayfayı MuPDF kendisi yazar.
+MAX_PILLOW_PIXELS = 40_000_000
+# MuPDF gömerken PNG'yi açıp yeniden sıkıştırır; burada sıkıştırmaya harcanan süre boşa gider.
+EMBED_PNG_LEVEL = 1
 # Çok kareli resimde (TIFF, GIF) çevrilecek en çok kare (M-02).
 MAX_FRAMES = 1_000
 
@@ -89,7 +93,7 @@ def _frames(path: Path) -> Iterator[_Frame]:
                 buf = io.BytesIO()
                 if has_alpha or fmt in ("PNG", "GIF", "BMP", "TIFF"):
                     converted = frame.convert("RGBA" if has_alpha else "RGB")
-                    converted.save(buf, "PNG", optimize=True)
+                    converted.save(buf, "PNG", compress_level=EMBED_PNG_LEVEL)
                 else:
                     converted = frame.convert("RGB")
                     converted.save(buf, "JPEG", quality=92, subsampling=0)
@@ -158,6 +162,19 @@ def images_to_pdf(
         doc.close()
 
 
+def _save_pixmap(pix: pymupdf.Pixmap, target: Path, fmt: str, dpi: int, quality: int) -> None:
+    """Çizilen sayfayı yazar. Pikseller MuPDF'in yazdığıyla aynı; Pillow taranmış sayfada PNG'yi
+    ~3,5, JPEG'i ~4 kat hızlı kodlar ve bu sırada GIL'i bırakır (sunucu donmaz)."""
+    if pix.width * pix.height > MAX_PILLOW_PIXELS:
+        pix.save(target, jpg_quality=quality)
+        return
+    img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples_mv)
+    if fmt == "png":
+        img.save(target, "PNG", compress_level=4, dpi=(dpi, dpi))
+    else:
+        img.save(target, "JPEG", quality=quality, subsampling=0, optimize=True, dpi=(dpi, dpi))
+
+
 def pdf_to_images(
     input: Path,
     output_dir: Path,
@@ -196,10 +213,7 @@ def pdf_to_images(
                 )
             pix = page.get_pixmap(dpi=dpi, alpha=False)
             target = output_dir / f"{base_stem}_{p + 1:0{width}d}.{fmt}"
-            if fmt == "png":
-                pix.save(target)
-            else:
-                pix.save(target, jpg_quality=jpg_quality)
+            _save_pixmap(pix, target, fmt, dpi, jpg_quality)
             outputs.append(target)
     return outputs
 

@@ -18,9 +18,6 @@ def emit(**data) -> None:
 
 
 def main() -> int:
-    # PyMuPDF 2 açılışta kullanmadığımız sayfa düzeni modelini (onnx, numpy) yükler; her işte
-    # ~1 sn sürerdi. Masaüstü paketinde bu modül zaten yok (`paket/derle.py`, PRUNE).
-    sys.modules.setdefault("pymupdf.layout", None)  # type: ignore[arg-type]
     from toolia.core import compress
     from toolia.errors import is_disk_full
 

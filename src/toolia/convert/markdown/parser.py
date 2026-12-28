@@ -722,6 +722,10 @@ def _render_image(self, tokens, idx, options, env) -> str:
     return self.renderToken(tokens, idx, options, env)
 
 
+# Bir kez kurulur: her kod bloğunda yeniden kurmak renklendirmenin ~%20'siydi.
+_CODE_FORMATTER = HtmlFormatter(nowrap=True)
+
+
 def _highlight(code: str, lang: str, _attrs) -> str:
     lang = (lang or "").strip().lower()
     if lang == "mermaid":
@@ -730,7 +734,7 @@ def _highlight(code: str, lang: str, _attrs) -> str:
         lexer = get_lexer_by_name(lang) if lang else None
     except ClassNotFound:
         lexer = None
-    body = (pygments_highlight(code, lexer, HtmlFormatter(nowrap=True)) if lexer
+    body = (pygments_highlight(code, lexer, _CODE_FORMATTER) if lexer
             else html.escape(code))
     cls = f' class="language-{html.escape(lang)}"' if lang else ""
     return f'<pre class="code highlight"><code{cls}>{body}</code></pre>\n'

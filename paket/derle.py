@@ -445,6 +445,12 @@ PRUNE = (
     "google/protobuf", "google/_upb", "protobuf-*.dist-info",
     "cv2/opencv_videoio_ffmpeg*.dll",
     "cv2/opencv_videoio_ffmpeg*.so*",
+    "pymupdf4llm", "pymupdf4llm-*.dist-info",
+    "PIL/_avif*",  # AVIF giriş biçimi değil (formats.py); Pillow modül yokken de açılır
+    "numpy/**/tests", "greenlet/tests",
+    "**/*.pyi",
+    # Playwright'ın kayıt/rapor arayüzü ve tip dosyaları (yalnız tarayıcı açıp basıyoruz).
+    "playwright/driver/package/lib/vite", "playwright/driver/package/types",
 )
 
 
@@ -453,7 +459,9 @@ def prune_unused(site: Path) -> int:
     sürümü değişince parça kalkmış olabilir)."""
     freed = 0
     for pattern in PRUNE:
-        for path in site.glob(pattern):
+        for path in list(site.glob(pattern)):  # silerken gezilmesin
+            if not path.exists():
+                continue  # üst klasörüyle gitmiş
             if path.is_dir():
                 freed += sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
                 shutil.rmtree(path)
@@ -464,6 +472,27 @@ def prune_unused(site: Path) -> int:
     if google.is_dir() and not any(google.iterdir()):
         google.rmdir()
     return freed
+
+
+FREEZE_CODE = """
+import importlib.util, pathlib, py_compile, sys
+site = pathlib.Path(sys.argv[1])
+count = 0
+for pyc in site.rglob("*.pyc"):
+    source = pathlib.Path(importlib.util.source_from_cache(str(pyc)))
+    if source.is_file():
+        py_compile.compile(str(source), str(pyc), dfile=source.relative_to(site).as_posix(),
+                           doraise=True,
+                           invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        count += 1
+print("  bayt kodu:", count)
+"""
+
+
+def freeze_bytecode(py: Path, site: Path) -> None:
+    """Denemede yüklenen modüllerin `.pyc`leri değişiklik zamanına bağlı olmaktan çıkar: kurulum
+    dosyaları kopyalarken zamanı değiştirir, hepsi geçersiz kalır ve ilk açılış uzardı."""
+    run([py, "-I", "-c", FREEZE_CODE, site])
 
 
 def write_launchers(pkg: Path) -> None:
@@ -505,7 +534,7 @@ def _smoke_test_with(py: Path) -> None:
     # Budanan parçalar gerçekten yok; budama yükleyici ve resim/HEIC yolunu bozmamış.
     code = ("import importlib.util as u;"
             "gone = [m for m in ('onnxruntime', 'networkx', 'flatbuffers', 'pymupdf.layout',"
-            " 'google') if u.find_spec(m) is not None];"
+            " 'google', 'pymupdf4llm') if u.find_spec(m) is not None];"
             "assert not gone, f'budanmadı: {gone}';"
             "import cv2, pillow_heif;"
             "from toolia.convert.image_format import convert_image;"
@@ -524,6 +553,17 @@ def _smoke_test_with(py: Path) -> None:
             "doc.save(d / 'a.pdf');"
             "print('word', pdf_to_word(d / 'a.pdf', d / 'a.docx').output.stat().st_size > 0);"
             "print('excel', pdf_to_excel(d / 'a.pdf', d / 'a.xlsx').table_count)")
+    run([py, "-I", "-c", code])
+    # Çıktı ASCII: CI'da paketin Python'u cp1252 konsola "ı" yazamıyor (-I ortamı da yok sayar).
+    # Uygulamanın kendisi (bayt kodu da hazır olsun) ve budanmış Playwright ile gerçek bir baskı.
+    code = ("import pathlib, tempfile, toolia.cli, toolia.desktop, toolia.api.app;"
+            "from toolia import engines, settings;"
+            "from toolia.convert.markdown.render import convert_markdown;"
+            "b = engines.detect_browser(settings.Settings()).path;"
+            "d = pathlib.Path(tempfile.mkdtemp());"
+            "(d / 'a.md').write_text('# Not\\n\\n$x^2$', encoding='utf-8');"
+            "print('markdown', convert_markdown(d / 'a.md', d / 'a.pdf', browser_path=b).page_count"
+            " if b else 'yok')")
     run([py, "-I", "-c", code])
 
 
@@ -566,6 +606,7 @@ def _build_windows(version: str, build: Path, work: Path, args: argparse.Namespa
          "engine_versions": engine_versions, "platform": "windows"}), "utf-8")
     log("5/5 Deneme")
     smoke_test(out)
+    freeze_bytecode(out / "python" / "python.exe", site)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     log(f"Paket: {size / 1024 / 1024:.0f} MB")
     if args.zip:
@@ -602,6 +643,7 @@ def _build_linux(version: str, build: Path, work: Path, args: argparse.Namespace
         "utf-8")
     log("4/4 Deneme")
     smoke_test_linux(out)
+    freeze_bytecode(py_exe, site)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file() and not f.is_symlink())
     log(f"Paket: {size / 1024 / 1024:.0f} MB")
     if args.zip:

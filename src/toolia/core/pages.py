@@ -103,6 +103,9 @@ def _compose_docs(
         runs = _runs(items)
         # insert_pdf'te final=False, aynı kaynaktan sonraki çağrılar için ortak nesneleri
         # (font, resim) hatırlar; böylece çıktı şişmez. Kaynağın son parçasında True olmalı.
+        # widgets=1 her çağrıda kaynağın BÜTÜN sayfalarını açar (sayfa × sayfa): formsuz belgede
+        # kopyalanacak alan yok, kapatılır.
+        has_form = [bool(d.is_form_pdf) for d in docs]
         last_run_of_source = {}
         for i, (first, _) in enumerate(runs):
             if isinstance(first, PageRef):
@@ -125,6 +128,7 @@ def _compose_docs(
                 from_page=first.page,
                 to_page=first.page + length - 1,
                 final=i == last_run_of_source[first.source],
+                widgets=has_form[first.source],
             )
             for k in range(length):
                 src_page = first.page + k

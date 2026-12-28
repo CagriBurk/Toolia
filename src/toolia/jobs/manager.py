@@ -13,6 +13,7 @@ Redis/Celery gibi dış bir kuyruk yok; tek kullanıcılı yerel uygulama için 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
@@ -22,7 +23,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
-from toolia import access, proc
+from toolia import access, engines, proc
+from toolia.convert import browser
 from toolia.errors import TooliaError, error_id, is_disk_full, unexpected_message
 from toolia.jobs import workers
 from toolia.storage import file_ids_in
@@ -56,6 +58,7 @@ SHARED_POOLS = {
 }
 DONE_STATUSES = frozenset({"bitti", "hata", "iptal"})
 GENERAL_WORKERS = 4
+SPARE_IDLE_S = 120  # boş bekleyen yedek tarayıcı (~250 MB) bu süre sonra kapanır
 KEEP_JOBS = 200  # bellekte ve diskte tutulan en fazla kayıt
 # Bir sahibin (bu bilgisayar ya da eşleşmiş bir cihaz) aynı anda bitmemiş en fazla iş sayısı
 # (M-02). Arayüz her eylemde tek iş açar; sınır yalnız sıraya sınırsız iş yığılmasını (bellek,
@@ -168,6 +171,8 @@ class JobManager:
         self._jobs: dict[str, Job] = {}
         self._cancel: dict[str, threading.Event] = {}
         self._closing = False
+        self._spare_timer: threading.Timer | None = None
+        self._spare_queued = False
         self._load()
 
     # --- kayıt ---
@@ -337,8 +342,17 @@ class JobManager:
             events = list(self._cancel.values())
         for event in events:
             event.set()
-        for pool in {self._pool, *self._limited.values()}:
+        printer = self._limited["md_to_pdf"]
+        with self._lock:
+            if self._spare_timer is not None:
+                self._spare_timer.cancel()
+        with contextlib.suppress(RuntimeError):
+            printer.submit(browser.drop_spare)
+        for pool in {self._pool, *self._limited.values()} - {printer}:
             pool.shutdown(wait=False, cancel_futures=True)
+        # Yedek tarayıcıyı kendi iş parçacığı kapatmalı; bekleyen baskılar iptal bayrağını görüp
+        # hemen biter.
+        printer.shutdown(wait=False)
         killed = proc.kill_all()
         if killed:
             log.info("Kapanış: %d alt süreç durduruldu", killed)
@@ -359,6 +373,41 @@ class JobManager:
             self.store.release(to_release)
         for job in to_persist:
             self._persist(job)
+
+    # --- yedek tarayıcı ---
+
+    def warm_browser(self) -> None:
+        """Markdown baskısının iş parçacığında boş bir tarayıcı hazırlar (`browser.prepare_spare`).
+        Baskıdan sonra ve kullanıcı önizleme yaparken çağrılır; boşta kalırsa kapanır."""
+        with self._lock:
+            if self._closing or self._spare_queued:
+                return
+            self._spare_queued = True
+        with contextlib.suppress(RuntimeError):  # havuz kapandı
+            self._limited["md_to_pdf"].submit(self._prepare_spare)
+
+    def _prepare_spare(self) -> None:
+        with self._lock:
+            self._spare_queued = False
+            if self._closing:
+                return
+        try:
+            if path := engines.detect_browser(self.settings).path:
+                browser.prepare_spare(path)
+        except Exception as e:  # yedek açılamadı: sıradaki baskı kendi tarayıcısını açar
+            log.info("Yedek tarayıcı açılamadı: %s", e)
+        with self._lock:
+            if self._spare_timer is not None:
+                self._spare_timer.cancel()
+            if self._closing:
+                return
+            self._spare_timer = threading.Timer(SPARE_IDLE_S, self._close_spare)
+            self._spare_timer.daemon = True
+            self._spare_timer.start()
+
+    def _close_spare(self) -> None:
+        with contextlib.suppress(RuntimeError):
+            self._limited["md_to_pdf"].submit(browser.drop_spare)
 
     # --- çalıştırma ---
 
@@ -412,6 +461,8 @@ class JobManager:
                 self._cancel.pop(job.id, None)
             if to_release:
                 self.store.release(to_release)
+            if job.type == "md_to_pdf":
+                self.warm_browser()
 
     def _fail(self, job: Job, e: BaseException, event: threading.Event) -> None:
         now = time.time()

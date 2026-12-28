@@ -113,6 +113,9 @@ HARDENING: tuple[tuple[str, str, str, str], ...] = (
     ("/org.openoffice.Office.Calc/Content/Update", "Link", "xs:int", "1"),
     ("/org.openoffice.Office.Calc/Formula/Load", "OOXMLRecalcMode", "xs:int", "1"),
     ("/org.openoffice.Office.Calc/Formula/Load", "ODFRecalcMode", "xs:int", "1"),
+    # OpenCL aygıtı aranmasın: taze profilde her açılışta ~3 sn sürüyordu (çıktı aynı); ekran kartı
+    # sürücüsü de güvenilmeyen belgeyle çalışan sürece yüklenmez.
+    ("/org.openoffice.Office.Common/Misc", "UseOpenCL", "xs:boolean", "false"),
     # Derinlemesine savunma: bir filtre açığı ya da eski sürüm ağa çıkmak isterse ölü vekile
     # gider (127.0.0.1:9 dinlenmez). 2 = elle ayarlı vekil; istisna listesi taze profilde boş
     # (G-12). LibreOffice 26.2'de FTP vekili ve Writer/Web bağlantı ayarı yok (yok sayıyor).

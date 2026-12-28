@@ -89,6 +89,8 @@ def preview(request: Request, body: PreviewBody) -> dict:
     parsed = parse_markdown(body.text, base_dir=vault or empty, vault=vault,
                             url_for=state.preview_assets.url_for, attachments=attachments,
                             confine=True)
+    if not access.is_device():
+        state.jobs.warm_browser()  # yazan kullanıcı birazdan basacak: ilk baskı da beklemesin
     warnings = list(parsed.warnings)
     defaults = MdOptions(theme=state.settings.default_theme, paper=state.settings.default_paper)
     opts = resolve_options(MdOptions(**body.options.model_dump()), parsed.front_matter, warnings,

@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from toolia.convert.tables import Deadline, WordIndex, grid_too_large
+from toolia.convert.tables import MIN_TABLE_LINES, Deadline, WordIndex, line_count
 from toolia.core.pdfio import atomic_output, opened
 from toolia.core.ranges import parse_ranges
 from toolia.errors import PageRangeError, TooliaError
@@ -157,10 +157,13 @@ def _find_tables(page, has_text: bool) -> list[list[list[str]]] | None:
 
     `use_layout=False`: PyMuPDF 2'de varsayılan, her sayfada bir sayfa düzeni modeli (onnx)
     çalıştırır: sayfa başına ~0,7 sn yerine ~0,05 sn (100 sayfalık döküm 70 sn → 5 sn)."""
-    if grid_too_large(page, MAX_TABLE_CELLS):
+    lines = line_count(page, MAX_TABLE_CELLS)
+    if lines is None:
         return None
     words = WordIndex(page.get_text("words") if has_text else [])
-    tables = [_rows(t, words) for t in _real(page.find_tables(use_layout=False))]
+    tables = []
+    if lines >= MIN_TABLE_LINES:
+        tables = [_rows(t, words) for t in _real(page.find_tables(use_layout=False))]
     if not tables and has_text:
         if len(words.words) > MAX_TABLE_CELLS:
             return None
