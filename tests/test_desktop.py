@@ -4,6 +4,7 @@ LibreOffice kurulumu yalnızca bu bilgisayardan; güncelleme denetimi."""
 
 from __future__ import annotations
 
+import http.server
 import io
 import json
 import os
@@ -925,3 +926,45 @@ def test_miktex_install_job_prepares_miktex(tmp_path, monkeypatch):
     assert "MiKTeX.MiKTeX" in calls[0]
     assert any("MiKTeX kuruldu" in w for w in job.warnings)
     assert "cm-super kurulamadı" in job.warnings
+
+
+def _write_lock(tmp_path: Path, port: int) -> settings.Settings:
+    s = settings.Settings(data_dir=tmp_path)
+    (tmp_path / desktop.LOCK_NAME).write_text(json.dumps({"pid": 1, "port": port}),
+                                              encoding="utf-8")
+    return s
+
+
+def test_stale_lock_does_not_delay_startup(tmp_path: Path):
+    """Zorla kapatılan uygulamanın kilidi kalır. Windows kapalı porta bağlanmayı ~2 sn dener;
+    pencere o kadar geç açılıyordu."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = s.getsockname()[1]
+    started = time.monotonic()
+    assert desktop.running_url(_write_lock(tmp_path, closed)) is None
+    assert time.monotonic() - started < 1
+
+
+def test_running_app_in_phone_mode_is_found(tmp_path: Path, monkeypatch):
+    """Telefon modunda sunucu 0.0.0.0'ı dinler. Windows'ta 127.0.0.1'e `bind` o sırada da
+    başarılı olur, yani `port_free` True döner; karar ona dayansaydı ikinci uygulama açılırdı.
+    (Test ağa port açmasın diye durum taklit edilir.)"""
+    monkeypatch.setattr(desktop, "port_free", lambda _port: True)
+
+    class Health(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"app": "toolia"}')
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Health) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        port = srv.server_address[1]
+        try:
+            assert desktop.running_url(_write_lock(tmp_path, port)) == f"http://127.0.0.1:{port}"
+        finally:
+            srv.shutdown()
