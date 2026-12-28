@@ -26,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -36,6 +37,7 @@ from toolia.settings import Settings, load_settings, migrate_on_startup
 log = logging.getLogger("toolia.desktop")
 LOCK_NAME = "calisiyor.json"
 WINDOW_PROFILE = "pencere-profili"
+CONNECT_TIMEOUT_S = 0.3
 
 
 # --- yardımcılar ------------------------------------------------------------------------------
@@ -65,8 +67,24 @@ def message_box(text: str, title: str = "Toolia", error: bool = True) -> None:
     ctypes.windll.user32.MessageBoxW(None, text, title, 0x10 if error else 0x40)
 
 
+def _listening(host: str, port: int) -> bool:
+    """Bu bilgisayardaki adresi dinleyen var mı? Kapalı porta bağlanmayı Windows ~2 sn yeniden dener
+    (reddedilse de); dinleyen varsa çekirdek bağlantıyı sunucu meşgulken bile hemen kabul eder.
+    `port_free` burada kullanılmaz: telefon modunda (0.0.0.0) Windows 127.0.0.1'e `bind`'a izin
+    verir, çalışan uygulama yok sanılırdı."""
+    try:
+        with socket.create_connection((host, port), timeout=CONNECT_TIMEOUT_S):
+            return True
+    except OSError:
+        return False
+
+
 def is_our_server(url: str, timeout: float = 2) -> bool:
     try:
+        address = urllib.parse.urlsplit(url)
+        if not address.hostname or not address.port or not _listening(
+                address.hostname, address.port):
+            return False
         # S310: adres her zaman kendi http://127.0.0.1:<port> sunucumuz
         with urllib.request.urlopen(f"{url}/api/health", timeout=timeout) as resp:  # noqa: S310
             return json.load(resp).get("app") == "toolia"

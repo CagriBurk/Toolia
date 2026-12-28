@@ -9,14 +9,20 @@
   zaten çok küçültür; Ghostscript orada dakikalar sürüp birkaç yüzde kazandırıyordu (ölçüldü:
   248 MB taranmış pafta → PyMuPDF 27 sn'de 37 MB, Ghostscript ek 130 sn'de 35,7 MB).
 
+Asıl iş ayrı bir Python sürecinde yapılır (`_compress_run`): MuPDF'in `rewrite_images` çağrısı
+GIL'i bırakmaz, sunucunun içinde çalışınca büyük dosyada bütün sunucu donuyor, iptal çağrı
+bitene kadar etkisiz kalıyordu (ölçüldü: 63 MB taramada 8,5 sn).
+
 Sonuç orijinalden küçük değilse orijinal korunur (çıktı orijinalin kopyasıdır) ve söylenir.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,7 +32,7 @@ import pymupdf
 
 from toolia import engines, proc, tempdirs
 from toolia.core.pdfio import atomic_output, opened
-from toolia.errors import TooliaError
+from toolia.errors import DiskFullError, TooliaError
 
 log = logging.getLogger("toolia.compress")
 
@@ -37,6 +43,10 @@ LEVELS: dict[str, tuple[int, int] | None] = {  # (hedef DPI, JPEG kalitesi)
     "guclu": (100, 60),
 }
 GS_TIMEOUT_S = 1800
+# PyMuPDF adımının süre sınırı: taban + dosya boyutu. 248 MB tarama ~27 sn sürüyor; sınır yavaş
+# bilgisayara bol pay bırakır, yalnız takılan işi durdurur.
+BASE_TIMEOUT_S = 600
+MB_TIMEOUT_S = 2
 # PyMuPDF sonucu orijinalin bu oranının altındaysa Ghostscript denenmez (bkz. modül açıklaması).
 GS_WORTH_RATIO = 0.4
 Progress = Callable[[float, str], None]
@@ -65,9 +75,8 @@ def _subset_fonts(doc: pymupdf.Document) -> None:
         log.info("Yazı tipleri alt kümeye indirilemedi: %s", e)
 
 
-def _pymupdf(src: Path, out: Path, level: Level, password: str | None,
-             report: Progress | None = None) -> None:
-    say = report or (lambda f, m: None)
+def shrink(src: Path, out: Path, level: Level, password: str | None, say: Progress) -> None:
+    """Asıl sıkıştırma. Yalnız `_compress_run` süreci çağırır: GIL'i uzun süre tutar."""
     with opened(src, password) as doc:
         target = LEVELS[level]
         if target:
@@ -76,13 +85,54 @@ def _pymupdf(src: Path, out: Path, level: Level, password: str | None,
             # Eşik hedefin biraz üstünde: 160 DPI'lık resmi 150'ye indirmek kazandırmaz, bozar.
             doc.rewrite_images(dpi_threshold=round(dpi * 1.3), dpi_target=dpi, quality=quality,
                                lossy=True, lossless=True, bitonal=False)
-        proc.raise_if_cancelled()
         say(0.6, "Yazı tipleri küçültülüyor")
         _subset_fonts(doc)
-        proc.raise_if_cancelled()
         say(0.7, "Kaydediliyor")
         doc.save(out, garbage=4, clean=True, deflate=True, deflate_images=True,
                  deflate_fonts=True, use_objstms=1)
+
+
+def _pymupdf(src: Path, out: Path, level: Level, password: str | None, say: Progress) -> None:
+    """`shrink`'i ayrı süreçte çalıştırır; iptalde ve süre dolunca süreç öldürülür."""
+    from toolia.core._compress_run import PREFIX
+
+    with opened(src, password):  # şifre / bozuk dosya hatası burada, Türkçe iletiyle
+        pass
+    request = {"input": str(src.absolute()), "output": str(out.absolute()), "level": level,
+               "password": password}
+    failure: dict = {}
+
+    def on_line(line: str) -> None:
+        if not line.startswith(PREFIX):
+            return
+        try:
+            data = json.loads(line[len(PREFIX):])
+        except ValueError:
+            return
+        if "error" in data:
+            failure.update(data)
+        else:
+            say(data["progress"], data["message"])
+
+    size_mb = src.stat().st_size / 1e6
+    try:
+        # -P ve cwd: çalışma klasörüne bırakılmış `pymupdf.py` yüklenmesin (K3, G-07). İstek
+        # stdin'den: şifre komut satırında görünmesin.
+        code, tail = proc.run_lines(
+            [sys.executable, "-P", "-m", "toolia.core._compress_run"],
+            timeout=BASE_TIMEOUT_S + MB_TIMEOUT_S * size_mb, on_line=on_line, cwd=out.parent,
+            stdin_data=json.dumps(request).encode(), env=engines.engine_environment(),
+        )
+    except proc.TimedOut:
+        raise TooliaError("Sıkıştırma çok uzun sürdü ve durduruldu. PDF'i parçalara bölüp "
+                          "yeniden dene.") from None
+    if code == 0 and out.is_file():
+        return
+    log.error("Sıkıştırma süreci başarısız (kod %s): %r", code, failure.get("error") or tail)
+    if failure.get("disk_full"):
+        raise DiskFullError()
+    raise TooliaError("PDF küçültülemedi; dosya bozuk olabilir. Önce Güvenlik ve Bakım → Onar "
+                      "aracını dene.")
 
 
 def image_share(path: Path, password: str | None = None) -> float | None:

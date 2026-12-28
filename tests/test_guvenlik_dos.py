@@ -468,3 +468,94 @@ def test_d01_lock_with_bool_port_is_ignored(tmp_path, monkeypatch):
     for bad in (True, 0, 70000, "8790"):
         monkeypatch.setattr(desktop, "read_lock", lambda _s, b=bad: {"pid": 1, "port": b})
         assert desktop.running_url(s) is None
+
+
+def _dense_page(path, rows: int, cols: int, *, lines: bool):
+    """`rows` × `cols` hücreli tek sayfa; çizgisizde yalnız hizalı sayılar."""
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        w, h = 550 / cols, 780 / rows
+        if lines:
+            shape = page.new_shape()
+            for i in range(rows + 1):
+                shape.draw_line((20, 20 + i * h), (570, 20 + i * h))
+            for j in range(cols + 1):
+                shape.draw_line((20 + j * w, 20), (20 + j * w, 800))
+            shape.finish(width=0.2)
+            shape.commit()
+        writer = pymupdf.TextWriter(page.rect)
+        for i in range(rows):
+            for j in range(cols):
+                writer.append((21 + j * w, 20 + (i + 0.7) * h), str(i * cols + j), fontsize=4)
+        writer.write_text(page)
+        doc.save(path)
+    return path
+
+
+@pytest.mark.parametrize("lines", [True, False], ids=["cizgili", "hizali"])
+def test_k5_pdf_to_excel_skips_too_dense_page(tmp_path, monkeypatch, lines):
+    """PDF → Markdown'daki ızgara sınırı Excel'de yoktu: `find_tables` tek sayfada dakikalarca
+    sürebilir ve içi kesilemez. Öteki sayfaların tabloları yine çıkar, atlanan sayfa söylenir."""
+    import pymupdf
+
+    from tests.fixtures import make_fixtures as fx
+    from toolia.convert import to_excel
+
+    dense = _dense_page(tmp_path / "yogun.pdf", 12, 10, lines=lines)
+    small = fx.table_pdf(tmp_path / "kucuk.pdf", [[["Ad", "Tutar"], ["Elma", "3"]]])
+    src = tmp_path / "ikisi.pdf"
+    with pymupdf.open(dense) as doc, pymupdf.open(small) as other:
+        doc.insert_pdf(other)
+        doc.save(src)
+    searched: list[int] = []
+    real = pymupdf.Page.find_tables
+
+    def spy(page, *args, **kwargs):
+        searched.append(page.number)
+        return real(page, *args, **kwargs)
+
+    monkeypatch.setattr(pymupdf.Page, "find_tables", spy)
+    monkeypatch.setattr(to_excel, "MAX_TABLE_CELLS", 50, raising=False)
+    r = to_excel.pdf_to_excel(src, tmp_path / "o.xlsx")
+    assert 1 in searched and (0 not in searched if lines else searched.count(0) <= 1)
+    assert r.table_count == 1
+    assert any("Sayfa 1" in w for w in r.warnings), r.warnings
+
+
+def test_k5_pdf_to_excel_only_dense_page_says_why(tmp_path, monkeypatch):
+    from toolia.convert import to_excel
+    from toolia.errors import TooliaError
+
+    src = _dense_page(tmp_path / "yogun.pdf", 12, 10, lines=True)
+    monkeypatch.setattr(to_excel, "MAX_TABLE_CELLS", 50, raising=False)
+    with pytest.raises(TooliaError, match="çok yoğun"):
+        to_excel.pdf_to_excel(src, tmp_path / "o.xlsx")
+    assert not (tmp_path / "o.xlsx").exists()
+
+
+def test_m02_pdf_to_excel_has_deadline(tmp_path, monkeypatch):
+    from tests.fixtures import make_fixtures as fx
+    from toolia.convert import to_excel
+    from toolia.errors import TooliaError
+
+    src = fx.table_pdf(tmp_path / "t.pdf", [[["a", "b"], ["1", "2"]]] * 2)
+    monkeypatch.setattr(to_excel, "BASE_SECONDS", -1, raising=False)
+    monkeypatch.setattr(to_excel, "PAGE_SECONDS", 0, raising=False)
+    with pytest.raises(TooliaError, match="uzun sürdü"):
+        to_excel.pdf_to_excel(src, tmp_path / "o.xlsx")
+    assert not (tmp_path / "o.xlsx").exists()
+
+
+def test_pdf_to_excel_keeps_real_dense_table(tmp_path):
+    """Sınır gerçek tabloyu elemesin: 80 × 30 hücre bir sayfada (yoğun döküm) tam çıkar."""
+    from openpyxl import load_workbook
+
+    from toolia.convert import to_excel
+
+    src = _dense_page(tmp_path / "dokum.pdf", 80, 30, lines=True)
+    r = to_excel.pdf_to_excel(src, tmp_path / "o.xlsx")
+    ws = load_workbook(r.output).active
+    assert (ws.max_row, ws.max_column) == (80, 30) and not r.warnings
+    assert ws.cell(row=80, column=30).value == 2399

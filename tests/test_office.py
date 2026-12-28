@@ -121,9 +121,10 @@ def test_broken_document_gives_clear_error(tmp_path):
 def test_timeout_kills_libreoffice(tmp_path):
     src = fx.docx(tmp_path / "t.docx", ["x"])
     before = soffice_processes()
+    # 0,3 sn yetmiyordu: hızlı Linux CI'da dönüşüm süre dolmadan bitip testi düşürdü (2026-12-28).
     with pytest.raises(office.OfficeConversionError, match="zaman aşımı"):
         office.convert_office(src, tmp_path / "t.pdf", soffice=SOFFICE,
-                              timeout=0.3)
+                              timeout=0.05)
     assert soffice_processes() <= before
 
 

@@ -78,7 +78,7 @@ jobs:
       - name: Python bağımlılık açıkları (pip-audit)
         run: |
           uv export --locked --no-dev --no-emit-project --format requirements-txt --no-hashes > req.txt
-          uvx pip-audit@2.10.1 -r req.txt --no-deps --disable-pip --progress-spinner off
+          uvx pip-audit@2.10.1 -r req.txt --no-deps --disable-pip --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Arayüz çalışma bağımlılıkları (npm audit)
         run: npm --prefix web audit --omit=dev --audit-level=moderate

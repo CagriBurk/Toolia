@@ -24,6 +24,10 @@ updates:
       arayuz:
         applies-to: version-updates
         patterns: ["*"]
+    ignore:
+      # typescript-eslint TypeScript 7'yi desteklemiyor (peer <6.1.0): grubun tamamı kırmızı kalıyordu
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
