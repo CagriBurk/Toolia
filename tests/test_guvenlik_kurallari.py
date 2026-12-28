@@ -182,6 +182,26 @@ def test_k9_only_listed_modules_touch_the_network():
     assert not stale, f"Artık ağa çıkmayan modüller listeden çıkarılmalı: {stale}"
 
 
+# --- K6: betiği çalışan belge file:// kökeninde açılmaz ------------------------------------------
+
+# `serve` verilmeyen sayfa belgeyi `file:` adresinden açar; `serve` verilince `file:` kapalıdır.
+FILE_ORIGIN_MODULES = {
+    "src/toolia/convert/markdown/render.py": "sayfada yalnız kendi nonce'lu betiklerimiz çalışır",
+}
+
+
+def test_k6_only_markdown_opens_a_file_address():
+    found = set()
+    for rel, tree in _trees():
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and _base_name(node.func) == "new_offline_page"
+                    and len(node.args) < 4 and "serve" not in {k.arg for k in node.keywords}):
+                found.add(rel)
+    assert found == set(FILE_ORIGIN_MODULES), (
+        f"Belgeyi `file:` adresinden açan modüller: {sorted(found)}. Betiği çalışan belge sanal "
+        "kökenden sunulur (GUVENLIK_KURALLARI.md, K6 ve K10).")
+
+
 # --- K7: API uçları -----------------------------------------------------------------------------
 
 # Her uç bilinçli olarak sınıflandırılır. "yerel": yalnız bu bilgisayardan (require_local ya da

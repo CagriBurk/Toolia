@@ -1,6 +1,6 @@
 [project]
 name = "toolia"
-version = "1.1.0"
+version = "1.1.1"
 description = "Yerel, çevrimdışı PDF araç seti"
 readme = "README.md"
 license = "AGPL-3.0-only"

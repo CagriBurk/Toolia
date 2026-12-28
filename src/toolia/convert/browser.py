@@ -10,18 +10,23 @@
    Bir belge `<iframe src="file:///...">` ile diskteki başka bir dosyayı PDF'e gömemez.
    Sunucu adlı `file://SUNUCU/...` adresleri hiç yerel sayılmaz: tarayıcı onları UNC yolu
    olarak açar ve SMB bağlantısı proxy'den geçmez (`file_url_path`).
+3. Betiği çalışan belge `file://` kökeninde açılmaz, `VIRTUAL_ORIGIN`'den sunulur. Belgenin
+   açtığı pencerenin ilk isteği arada bir 2. katmana takılmadan çıkıyordu; http kökenindeki
+   belge `file:` adresini hiç açamaz, Chromium isteği başlatmadan durdurur.
 """
 
 from __future__ import annotations
 
 import contextlib
+import mimetypes
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 from urllib.request import url2pathname
 
-from toolia.safepath import is_network_path
+from toolia.safepath import is_network_path, safe_relative
 
 # 9 numaralı port (discard) dinlenmez; bağlantı hemen reddedilir. Tarayıcı varsayılan olarak
 # loopback'i vekilden muaf tutar; `<-loopback>` bu muafiyeti kaldırır.
@@ -36,10 +41,17 @@ OFFLINE_ARGS = [
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 ]
 _LOCAL_SCHEMES = ("data:", "about:", "blob:")
-# Yüklenen belge bu sanal kökenden sunulur: `file://` adresinde betik `location.href` ile
+# HTML belge bu sanal kökenden sunulur: `file://` adresinde betik `location.href` ile
 # bilgisayardaki tam yolu (kullanıcı adı dahil) okuyup PDF'e yazabiliyordu (D-01). `.invalid`
 # alan adı hiçbir zaman çözülmez; istek `context.route`'ta karşılanır, ağa çıkmaz.
 VIRTUAL_ORIGIN = "http://belge.toolia.invalid/"
+# Komut satırındaki belgenin klasörü. Kökte değil: `../a.png` buranın dışına düşer ve engellenir.
+FOLDER_URL = VIRTUAL_ORIGIN + "belge/"
+# Chromium'un http kökeninden `file:` açılmasını durdurunca konsola yazdığı ileti; istek
+# `context.route`'a hiç gelmediği için uyarı buradan üretilir.
+_LOCAL_REFUSED = "Not allowed to load local resource: "
+# Windows kayıt defterindeki eşlemeler karışmasın (`.js` orada `text/plain` olabiliyor).
+_MIME = mimetypes.MimeTypes()
 
 
 MARKER_FLAG = "--pa-isaret"
@@ -264,10 +276,50 @@ def is_remote_file_url(url: str) -> bool:
         return True
 
 
+def folder_url(source: Path) -> str:
+    return FOLDER_URL + quote(source.name)
+
+
+def serve_folder(source: Path) -> Callable[[str], Path | None]:
+    """`source` (çözülmüş yol) ile klasöründeki dosyaları `FOLDER_URL` altında bulan işlev.
+    Klasörün dışı None döner; yazım denetimi diske dokunmadan önce yapılır (K1)."""
+    base = source.parent
+
+    def find(url: str) -> Path | None:
+        address = url.split("#", 1)[0].split("?", 1)[0]
+        if not address.startswith(FOLDER_URL):
+            return None
+        rel = unquote(address[len(FOLDER_URL):])
+        if rel == source.name:
+            return source
+        path = safe_relative(base, rel)
+        if path is None:
+            return None
+        try:
+            real = path.resolve()
+        except (OSError, ValueError):
+            return None
+        return real if real.is_relative_to(base) else None
+
+    return find
+
+
+def _content_type(path: Path) -> str:
+    kind = _MIME.guess_type(path.name, strict=False)[0] or "application/octet-stream"
+    if kind == "text/html":
+        # Bildirilmemiş UTF-8'i Chromium yalnız `file:` belgesinde kendisi tanır.
+        raw = path.read_bytes()
+        if not re.search(rb"charset", raw[:1024], re.IGNORECASE):
+            with contextlib.suppress(UnicodeDecodeError):
+                raw.decode("utf-8")
+                kind += "; charset=utf-8"
+    return kind
+
+
 def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[str],
-                     serve: dict[str, Path] | None = None):
+                     serve: Callable[[str], Path | None] | None = None):
     """Kendi bağlamında sayfa açar. Engellenen adresler `blocked`'a eklenir. `serve`: sanal
-    kökendeki (`VIRTUAL_ORIGIN`) adres → sunulacak dosya; başka sanal adres engellenir. İşin
+    kökendeki (`VIRTUAL_ORIGIN`) adres → sunulacak dosya; None dönen adres engellenir. İşin
     bitince `page.context.close()` çağır."""
     context = browser.new_context(service_workers="block")
     page = context.new_page()
@@ -275,9 +327,13 @@ def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[
     def route(r) -> None:
         url = r.request.url
         if url.startswith(VIRTUAL_ORIGIN):
-            path = (serve or {}).get(url.split("#", 1)[0])
-            if path is not None:
-                r.fulfill(path=str(path))
+            path = serve(url) if serve is not None else None
+            # `file:` kökeninde betik komşu dosyayı `fetch` ile okuyamazdı; burada da okuyamaz.
+            if path is not None and r.request.resource_type not in ("fetch", "xhr"):
+                try:
+                    r.fulfill(path=str(path), content_type=_content_type(path))
+                except OSError:  # klasörde yok ya da okunamıyor: engel değil, uyarı da yok
+                    r.abort()
                 return
             if url != VIRTUAL_ORIGIN + "favicon.ico":  # tarayıcı kendisi ister; uyarı olmasın
                 blocked.append(url)
@@ -303,6 +359,13 @@ def new_offline_page(browser, allow_file: Callable[[Path], bool], blocked: list[
     # kendi `page.route`'u yoktu; `file://sunucu/...` isteği denetimsiz çıkıp SMB ile
     # bağlanabiliyordu (GUVENLIK_DENETIM_RAPORU.md, G-05).
     context.route("**/*", route)
+
+    def console(message) -> None:
+        if message.type == "error" and message.text.startswith(_LOCAL_REFUSED):
+            blocked.append(message.text.removeprefix(_LOCAL_REFUSED).strip())
+
+    if serve is not None:
+        context.on("console", console)
     return page
 
 

@@ -1,5 +1,20 @@
 # Değişiklikler
 
+## 1.1.1 — 2026-12-28
+
+Güvenlik düzeltmesi. 1.1.0 ayrıca yayımlanmadı; bütün yenilikleri bu sürümde.
+
+### Güvenlik
+- **Komut satırından HTML → PDF:** kötü niyetli bir HTML dosyasındaki betik, baskı sürerken pencere
+  açarak ağdaki başka bir bilgisayara bağlanmayı deneyebiliyordu; bu, Windows oturumunun parola
+  özetini sızdırabilirdi (1.0.0 ve öncesi de etkileniyor). Uygulama penceresinden yüklenen dosyalarda
+  görülmedi. Belge artık bilgisayardaki adresinden değil yalıtılmış sanal bir adresten açılıyor;
+  aynı klasördeki resim, CSS ve betikler eskisi gibi yükleniyor.
+
+### Düzeltmeler
+- Karakter kodlamasını bildirmeyen UTF-8 HTML dosyası arayüzden çevrilince Türkçe harfler artık
+  bozulmuyor.
+
 ## 1.1.0 — 2026-12-28
 
 Yeni ana ekran ve görünüm, donmayan sıkıştırma ve belirgin biçimde daha hızlı dönüşümler.

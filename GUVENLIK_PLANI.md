@@ -613,3 +613,16 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     - **Resim kodlama (K5):** Pillow kopyası bellek ister; 40 megapikselin üstünü MuPDF yazar.
     - **Tesseract DLL'i bilerek kesilmedi:** 101 MB'ın ~98 MB'ı hata ayıklama verisi, ama kesilen dosya
       imzasını ve bilinen özetini yitirir; Akıllı Uygulama Denetimi açıkken engellenebilir.
+- **2026-12-28 — Komut satırında HTML baskısı sanal kökende (`smb-popup` dalı, 1.1.1):**
+    - **G-05'in kalanı (K6, K10, kapandı):** `print_html(confine=False)` belgeyi `file://` adresinden
+      açıyordu. Betiğin baskı sürerken açtığı `file://SUNUCU/` penceresi arada bir `context.route`'a
+      takılmadan 445'e bağlanmayı deniyordu; CI'da `test_popup_cannot_open_smb_connection` bununla bir kez
+      düştü. Pencereler aralıklarla açılınca 1.0.0 ve 1.1.0 kodunda yinelendi (her 60 pencerede 1–2);
+      `confine=True` yolunda görülmedi. Artık iki yol da `VIRTUAL_ORIGIN`'den sunuluyor.
+    - Kardeş dosyalar `browser.serve_folder` ile (önce yazım denetimi, sonra `resolve()`), `fetch`/XHR
+      kapalı. Chromium'un durdurduğu `file:` adresleri konsol iletisinden uyarıya çevriliyor.
+    - Değişen davranış: belgenin kendi klasörünü tam `file:///C:/...` adresiyle gösteren resim artık
+      açılmaz (uyarı verilir); göreli adres kullanılmalı.
+    - Altı soru: (1) dosya içeriği; (2) Chromium ve `safe_relative`'den geçen yol; (3) ağ kapalı, disk
+      yalnız belgenin klasörü; (4) telefon modunda yol değişmedi (`confine=True`); (5) bulunamayan ya da
+      klasör dışı adres engellenir; (6) `tests/test_guvenlik_html_kardes.py` (eski kodda kırmızı).

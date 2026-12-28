@@ -110,6 +110,9 @@ engel).
 - Ağ: ölü vekil sunucu (`127.0.0.1:9`), Chromium'da `browser.OFFLINE_ARGS` ve
   `context.route` (açılır pencereler dahil), LibreOffice'te `office.harden_profile`, TeX'te
   `-no-shell-escape`, lualatex'te `--nosocket`.
+- `context.route` tek başına yetmez: belgenin açtığı pencerenin ilk isteği arada bir ona gelmeden
+  çıkar. Betiği çalışan belge bu yüzden `file://` kökeninde açılmaz; http kökeninden `file:` adresi
+  hiç açılamaz. Tek istisna Markdown baskısı: orada yalnız kendi nonce'lu betiklerimiz çalışır.
 - Sürüm: güvenlik açığı bilinen sürümler reddedilir (`engines.MIN_GHOSTSCRIPT`,
   `MIN_LIBREOFFICE`, `MIN_LUATEX`). Yeni motor eklenirken en düşük sürümü de eklenir.
   Belgenin kendisinin seçtirebildiği motor (ör. `% !TEX program = lualatex`), açığı bilinen
@@ -119,7 +122,9 @@ engel).
 - Motor çıktısından okunan ad ve yol (K2'deki ilkeyle) güvenilmez girdi sayılır.
 - **Neden:** (K1-K3 LaTeX denetimi, G-05, G-12, L-04, L-06)
 - **Denetim:** `tests/test_guvenlik_motorlar.py`, `tests/test_guvenlik_office.py`,
-  `tests/test_guvenlik_html.py`, `tests/guvenlik/ag_cikisi.py`.
+  `tests/test_guvenlik_html.py`, `tests/test_guvenlik_html_kardes.py`,
+  `test_guvenlik_kurallari.py::test_k6_only_markdown_opens_a_file_address`,
+  `tests/guvenlik/ag_cikisi.py`.
 
 ### K7. Her API ucu bilinçli sınıflandırılır
 
@@ -167,8 +172,9 @@ engel).
 - Hata iletisinde ve telefona giden yanıtta host dosya yolu ve kullanıcı adı gösterilmez.
   Cihaza giden hata ve iş iletileri `access.redact`'tan geçer (`app._app_error`, `_unexpected`,
   `routes_jobs.job_view`); yeni bir yanıt kapısı da aynısını yapar.
-- Yüklenen belgeyi tarayıcıda açan kod onu `file://` adresinden değil sanal kökenden sunar
-  (`browser.VIRTUAL_ORIGIN`): belgenin betiği `location.href` ile yolu okuyabilir.
+- Betiği çalışan belgeyi (HTML) tarayıcıda açan kod onu, komut satırından gelse bile, `file://`
+  adresinden değil sanal kökenden sunar (`browser.VIRTUAL_ORIGIN`): belgenin betiği
+  `location.href` ile yolu okuyabilir, açtığı pencere de K6'daki gibi ağ paylaşımına ulaşabilir.
 - Sayfa betiğinin sonucu `window` üzerinde aranırken yalnız kendi özelliğe bakılır
   (`hasOwnProperty`); belgedeki `id`'li öğe aynı adla görünür (DOM clobbering).
 
