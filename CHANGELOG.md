@@ -1,6 +1,8 @@
 # Değişiklikler
 
-## Yayımlanmadı
+## 1.1.0 — 2026-12-28
+
+Yeni ana ekran ve görünüm, donmayan sıkıştırma ve belirgin biçimde daha hızlı dönüşümler.
 
 ### Yeni
 - **Yeni ana ekran:** Seçili dosyanın gerçek ilk sayfası ekranda durur; bir aracın üstüne gelince

@@ -6,8 +6,8 @@
 
 | Sürüm | Durum |
 |---|---|
-| `1.0.x` | ✅ Güvenlik güncellemeleri alıyor |
-| `0.16.x` ve öncesi | ⚠️ Eski sürüm; `1.0.x` sürümüne güncelleyin |
+| `1.1.x` | ✅ Güvenlik güncellemeleri alıyor |
+| `1.0.x` ve öncesi | ⚠️ Eski sürüm; `1.1.x` sürümüne güncelleyin |
 
 ## Güvenlik açığı bildirimi
 
@@ -66,7 +66,7 @@ oluşabilir:
 
 ## English summary
 
-- **Supported versions:** `1.0.x` receives security updates. Please upgrade from `0.16.x` or
+- **Supported versions:** `1.1.x` receives security updates. Please upgrade from `1.0.x` or
   earlier.
 - **Reporting vulnerabilities:** Do **not** open a public issue. Report privately via
   [GitHub Security Advisories](https://github.com/CagriBurk/Toolia/security/advisories/new) or by
