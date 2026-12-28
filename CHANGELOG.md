@@ -1,5 +1,19 @@
 # Değişiklikler
 
+## 1.1.2 — 2026-12-28
+
+Güvenlik güncellemesi. 1.1.0 ve 1.1.1 ayrıca yayımlanmadı; bütün yenilikleri bu sürümde.
+
+### Güvenlik
+- **PDF kitaplığı güncellendi (pikepdf 10.19, qpdf 12.4.4):** özel hazırlanmış PDF'lerle tetiklenen
+  birkaç açığı kapatıyor. Toolia bu kitaplıkla şifreliyor, şifre kaldırıyor, onarıyor ve meta veri
+  temizliyor.
+- **Kod renklendirme (Pygments 2.21.1):** özel yazılmış kod bloğunun Markdown önizlemesini ve baskısını
+  uzun süre kilitlemesine yol açan hatalar düzeltildi.
+
+### Bakım
+- FastAPI, Playwright, OCRmyPDF, Typer ve python-multipart güncellendi; README ekran görüntüleri yenilendi.
+
 ## 1.1.1 — 2026-12-28
 
 Güvenlik düzeltmesi. 1.1.0 ayrıca yayımlanmadı; bütün yenilikleri bu sürümde.
