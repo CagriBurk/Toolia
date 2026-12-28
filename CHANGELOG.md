@@ -1,6 +1,8 @@
 # Değişiklikler
 
-## Yayımlanmadı
+## 1.1.3 — 2026-12-29
+
+Komut satırı düzeltmeleri. 1.1.0, 1.1.1 ve 1.1.2 ayrıca yayımlanmadı; bütün yenilikleri bu sürümde.
 
 ### Düzeltmeler
 - **Komut satırı, çıktı bir dosyaya ya da başka bir programa yönlendirilince:** Türkçe Windows'ta
