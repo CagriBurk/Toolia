@@ -279,6 +279,39 @@ def test_k7_every_api_route_is_classified():
 
 # --- K11: dağıtım zinciri -----------------------------------------------------------------------
 
+# pip-audit'in atladığı açıklar: (paket, açığın olduğu son sürüm, gerekçe). Yalnız düzeltilmiş
+# sürümü olmayan ve Toolia'nın ulaşmadığı kod için; kilitteki sürüm değişince test istisnayı
+# kaldırmayı ister.
+IGNORED_VULNS = {
+    "GHSA-rr9w-vmjp-9cg9": (
+        "pillow", "13.0.0", "CVE-2026-137940: yalnız PIL.ImageMath bölme/mod; Toolia kullanmıyor"),
+}
+
+
+def test_k11_audit_exceptions_are_listed_and_still_needed():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    ignored = set(re.findall(r"--ignore-vuln[ =](\S+)", ci))
+    assert ignored == set(IGNORED_VULNS), "ci.yml ile IGNORED_VULNS aynı olmalı"
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    for vuln, (package, version, _) in IGNORED_VULNS.items():
+        locked = re.search(rf'name = "{package}"\nversion = "([^"]+)"', lock)
+        assert locked and locked.group(1) == version, (
+            f"{package} değişmiş: {vuln} istisnasını kaldır ve yeniden dene")
+
+
+def test_k11_imagemath_is_not_used():
+    """Pillow istisnasının dayanağı (GHSA-rr9w-vmjp-9cg9)."""
+    used = []
+    for name, tree in _trees():
+        for node in ast.walk(tree):
+            names = [_base_name(node)]
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = [getattr(node, "module", "") or "", *(a.name for a in node.names)]
+            if any("ImageMath" in n for n in names):
+                used.append(f"{name}:{node.lineno}")
+    assert not used, f"PIL.ImageMath kullanılıyor: {used}"
+
+
 def test_k11_github_actions_are_pinned_to_commits():
     """Değişken etiket (`@v4`) eylemin sahibi ya da ele geçireni tarafından başka koda
     taşınabilir; CI sırlarına ve pakete ulaşır (GUVENLIK_DENETIM_RAPORU.md, M-06)."""
