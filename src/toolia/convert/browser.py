@@ -133,6 +133,8 @@ class OfflineBrowser:
 
     def usable(self) -> bool:
         """Boşta beklerken ölmüş olabilir; Playwright bunu ancak bir çağrıda fark eder."""
+        if self.browser is None:
+            return False
         try:
             self.browser.new_context().close()
             return True

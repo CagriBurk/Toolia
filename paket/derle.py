@@ -485,7 +485,7 @@ for pyc in site.rglob("*.pyc"):
                            doraise=True,
                            invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
         count += 1
-print("  hazır bayt kodu:", count, "modül")
+print("  bayt kodu:", count)
 """
 
 
@@ -554,6 +554,7 @@ def _smoke_test_with(py: Path) -> None:
             "print('word', pdf_to_word(d / 'a.pdf', d / 'a.docx').output.stat().st_size > 0);"
             "print('excel', pdf_to_excel(d / 'a.pdf', d / 'a.xlsx').table_count)")
     run([py, "-I", "-c", code])
+    # Çıktı ASCII: CI'da paketin Python'u cp1252 konsola "ı" yazamıyor (-I ortamı da yok sayar).
     # Uygulamanın kendisi (bayt kodu da hazır olsun) ve budanmış Playwright ile gerçek bir baskı.
     code = ("import pathlib, tempfile, toolia.cli, toolia.desktop, toolia.api.app;"
             "from toolia import engines, settings;"
@@ -561,8 +562,8 @@ def _smoke_test_with(py: Path) -> None:
             "b = engines.detect_browser(settings.Settings()).path;"
             "d = pathlib.Path(tempfile.mkdtemp());"
             "(d / 'a.md').write_text('# Not\\n\\n$x^2$', encoding='utf-8');"
-            "print('baskı', convert_markdown(d / 'a.md', d / 'a.pdf', browser_path=b).page_count"
-            " if b else 'tarayıcı yok')")
+            "print('markdown', convert_markdown(d / 'a.md', d / 'a.pdf', browser_path=b).page_count"
+            " if b else 'yok')")
     run([py, "-I", "-c", code])
 
 
