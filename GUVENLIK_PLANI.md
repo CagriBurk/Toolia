@@ -586,3 +586,17 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     - **Altyapı ve K11:** `SECURITY.md` eklendi; Dependabot eylem (SHA-sabitli) ve arayüz
       güncellemeleri alındı; `uvicorn[standard]` kullanılmayan 5 ekten arındırıldı; `pyright`
       kapsamı 40 modüle çıkarıldı (0 hata).
+- **2026-12-28 — Sıkıştırma süreci ve PDF → Excel sınırları (`hata-duzeltme` dalı):**
+    - **PDF → Excel (K5, M-02 ailesi, kapandı):** `to_excel.py`'de Markdown'daki ızgara ve toplam süre
+      sınırı yoktu; `find_tables` tek sayfada kesilemeden sürüyordu. Sınırlar `convert/tables.py`'de
+      ortak: çizgili sayfada tahmini hücre/çizgi, hizaya göre aramada kelime sayısı (10.000) ve
+      `Deadline`. Kanıt: `tests/test_guvenlik_dos.py` (eski kodda kırmızı).
+    - **Sıkıştırma ayrı süreçte (K3, K10):** MuPDF GIL'i bırakmadığı için 63 MB'lık dosya sunucuyu 8 sn
+      donduruyor, iptal işlemiyordu. `core/_compress_run.py` `proc.run_lines` ile, `-P`, geçici çalışma
+      klasörü, izin listeli ortam ve süre sınırıyla açılır; şifre stdin'den gider. Belgeyi asıl
+      işleyen MuPDF çağrısının çökmesi artık sunucuyu düşürmez. Açılış denetimi (`opened`) ve az
+      kazanç açıklaması (`image_share`) hâlâ ana süreçte. Kanıt: `tests/test_compress_process.py`.
+    - Altı soru: (1) dosya içeriği; (2) MuPDF, yol `-m` modülüne stdin'deki JSON ile gider; (3) ağa
+      çıkmaz, kullanıcı hesabının yetkisiyle çalışır (yalıtım katmanı borcu sürüyor); (4) telefon
+      modunda açık, sahip denetimi ana süreçteki depoda; (5) süreç ölür ya da süre dolarsa iş hatayla
+      biter; (6) yukarıdaki testler.

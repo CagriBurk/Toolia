@@ -181,10 +181,11 @@ def run(args: Sequence[str], *, timeout: float, marker: str | None = None,
 
 def run_lines(args: Sequence[str], *, timeout: float, on_line: Callable[[str], None],
               should_cancel: Callable[[], bool] | None = None, tail: int = 40,
-              **popen) -> tuple[int, str]:
+              stdin_data: bytes | None = None, **popen) -> tuple[int, str]:
     """`run` gibi iptal edilebilir, ama çıktıyı (stdout + stderr) satır satır `on_line`'a verir:
     uzun süren aracın ilerlemesi (Ghostscript "Page 12") arayüze taşınır. Dönüş: (çıkış kodu,
-    son `tail` satır)."""
+    son `tail` satır). `stdin_data`: sürecin girdisine yazılıp kapatılan küçük veri (komut
+    satırında görünmemesi gereken istek, ör. şifre)."""
     import queue
 
     check = should_cancel or cancel_check()
@@ -202,7 +203,15 @@ def run_lines(args: Sequence[str], *, timeout: float, on_line: Callable[[str], N
                 continue
         return False
 
+    if stdin_data is not None:
+        popen["stdin"] = subprocess.PIPE
     with spawn(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **popen) as proc:
+        if stdin_data is not None and proc.stdin is not None:
+            with contextlib.suppress(OSError):  # süreç okumadan ölmüş: çıkış kodu anlatır
+                proc.stdin.write(stdin_data)
+            with contextlib.suppress(OSError):
+                proc.stdin.close()
+
         def pump() -> None:
             assert proc.stdout is not None  # noqa: S101 — yalnız tür daraltma
             try:

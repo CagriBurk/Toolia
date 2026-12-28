@@ -19,6 +19,13 @@
   Dosyalardan biri silinmişse kalanlar yine açılıyor.
 - **Sıkıştır'daki kazanç** iş bittikten sonra listeye dosya eklenince değişmiyor.
 - Bozuk yüzde kodlu adres boş sayfa yerine ana ekranı açıyor.
+- **Büyük PDF sıkıştırılırken uygulama donmuyor:** sıkıştırma ayrı bir süreçte çalışıyor. Arayüz ve
+  ilerleme açık kalıyor, iptal hemen etkili oluyor (önce sıkıştırma bitene kadar bekliyor, iş iptal
+  edilmeden tamamlanıyordu). Bozuk bir belge sıkıştırmayı çökertirse uygulama açık kalıyor. Küçük
+  dosyada iş yarım saniye kadar uzayabilir.
+- **PDF → Excel'de sınır:** çizgisi ya da yazısı aşırı yoğun sayfa (10.000'den fazla hücre) işi uzun
+  süre kilitlemiyor; sayfa atlanıyor ve hangisi olduğu söyleniyor. Toplam süre de sınırlı.
+- **Zorla kapatmadan sonraki açılış** ~2 saniye daha kısa.
 
 ## 1.0.0 — 2026-12-06
 
