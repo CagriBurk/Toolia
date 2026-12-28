@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 import pymupdf
 import pytest
 
 from tests.fixtures import make_fixtures as fx
-from toolia.convert import office, to_markdown
+from toolia.convert import office, to_markdown, to_word
 from toolia.core import content, fonts, layout, pages
 
 
@@ -119,3 +122,59 @@ def test_missing_chars_opens_font_once(tmp_path: Path, monkeypatch):
                           text=f"satır {i} \u4e2d") for i in range(10)]
     content.apply_ops(src, tmp_path / "o.pdf", ops)
     assert len([k for k in opened if "fontfile" in k]) == 1
+
+
+def _word_parts(path: Path) -> dict[str, bytes]:
+    """Belgenin içeriği (oluşturma zamanını taşıyan `core.xml` hariç)."""
+    with zipfile.ZipFile(path) as z:
+        return {n: z.read(n) for n in z.namelist() if n != "docProps/core.xml"}
+
+
+def _complex_pdf(path: Path) -> Path:
+    """Çizgili tablo, birleşik hücre, iki sütun, döndürülmüş yazı ve resim: yamaların dokunduğu
+    bütün yollar."""
+    grid = [[f"{r}.{c} değer" for c in range(5)] for r in range(12)]
+    fx.table_pdf(path, [grid, grid[:4]])
+    with pymupdf.open(path) as doc:
+        page = doc.new_page()
+        for x in (50, 200, 350, 500):
+            page.draw_line((x, 80), (x, 200) if x != 200 else (x, 140))
+        for y in (80, 140, 200):
+            page.draw_line((50, y), (500, y))
+        for x, y, text in ((60, 110, "A1"), (210, 110, "B1"), (360, 110, "C1"),
+                           (60, 170, "birleşik"), (360, 170, "C2")):
+            page.insert_text((x, y), text, fontsize=10)
+        for i in range(12):
+            page.insert_text((50, 260 + i * 14), f"Sol sütun satır {i} metin metin", fontsize=9)
+            page.insert_text((320, 260 + i * 14), f"Sağ sütun satır {i} metin metin", fontsize=9)
+        page.insert_text((560, 600), "dikey yazı", rotate=90, fontsize=11)
+        fx.scanned(path.with_suffix(".tara.pdf"))
+        with pymupdf.open(path.with_suffix(".tara.pdf")) as scan:
+            doc.insert_pdf(scan)
+        doc.saveIncr()
+    return path
+
+
+def test_pdf_to_word_output_is_same_as_unpatched_library(tmp_path: Path):
+    src = _complex_pdf(tmp_path / "k.pdf")
+    code = ("import sys; from pathlib import Path\n"
+            "from toolia.convert import _pdf2docx_fast, to_word\n"
+            "_pdf2docx_fast.apply = lambda: None\n"
+            "to_word.pdf_to_word(Path(sys.argv[1]), Path(sys.argv[2]))\n")
+    subprocess.run([sys.executable, "-c", code, str(src), str(tmp_path / "eski.docx")],
+                   check=True, timeout=120)
+    to_word.pdf_to_word(src, tmp_path / "yeni.docx")
+    old, new = _word_parts(tmp_path / "eski.docx"), _word_parts(tmp_path / "yeni.docx")
+    assert b"w:vMerge" in old["word/document.xml"] or b"w:gridSpan" in old["word/document.xml"]
+    assert old == new
+
+
+def test_pdf_to_word_does_not_rebuild_table_for_each_cell(tmp_path: Path, monkeypatch):
+    from docx.oxml.table import CT_Tbl
+
+    calls = []
+    real = CT_Tbl.iter_tcs
+    monkeypatch.setattr(CT_Tbl, "iter_tcs", lambda self: calls.append(1) or real(self))
+    grid = [[f"{r}.{c}" for c in range(6)] for r in range(20)]
+    to_word.pdf_to_word(fx.table_pdf(tmp_path / "t.pdf", [grid]), tmp_path / "o.docx")
+    assert 0 < len(calls) < 20

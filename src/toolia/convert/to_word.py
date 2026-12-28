@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from toolia.convert import _pdf2docx_fast
 from toolia.core.pdfio import atomic_output, opened
 from toolia.core.ranges import format_pages, parse_ranges
 from toolia.errors import PageRangeError, TooliaError
@@ -54,6 +55,7 @@ def _import_pdf2docx():
             from pdf2docx import Converter
             from pdf2docx.font.Fonts import Fonts
             from pdf2docx.page.RawPageFactory import RawPageFactory
+        _pdf2docx_fast.apply()
     finally:
         for h in root.handlers[:]:
             if h not in handlers:
