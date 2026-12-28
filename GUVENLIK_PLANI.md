@@ -626,3 +626,7 @@ Dal: `guvenlik-sertlestirme`. Arayüz yenilemesi aynı anda `arayuz-revizyon` da
     - Altı soru: (1) dosya içeriği; (2) Chromium ve `safe_relative`'den geçen yol; (3) ağ kapalı, disk
       yalnız belgenin klasörü; (4) telefon modunda yol değişmedi (`confine=True`); (5) bulunamayan ya da
       klasör dışı adres engellenir; (6) `tests/test_guvenlik_html_kardes.py` (eski kodda kırmızı).
+- **2026-12-28 — Paket güncellemesi (K11, 1.1.2):** pikepdf 10.19.0 (qpdf 12.4.4) özel hazırlanmış
+  dosyalarla tetiklenen açıkları kapatıyor. Aynı sürümün temizleme düzeltmeleri (`/Rendition` içindeki
+  `/JS`, form nesnelerindeki `/PieceInfo`) Toolia'yı etkilemiyordu: `security._strip_active` pikepdf'in
+  temizleyicisini kullanmaz, bütün nesneleri kendisi gezer (kod okundu).
