@@ -15,10 +15,13 @@ import pymupdf
 
 from toolia import proc, tempdirs
 from toolia.convert.browser import (
+    FOLDER_URL,
     VIRTUAL_ORIGIN,
     OfflineBrowser,
     blocked_warnings,
+    folder_url,
     new_offline_page,
+    serve_folder,
 )
 from toolia.convert.markdown.render import BrowserNotFoundError
 from toolia.core.pdfio import atomic_output
@@ -62,6 +65,16 @@ def read_text(path: Path, warnings: list[str], name: str) -> str:
     return text
 
 
+def _restore_links(doc: pymupdf.Document, folder: Path) -> None:
+    """Komşu dosyaya verilen bağlantılar sanal adresi değil dosyanın kendisini göstersin."""
+    for page in doc:
+        for link in page.get_links():
+            uri = link.get("uri") or ""
+            if uri.startswith(FOLDER_URL):
+                link["uri"] = f"{folder.as_uri()}/{uri[len(FOLDER_URL):]}"
+                page.update_link(link)
+
+
 def print_html(
     source: Path,
     output: Path,
@@ -84,16 +97,16 @@ def print_html(
     blocked: list[str] = []
     source_path = Path(source).resolve()
 
-    def allow_file(path: Path) -> bool:
-        return path == source_path or (not confine and path.is_relative_to(source_path.parent))
-
-    # Yüklenen belge yalnız kendisini açar: sanal kökenden sunulur, betik bilgisayardaki yolu
-    # göremez (D-01). Komut satırındaki belge kardeş dosyalarını (resim, CSS) kullanır: file://.
+    # Belge hep sanal kökenden sunulur, hiçbir `file:` adresi açılmaz: betik bilgisayardaki yolu
+    # göremez (D-01), açtığı pencere ağ paylaşımına bağlanamaz (G-05). Yüklenen belge yalnız
+    # kendisini, komut satırındaki belge kardeş dosyalarını da (resim, CSS) açar.
     if confine:
         url = VIRTUAL_ORIGIN + "belge" + source_path.suffix.lower()
-        serve = {url: source_path}
+
+        def serve(address: str) -> Path | None:
+            return source_path if address.split("#", 1)[0] == url else None
     else:
-        url, serve = source_path.as_uri(), None
+        url, serve = folder_url(source_path), serve_folder(source_path)
 
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
@@ -101,7 +114,7 @@ def print_html(
                            "takılmış (sonsuz döngü) olabilir.")
     try:
         with OfflineBrowser(browser_path) as ob, ob.guard(PRINT_TIMEOUT_S):
-            page = new_offline_page(ob.browser, allow_file, blocked, serve)
+            page = new_offline_page(ob.browser, lambda _path: False, blocked, serve)
             page.goto(url, wait_until="load", timeout=TIMEOUT_MS)
             page.evaluate("document.fonts.ready.then(() => true)")
             pdf_bytes = page.pdf(
@@ -117,6 +130,8 @@ def print_html(
     warnings.extend(blocked_warnings(blocked, f"'{name}': "))
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
         pages = doc.page_count
+        if not confine:
+            _restore_links(doc, source_path.parent)
         doc.set_metadata({"title": Path(name).stem, "creator": "Toolia"})
         with atomic_output(Path(output)) as tmp:
             doc.save(tmp, garbage=3, deflate=True)
