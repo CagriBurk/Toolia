@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from toolia.convert.tables import Deadline, WordIndex, grid_too_large
 from toolia.core.pdfio import atomic_output, opened
 from toolia.core.ranges import parse_ranges
 from toolia.errors import PageRangeError, TooliaError
@@ -28,6 +29,12 @@ LAYOUTS = ("tek", "ayri")
 MAX_CELL_CHARS = 32_767  # Excel'in hücre sınırı
 MAX_COL_WIDTH = 60
 MAX_SHEETS = 1000  # "ayri" düzende; sonrası son sayfaya eklenir
+# Sınırlar (K5). Testler modül değişkenini küçültür: çağrı anında okunurlar. `find_tables` tek
+# sayfada kesilemez ve hücre sayısıyla karesel büyür: 9.000 hücre ~10 sn. Markdown'daki 5.000
+# burada dar kalır: her hücresi dört çizgiyle çizilmiş 60 × 25'lik döküm bile sınırı aşardı.
+MAX_TABLE_CELLS = 10_000  # çizgili: tahmini hücre/çizgi sayısı; hizaya göre: kelime sayısı
+BASE_SECONDS = 120.0  # toplam süre: BASE + PAGE × sayfa
+PAGE_SECONDS = 10.0
 
 # Sayı biçimleri: TR = binlik nokta, ondalık virgül (1.234,56); EN = tersi (1,234.56).
 _NUMBER = re.compile(r"^(?P<sign>[-+]?)(?P<body>\d[\d.,]*)$")
@@ -133,8 +140,9 @@ def _cell_text(rect, words: list) -> str:
     return "\n".join(" ".join(w[4] for w in sorted(ws, key=lambda w: w[0])) for _, ws in lines)
 
 
-def _rows(table, words: list) -> list[list[str]]:
-    return [[_cell_text(c, words) if c else "" for c in row.cells] for row in table.rows]
+def _rows(table, words: WordIndex) -> list[list[str]]:
+    return [[_cell_text(c, words.band(c[1], c[3])) if c else "" for c in row.cells]
+            for row in table.rows]
 
 
 def _real(found) -> list:
@@ -143,14 +151,19 @@ def _real(found) -> list:
     return [t for t in found.tables if t.col_count >= 2 and t.row_count >= 2]
 
 
-def _find_tables(page, has_text: bool) -> list[list[list[str]]]:
+def _find_tables(page, has_text: bool) -> list[list[list[str]]] | None:
     """Sayfanın tabloları (satır × sütun metin). Çizgili bulunamazsa hizaya göre aranır.
+    None: sayfa aranamayacak kadar yoğun (`MAX_TABLE_CELLS`).
 
     `use_layout=False`: PyMuPDF 2'de varsayılan, her sayfada bir sayfa düzeni modeli (onnx)
     çalıştırır: sayfa başına ~0,7 sn yerine ~0,05 sn (100 sayfalık döküm 70 sn → 5 sn)."""
-    words = page.get_text("words") if has_text else []
+    if grid_too_large(page, MAX_TABLE_CELLS):
+        return None
+    words = WordIndex(page.get_text("words") if has_text else [])
     tables = [_rows(t, words) for t in _real(page.find_tables(use_layout=False))]
     if not tables and has_text:
+        if len(words.words) > MAX_TABLE_CELLS:
+            return None
         found = page.find_tables(vertical_strategy="text", horizontal_strategy="text",
                                  use_layout=False)
         tables = [_rows(t, words) for t in _real(found)]
@@ -163,6 +176,11 @@ def _find_tables(page, has_text: bool) -> list[list[list[str]]]:
             keep = [i for i in range(len(cleaned[0])) if any(r[i] for r in cleaned if i < len(r))]
             result.append([[r[i] if i < len(r) else "" for i in keep] for r in cleaned])
     return result
+
+
+def _page_list(pages: list[int]) -> str:
+    shown = ", ".join(map(str, pages[:20]))
+    return f"{shown} ve {len(pages) - 20} sayfa daha" if len(pages) > 20 else shown
 
 
 def pdf_to_excel(
@@ -185,18 +203,30 @@ def pdf_to_excel(
 
     collected: list[tuple[int, list[list[str]]]] = []  # (sayfa, tablo)
     has_text = False
+    dense: list[int] = []  # aranamayacak kadar yoğun sayfalar
     with opened(input, password) as doc:
         pages = list(dict.fromkeys(parse_ranges(spec, doc.page_count)))
         if not pages:
             raise PageRangeError("Seçilen aralıkta sayfa bulunamadı.")
+        deadline = Deadline(
+            BASE_SECONDS + PAGE_SECONDS * len(pages),
+            "PDF → Excel dönüşümü çok uzun sürdü ve durduruldu. Daha az sayfa seçip yeniden dene.")
         for i, p in enumerate(pages):
+            deadline.check()
             report(0.05 + 0.75 * i / len(pages), f"Tablolar aranıyor: {i + 1}/{len(pages)} sayfa")
             page = doc[p]
             page_text = bool(page.get_text("text").strip())
             has_text = has_text or page_text
-            collected += [(p, t) for t in _find_tables(page, page_text)]
+            tables = _find_tables(page, page_text)
+            if tables is None:
+                dense.append(p + 1)
+                continue
+            collected += [(p, t) for t in tables]
 
     if not collected:
+        if dense:
+            raise TooliaError(f"Sayfa {_page_list(dense)} tablo aranamayacak kadar çok yoğun "
+                              "(çok fazla çizgi ya da yazı) ve başka tablo bulunamadı.")
         if not has_text:
             raise TooliaError("Bu PDF'te metin yok (taranmış olabilir). Önce OCR ile metin "
                                  "tanıt, sonra Excel'e çevir.")
@@ -270,6 +300,9 @@ def pdf_to_excel(
             sheet.column_dimensions[get_column_letter(col)].width = width
 
     warnings = []
+    if dense:
+        warnings.append(f"Sayfa {_page_list(dense)}: çizgi ya da yazı çok yoğun, tablolar "
+                        "aranmadı; bu sayfalar Excel'de yok.")
     if layout == "ayri" and len(collected) > MAX_SHEETS:
         warnings.append(f"{len(collected)} tablo var; ilk {MAX_SHEETS - 1} tanesi ayrı sayfada, "
                         "kalanlar son sayfada alt alta.")

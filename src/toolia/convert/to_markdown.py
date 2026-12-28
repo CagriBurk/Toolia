@@ -19,12 +19,10 @@ Markdown/HTML/Obsidian sözdizimi olarak yorumlanmasın diye kaçışlanır.
 
 from __future__ import annotations
 
-import bisect
 import contextlib
 import io
 import math
 import re
-import time
 import zipfile
 from collections import Counter
 from collections.abc import Callable
@@ -34,7 +32,7 @@ from pathlib import Path
 import pymupdf
 from PIL import Image
 
-from toolia import proc
+from toolia.convert.tables import Deadline, WordIndex, grid_too_large
 from toolia.core.images import xref_image_size
 from toolia.core.pdfio import atomic_output, opened, safe_filename
 from toolia.core.ranges import parse_ranges
@@ -329,23 +327,9 @@ def _strip_prefix_from_spans(spans: list[_Span], prefix_len: int) -> list[_Span]
     return out
 
 
-class _WordIndex:
-    """Kelimeler dikey merkezlerine göre sıralı: bir satırın kelimeleri ikili aramayla alınır
-    (her hücrede sayfanın bütün kelimelerini taramak hücre × kelime idi)."""
-
-    def __init__(self, words: list) -> None:
-        self.words = sorted(words, key=lambda w: (w[1] + w[3]) / 2)
-        self.keys = [(w[1] + w[3]) / 2 for w in self.words]
-
-    def band(self, y0: float, y1: float) -> list:
-        lo = bisect.bisect_left(self.keys, y0)
-        hi = bisect.bisect_right(self.keys, y1)
-        return self.words[lo:hi]
-
-
 def _cell_text(rect: tuple[float, float, float, float], words: list) -> str:
     """Tablo hücresi metni: `to_excel.py` ile aynı kelime-merkezli okuma (glyph bölünmesi olmaz).
-    `words` hücrenin satır bandındaki kelimelerdir (`_WordIndex.band`)."""
+    `words` hücrenin satır bandındaki kelimelerdir (`WordIndex.band`)."""
     x0, y0, x1, y1 = rect
     inside = [
         w for w in words
@@ -391,38 +375,12 @@ def _format_table_md(rows: list[list[str]]) -> str:
     return "\n".join([header, sep, *body])
 
 
-def _grid_too_large(page: pymupdf.Page) -> bool:
-    """Çizgi ızgarası `find_tables`'ın kaldıramayacağı kadar büyük mü? `find_tables` tek
-    çağrıda dakikalarca sürebilir ve içi kesilemez: önce çizgiler sayılır, hücre sayısı
-    yatay × dikey çizgi konumlarından tahmin edilir."""
-    limit = MAX_TABLE_CELLS
-    xs: set[int] = set()
-    ys: set[int] = set()
-    items = 0
-    for path in page.get_cdrawings():
-        for item in path.get("items", ()):
-            items += 1
-            if item[0] == "l":
-                (ax, ay), (bx, by) = item[1][:2], item[2][:2]
-                if abs(ax - bx) < 1:
-                    xs.add(round(ax))
-                elif abs(ay - by) < 1:
-                    ys.add(round(ay))
-            elif item[0] == "re":
-                r = item[1]
-                xs.update((round(r[0]), round(r[2])))
-                ys.update((round(r[1]), round(r[3])))
-        if items > limit or max(0, len(xs) - 1) * max(0, len(ys) - 1) > limit:
-            return True
-    return False
-
-
 def _extract_tables(
     page: pymupdf.Page, has_text: bool, warnings: list[str]
 ) -> tuple[list[_Element], list[pymupdf.Rect]]:
     if not has_text:
         return [], []
-    if _grid_too_large(page):
+    if grid_too_large(page, MAX_TABLE_CELLS):
         warnings.append(f"Sayfa {page.number + 1}: çizgi sayısı çok fazla, tablo algılama "
                         "atlandı; metin düz yazı olarak alındı.")
         return [], []
@@ -430,7 +388,7 @@ def _extract_tables(
     real = [t for t in found.tables if t.col_count >= 2 and t.row_count >= 2]
     if not real:
         return [], []
-    index = _WordIndex(page.get_text("words"))
+    index = WordIndex(page.get_text("words"))
     elements: list[_Element] = []
     rects: list[pymupdf.Rect] = []
     for t in real:
@@ -489,19 +447,6 @@ def _pixmap_to_png_unchecked(doc: pymupdf.Document, xref: int, smask: int) -> by
     elif pix.colorspace is not None and pix.colorspace.n not in (1, 3):
         pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
     return pix.tobytes("png")
-
-
-class _Deadline:
-    """Toplam süre sınırı; iptal de buradan denetlenir."""
-
-    def __init__(self, pages: int) -> None:
-        self.end = time.monotonic() + BASE_SECONDS + PAGE_SECONDS * pages
-
-    def check(self) -> None:
-        proc.raise_if_cancelled()
-        if time.monotonic() > self.end:
-            raise TooliaError("PDF → Markdown dönüşümü çok uzun sürdü ve durduruldu. Daha az "
-                              "sayfa seçip yeniden deneyin.")
 
 
 class _ImageSink:
@@ -594,7 +539,7 @@ def _extract_page_images(
     page: pymupdf.Page,
     page_no: int,
     sink: _ImageSink,
-    deadline: _Deadline,
+    deadline: Deadline,
 ) -> list[_Element]:
     page_images = doc.get_page_images(page.number)
     smask_map = {info[0]: info[1] for info in page_images}
@@ -933,7 +878,10 @@ def pdf_to_markdown(
             if not indexes:
                 raise PageRangeError("Seçilen aralıkta sayfa bulunamadı.")
             total = len(indexes)
-            deadline = _Deadline(total)
+            deadline = Deadline(
+                BASE_SECONDS + PAGE_SECONDS * total,
+                "PDF → Markdown dönüşümü çok uzun sürdü ve durduruldu. Daha az sayfa seçip "
+                "yeniden deneyin.")
 
             # 1. geçiş: belge geneli yazı boyutu dağılımı ve tekrarlanan üst/alt bilgi.
             for idx, p in enumerate(indexes):
