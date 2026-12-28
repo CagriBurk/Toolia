@@ -133,7 +133,11 @@ def subset_font(path: Path, text: str) -> bytes:
     options = subset.Options()
     options.notdef_outline = True
     options.name_IDs = ["*"]
-    font = TTFont(path, lazy=False)
+    # PyMuPDF yazarken yerleşim tablolarını (bitişik harf, kerning) kullanmaz; onları işlemek
+    # sürenin çoğuydu.
+    options.layout_features = []
+    options.drop_tables += ["GSUB", "GPOS", "GDEF"]
+    font = TTFont(path, lazy=True)
     subsetter = subset.Subsetter(options)
     subsetter.populate(text=text + " ")
     subsetter.subset(font)
@@ -161,6 +165,7 @@ class FontSet:
     def __init__(self) -> None:
         self._entries: dict[tuple[str, bool], _Entry] = {}
         self._token = uuid.uuid4().hex[:6]
+        self._full: dict[tuple[str, bool], pymupdf.Font] = {}  # glif denetimi için tam font
 
     def need(self, family: str, bold: bool, text: str) -> None:
         font_path(family, bold)  # yoksa şimdi hata versin, yarım iş kalmasın
@@ -184,7 +189,10 @@ class FontSet:
 
     def missing_chars(self, family: str, bold: bool, text: str) -> list[str]:
         """Fontta glifi olmayan karakterler (kutucuk olarak çıkarlar)."""
-        font = pymupdf.Font(fontfile=str(font_path(family, bold)))
+        font = self._full.get((family, bold))
+        if font is None:
+            font = pymupdf.Font(fontfile=str(font_path(family, bold)))
+            self._full[(family, bold)] = font
         seen: list[str] = []
         for ch in text:
             if ch in "\n\t " or ch in seen:

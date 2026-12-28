@@ -1,7 +1,7 @@
 """PDF tablolarını okurken ortak sınırlar ve kelime dizini (PDF → Excel, PDF → Markdown).
 
 `find_tables` tek çağrıda dakikalarca sürebilir ve içi kesilemez: sayfa çağrıdan önce ölçülür
-(`grid_too_large`), belge toplam süreyle sınırlanır (`Deadline`). Sınır değerleri çağıran modülde
+(`line_count`), belge toplam süreyle sınırlanır (`Deadline`). Sınır değerleri çağıran modülde
 durur; testler onları orada küçültür (GUVENLIK_KURALLARI.md, K5).
 """
 
@@ -43,9 +43,14 @@ class WordIndex:
         return self.words[lo:hi]
 
 
-def grid_too_large(page: pymupdf.Page, limit: int) -> bool:
-    """Çizgi ızgarası `find_tables`'ın kaldıramayacağı kadar büyük mü? Önce çizgiler sayılır,
-    hücre sayısı yatay × dikey çizgi konumlarından tahmin edilir."""
+# En az 2 × 2 hücreli çizgili tablo tek çizimle oluşamaz. Daha azında `find_tables` çağrılmaz:
+# çizgi olmasa da her harf için nesne kurar (metin sayfasında sürenin %96'sı oydu).
+MIN_TABLE_LINES = 2
+
+
+def line_count(page: pymupdf.Page, limit: int) -> int | None:
+    """Sayfadaki çizim öğelerinin sayısı; None: ızgara `find_tables`'ın kaldıramayacağı kadar
+    büyük (hücre sayısı yatay × dikey çizgi konumlarından tahmin edilir)."""
     xs: set[int] = set()
     ys: set[int] = set()
     items = 0
@@ -63,5 +68,5 @@ def grid_too_large(page: pymupdf.Page, limit: int) -> bool:
                 xs.update((round(r[0]), round(r[2])))
                 ys.update((round(r[1]), round(r[3])))
         if items > limit or max(0, len(xs) - 1) * max(0, len(ys) - 1) > limit:
-            return True
-    return False
+            return None
+    return items

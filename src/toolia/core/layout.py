@@ -60,7 +60,9 @@ def _show_page(
     if src_page.rotation and src_page.cropbox != src_page.mediabox:
         scratch = pymupdf.open()
         try:
-            scratch.insert_pdf(src_doc, from_page=pno, to_page=pno)
+            # widgets=False: `show_pdf_page` form alanlarını zaten çizmez; açıkken her sayfada
+            # kaynağın bütün sayfaları açılıyordu.
+            scratch.insert_pdf(src_doc, from_page=pno, to_page=pno, widgets=False)
             rot = scratch[0].rotation
             scratch[0].set_rotation(0)
             out_page.show_pdf_page(target, scratch, 0, clip=clip, rotate=-rot)

@@ -32,7 +32,7 @@ from pathlib import Path
 import pymupdf
 from PIL import Image
 
-from toolia.convert.tables import Deadline, WordIndex, grid_too_large
+from toolia.convert.tables import MIN_TABLE_LINES, Deadline, WordIndex, line_count
 from toolia.core.images import xref_image_size
 from toolia.core.pdfio import atomic_output, opened, safe_filename
 from toolia.core.ranges import parse_ranges
@@ -380,9 +380,12 @@ def _extract_tables(
 ) -> tuple[list[_Element], list[pymupdf.Rect]]:
     if not has_text:
         return [], []
-    if grid_too_large(page, MAX_TABLE_CELLS):
+    lines = line_count(page, MAX_TABLE_CELLS)
+    if lines is None:
         warnings.append(f"Sayfa {page.number + 1}: çizgi sayısı çok fazla, tablo algılama "
                         "atlandı; metin düz yazı olarak alındı.")
+        return [], []
+    if lines < MIN_TABLE_LINES:
         return [], []
     found = page.find_tables(use_layout=False)
     real = [t for t in found.tables if t.col_count >= 2 and t.row_count >= 2]
