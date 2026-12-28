@@ -38,6 +38,17 @@ def _isolated_data_dir(monkeypatch, _test_data_base):
 
 
 @pytest.fixture(autouse=True)
+def _no_spare_browser(request, monkeypatch):
+    """Önizleme ve baskı arkada yedek tarayıcı açar; yüzlerce testte boşuna Edge açılmasın.
+    Uçtan uca testler ve yedeğin kendi testleri gerçeğiyle çalışır."""
+    if "e2e" in request.path.parts or request.path.name == "test_yedek_tarayici.py":
+        return
+    from toolia.jobs import JobManager
+
+    monkeypatch.setattr(JobManager, "warm_browser", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_engine_versions():
     """Motor sürümleri süreç boyunca hatırlanır; bir testin sahte motoru ötekine kalmasın."""
     from toolia import engines

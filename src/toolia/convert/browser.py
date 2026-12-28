@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import contextlib
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
@@ -64,6 +65,48 @@ def launch_offline(playwright, executable_path: str, marker: str | None = None):
     )
 
 
+# Yedek tarayıcı: iş bitince aynı iş parçacığında boş bir tarayıcı açılır, sıradaki baskı onu
+# alır (açılış ~1 sn sürüyordu). Her belge yine kendi tarayıcısında basılır: belge görmüş tarayıcı
+# geri konmaz, çünkü ele geçirilmiş süreç sonraki belgeyi okuyabilirdi (K6). İş parçacığına
+# bağlıdır: Playwright'ın eşzamanlı API'si açıldığı parçacıkta kullanılır ve orada aynı anda tek
+# örnek olabilir.
+_idle = threading.local()
+
+
+def prepare_spare(executable_path: str) -> None:
+    """Bu iş parçacığı için boş tarayıcı açar (varsa dokunmaz)."""
+    _stop_used()
+    spare = getattr(_idle, "spare", None)
+    if spare is not None and spare.executable_path == executable_path and spare.usable():
+        return
+    drop_spare()
+    spare = OfflineBrowser(executable_path)
+    spare._launch()
+    _idle.spare = spare
+
+
+def drop_spare() -> None:
+    _stop_used()
+    spare = getattr(_idle, "spare", None)
+    _idle.spare = None
+    if spare is not None:
+        spare.stop()
+
+
+def stop_later(used: OfflineBrowser) -> None:
+    """Kapanış (~0,5 sn) sonucu bekletmesin: `prepare_spare`, `drop_spare` ya da sıradaki
+    `start` kapatır."""
+    _stop_used()
+    _idle.used = used
+
+
+def _stop_used() -> None:
+    used = getattr(_idle, "used", None)
+    _idle.used = None
+    if used is not None:
+        used.stop()
+
+
 class OfflineBrowser:
     """Playwright + işaretli tarayıcı. Kesilemeyen çağrıları (`page.pdf`, `evaluate`) `guard`
     ile korur: süre dolunca ya da iş iptal edilince tarayıcı süreç ağacı öldürülür, çağrı
@@ -88,7 +131,37 @@ class OfflineBrowser:
         if self._marker:
             proc.kill_marked(self._marker)
 
+    def usable(self) -> bool:
+        """Boşta beklerken ölmüş olabilir; Playwright bunu ancak bir çağrıda fark eder."""
+        try:
+            self.browser.new_context().close()
+            return True
+        except Exception:
+            return False
+
     def start(self) -> None:
+        _stop_used()
+        spare = getattr(_idle, "spare", None)
+        if spare is not None:
+            _idle.spare = None
+            if spare.executable_path == self.executable_path and spare.usable():
+                self.browser, self._pw = spare.browser, spare._pw
+                self._marker = spare._marker
+                proc_key, spare._key = spare._key, None
+                self._rekey(proc_key)
+                return
+            spare.stop()
+        self._launch()
+
+    def _rekey(self, old: int | None) -> None:
+        """Kapanış temizliğindeki kayıt artık bu nesnenin."""
+        from toolia import proc
+
+        self._key = proc.register(self._kill)
+        if old is not None:
+            proc.unregister(old)
+
+    def _launch(self) -> None:
         import uuid
 
         from playwright.sync_api import sync_playwright

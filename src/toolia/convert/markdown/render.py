@@ -27,6 +27,7 @@ from toolia.convert.browser import (
     blocked_warnings,
     file_url_path,
     new_offline_page,
+    stop_later,
 )
 from toolia.convert.markdown.document import (
     ASSETS,
@@ -133,16 +134,20 @@ class MarkdownPrinter:
     """
 
     def __init__(self, browser_path: str | None, vault: Path | None = None,
-                 *, confine: bool = False, user_defaults: MdOptions | None = None) -> None:
+                 *, confine: bool = False, user_defaults: MdOptions | None = None,
+                 close_later: bool = False) -> None:
         """`confine=True`: notun resimleri yalnızca not klasöründen ve kasadan okunur (arayüzden
         gelen not). Komut satırında kullanıcı kendi notunu bastığı için göreli `../` serbesttir.
-        `user_defaults`: Ayarlar'daki varsayılan tema / kağıt (ön bilgi ve seçim önce gelir)."""
+        `user_defaults`: Ayarlar'daki varsayılan tema / kağıt (ön bilgi ve seçim önce gelir).
+        `close_later`: tarayıcı sonuç verildikten sonra kapatılır (iş kuyruğu; bkz.
+        `browser.stop_later`)."""
         if not browser_path or not Path(browser_path).is_file():
             raise BrowserNotFoundError()
         self.browser_path = browser_path
         self.vault = vault
         self.confine = confine
         self.user_defaults = user_defaults
+        self.close_later = close_later
         self._ob = OfflineBrowser(browser_path)
         self._tmp: tempfile.TemporaryDirectory | None = None
 
@@ -166,7 +171,10 @@ class MarkdownPrinter:
 
     def __exit__(self, *exc) -> None:
         try:
-            self._ob.stop()
+            if self.close_later:
+                stop_later(self._ob)
+            else:
+                self._ob.stop()
         finally:
             if self._tmp:
                 self._tmp.cleanup()
