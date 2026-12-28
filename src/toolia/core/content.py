@@ -300,7 +300,8 @@ class _Images:
                                                resample=Image.Resampling.BICUBIC)
         buf = io.BytesIO()
         if work.mode == "RGBA":
-            work.save(buf, "PNG", optimize=True)
+            # Gömülünce MuPDF yeniden sıkıştırır (bkz. images.EMBED_PNG_LEVEL).
+            work.save(buf, "PNG", compress_level=1)
         else:
             work.convert("RGB").save(buf, "JPEG", quality=90)
         xref = page.insert_image(rect, stream=buf.getvalue(), keep_proportion=False,

@@ -5,14 +5,16 @@ from __future__ import annotations
 import subprocess
 import sys
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
 import pymupdf
 import pytest
+from PIL import Image
 
 from tests.fixtures import make_fixtures as fx
 from toolia.convert import office, to_markdown, to_word
-from toolia.core import content, fonts, layout, pages
+from toolia.core import content, fonts, images, layout, pages
 
 
 @pytest.fixture
@@ -98,8 +100,6 @@ def test_libreoffice_does_not_probe_opencl(tmp_path: Path):
 
 def test_subset_font_drops_layout_tables(tmp_path: Path):
     """PyMuPDF yazarken GSUB/GPOS'u kullanmaz; işlemek sürenin çoğuydu."""
-    from io import BytesIO
-
     from fontTools.ttLib import TTFont
 
     data = fonts.subset_font(fonts.font_path("noto-sans"), "Sayfa 12 ğüşıöçİ")
@@ -178,3 +178,57 @@ def test_pdf_to_word_does_not_rebuild_table_for_each_cell(tmp_path: Path, monkey
     grid = [[f"{r}.{c}" for c in range(6)] for r in range(20)]
     to_word.pdf_to_word(fx.table_pdf(tmp_path / "t.pdf", [grid]), tmp_path / "o.docx")
     assert 0 < len(calls) < 20
+
+
+@pytest.fixture
+def mupdf_saves(monkeypatch):
+    calls = []
+    real = pymupdf.Pixmap.save
+
+    def spy(self, *args, **kwargs):
+        calls.append(args)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pymupdf.Pixmap, "save", spy)
+    return calls
+
+
+@pytest.mark.parametrize("fmt", ["png", "jpg"])
+def test_page_images_are_encoded_by_pillow(tmp_path: Path, mupdf_saves, fmt: str):
+    """MuPDF'in PNG/JPEG kodlaması çizimden 3–15 kat uzun sürüyor ve GIL'i bırakmıyordu.
+    Pikseller aynı kalır, çözünürlük bilgisi dosyada durur."""
+    src = fx.scanned_turkish(tmp_path / "s.pdf", pages=1, dpi=150)
+    out = images.pdf_to_images(src, tmp_path / "r", dpi=100, fmt=fmt)
+    assert mupdf_saves == []
+    with pymupdf.open(src) as doc:
+        pix = doc[0].get_pixmap(dpi=100, alpha=False)
+        expected = Image.open(BytesIO(pix.tobytes(fmt, jpg_quality=90))).tobytes()
+    with Image.open(out[0]) as img:
+        assert img.tobytes() == expected
+        assert [round(v) for v in img.info["dpi"]] == [100, 100]
+
+
+def test_huge_page_image_is_not_copied_to_pillow(tmp_path: Path, mupdf_saves, monkeypatch):
+    """Pillow kopyası piksel başına 4 bayt ekler: sınırın üstünde MuPDF yazar (K5)."""
+    monkeypatch.setattr(images, "MAX_PILLOW_PIXELS", 1000, raising=False)
+    images.pdf_to_images(fx.numbered(tmp_path / "n.pdf", 1), tmp_path / "r", dpi=72)
+    assert len(mupdf_saves) == 1
+
+
+def test_embedded_images_are_not_compressed_twice(tmp_path: Path, monkeypatch):
+    """PDF'e gömülen PNG'yi MuPDF açıp kendisi sıkıştırır: `optimize` boşa giden süreydi."""
+    saved = []
+    real = Image.Image.save
+
+    def spy(self, fp, format=None, **kwargs):
+        saved.append(kwargs)
+        return real(self, fp, format, **kwargs)
+
+    png = fx.transparent_png(tmp_path / "t.png")
+    src = fx.numbered(tmp_path / "n.pdf", 1)
+    monkeypatch.setattr(Image.Image, "save", spy)
+    images.images_to_pdf([png], tmp_path / "o.pdf")
+    content.apply_ops(src, tmp_path / "o2.pdf", [content.ImageOp(
+        type="image", page=0, rect=[50, 50, 150, 150], asset="r", opacity=0.5)],
+        assets={"r": png})
+    assert len(saved) == 2 and not any(k.get("optimize") for k in saved)
