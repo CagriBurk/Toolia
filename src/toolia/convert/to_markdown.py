@@ -494,15 +494,18 @@ class _ImageSink:
             self.unreadable += 1
         return png
 
-    def add(self, rel_path: str, data: bytes) -> bool:
-        if self.count >= MAX_IMAGES or self.bytes + len(data) > MAX_IMAGE_BYTES:
-            self.limit_hit = True
-            return False
+    def open(self) -> zipfile.ZipFile:
         if self.zip is None:
             tmp = self._stack.enter_context(atomic_output(self.final))
             self.zip = self._stack.enter_context(
                 zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED))
-        self.zip.writestr(rel_path, data)
+        return self.zip
+
+    def add(self, rel_path: str, data: bytes) -> bool:
+        if self.count >= MAX_IMAGES or self.bytes + len(data) > MAX_IMAGE_BYTES:
+            self.limit_hit = True
+            return False
+        self.open().writestr(rel_path, data)
         self.count += 1
         self.bytes += len(data)
         return True
@@ -861,7 +864,8 @@ def pdf_to_markdown(
     password: str | None = None,
     on_progress: Progress | None = None,
 ) -> MarkdownResult:
-    """PDF'i yapılandırılmış Markdown'a (görseller çıkarıldıysa `.zip` paketine) çevirir."""
+    """PDF'i yapılandırılmış Markdown'a (görseller çıkarıldıysa ya da `output`
+    `.zip` ise zip paketine) çevirir."""
     report = on_progress or (lambda _f, _m: None)
     input, output = Path(input), Path(output)
 
@@ -976,6 +980,8 @@ def pdf_to_markdown(
             warnings.insert(0, _NO_TEXT_WARNING)
         warnings.extend(sink.warnings())
 
+        if output.suffix.lower() == ".zip":
+            sink.open()  # `.zip` adı istendi: görsel çıkmasa da gerçek bir zip yazılır
         if sink.zip is not None:
             md_stem = safe_filename(sink.final.stem, fallback="belge")
             sink.zip.writestr(f"{md_stem}.md", md_text.encode("utf-8"))

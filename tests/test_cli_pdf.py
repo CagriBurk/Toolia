@@ -1,3 +1,7 @@
+import os
+import subprocess
+import sys
+
 from typer.testing import CliRunner
 
 from tests.fixtures import make_fixtures as fx
@@ -148,3 +152,24 @@ def test_donustur_images(tmp_path):
     assert (tmp_path / "Şeffaf logo.webp").is_file()
     r = runner.invoke(app, ["donustur", str(png), "--hedef", "exe"])
     assert r.exit_code == 2 and "Desteklenmeyen hedef" in r.output
+
+
+def _redirected(*args):
+    """Komutu ayrı süreçte, çıktısı Türkçe Windows'ta boruya giderken olduğu gibi çalıştırır."""
+    env = os.environ | {"PYTHONIOENCODING": "cp1254", "PYTHONUTF8": "0"}
+    r = subprocess.run([sys.executable, "-P", "-m", "toolia", *map(str, args)],
+                       capture_output=True, env=env, timeout=60)
+    return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+
+def test_help_survives_redirected_output():
+    code, out, err = _redirected("--help")
+    assert code == 0, err
+    assert "Çevrimdışı".casefold() in out.casefold() and "↔" in out
+
+
+def test_compress_report_survives_redirected_output(tmp_path):
+    a = fx.numbered(tmp_path / "ağaç.pdf", 2, with_toc=False)
+    code, out, err = _redirected("sikistir", a, "--seviye", "kayipsiz")
+    assert code == 0, err
+    assert "ağaç.pdf" in out and "→" in out

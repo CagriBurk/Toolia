@@ -9,6 +9,7 @@ import contextlib
 import functools
 import json
 import socket
+import sys
 import threading
 import urllib.request
 import webbrowser
@@ -1095,3 +1096,13 @@ def gonder(
             failed = failed or bool(e.exit_code)
     if failed:
         raise typer.Exit(2)
+
+
+def main() -> None:
+    """`toolia` ve `python -m toolia` girişi. Çıktı bir boruya ya da dosyaya giderse Windows kod
+    sayfası "→", "↔" yazamaz: iş bittiği halde komut hatayla çıkardı."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+    app()

@@ -1,5 +1,16 @@
 # Değişiklikler
 
+## 1.1.3 — 2026-12-29
+
+Komut satırı düzeltmeleri. 1.1.0, 1.1.1 ve 1.1.2 ayrıca yayımlanmadı; bütün yenilikleri bu sürümde.
+
+### Düzeltmeler
+- **Komut satırı, çıktı bir dosyaya ya da başka bir programa yönlendirilince:** Türkçe Windows'ta
+  `toolia --help` çöküyor, `toolia sikistir` dosyayı yazdığı halde hata koduyla çıkıyordu. Yönlendirilen
+  çıktı artık UTF-8.
+- **`toolia pdf-md -o ad.zip`:** belgede görsel yoksa düz metni `.zip` adıyla yazıyordu; artık içinde
+  Markdown olan gerçek bir zip.
+
 ## 1.1.2 — 2026-12-28
 
 Güvenlik güncellemesi. 1.1.0 ve 1.1.1 ayrıca yayımlanmadı; bütün yenilikleri bu sürümde.
