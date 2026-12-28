@@ -40,6 +40,40 @@ export function createSequencer() {
   };
 }
 
+/** Aynı anda tek istek: önceki dönmeden gelen iş bekler, bekleyenlerden yalnız sonuncusu çalışır.
+ * Uzun notta her duraklamada yeni istek gidiyor, sunucu hepsini sonuna kadar işliyordu. Takılan
+ * istek `maxWaitMs` sonra beklenmez (sıra denetimi eski yanıtı yine eler). */
+export function createBackpressure(maxWaitMs: number) {
+  type Task = () => Promise<void>;
+  let current = 0;
+  let busy = false;
+  let pending: Task | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const start = (task: Task) => {
+    const id = ++current;
+    busy = true;
+    const finish = () => {
+      if (id !== current) return;
+      busy = false;
+      flush();
+    };
+    task().then(finish, finish);
+  };
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const task = pending;
+    pending = null;
+    if (task) start(task);
+  };
+  return (task: Task) => {
+    if (!busy) return start(task);
+    pending = task;
+    timer ??= setTimeout(flush, maxWaitMs);
+  };
+}
+
 export interface PreviewBundle {
   katexCss: string;
   katexJs: string;

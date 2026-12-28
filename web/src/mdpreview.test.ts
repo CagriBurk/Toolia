@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildSandboxedSrcDoc,
+  createBackpressure,
   extractAssetUrls,
   inlineCssFonts,
   replaceAssetUrls,
@@ -60,5 +61,43 @@ describe("mdpreview sandbox yardımcıları (G-06)", () => {
     expect(out).not.toContain("mhchem.min.js");
     expect(out).not.toContain("mermaid-offline.js");
     expect(out).toContain('<script nonce="n1">KATEX()\n\n;\nMHCHEM()\n;\nMERMAID()\n;\nINIT()</script>');
+  });
+});
+
+describe("createBackpressure", () => {
+  const deferred = () => {
+    let done!: () => void;
+    const promise = new Promise<void>((r) => (done = r));
+    return { promise, done };
+  };
+
+  it("önceki istek dönmeden yenisini göndermez, yalnız sonuncuyu bekletir", async () => {
+    const run = createBackpressure(5000);
+    const started: string[] = [];
+    const first = deferred();
+    run(() => (started.push("1"), first.promise));
+    run(async () => void started.push("2"));
+    run(async () => void started.push("3"));
+    expect(started).toEqual(["1"]);
+    first.done();
+    await vi.waitFor(() => expect(started).toEqual(["1", "3"]));
+    run(async () => void started.push("4"));
+    await vi.waitFor(() => expect(started).toEqual(["1", "3", "4"]));
+  });
+
+  it("takılan istek önizlemeyi durdurmaz", () => {
+    vi.useFakeTimers();
+    try {
+      const run = createBackpressure(5000);
+      const started: string[] = [];
+      run(() => (started.push("takıldı"), new Promise<void>(() => {})));
+      run(async () => void started.push("yeni"));
+      vi.advanceTimersByTime(4999);
+      expect(started).toEqual(["takıldı"]);
+      vi.advanceTimersByTime(1);
+      expect(started).toEqual(["takıldı", "yeni"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
